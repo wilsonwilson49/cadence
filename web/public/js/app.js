@@ -803,6 +803,7 @@ function tickedBonusOccs() {
 store.onComplete = (t, key) => {
   const id = `${t.id}|${key}`;
   if (!focus.running || !M.isBonus(t) || (focus.bonusCredited || []).includes(id) || focus.finished.includes(id)) return;
+  if (store.focusSessions.some(s => (s.bonusIds || []).includes(id) || (s.finishedIds || []).includes(id))) return;   // it was an earlier session's
   focus.bonusCredited = [...(focus.bonusCredited || []), id];
   saveFocus();
 };
@@ -842,24 +843,29 @@ function endFocus({ quiet = false } = {}) {
   const finished = focus.finished.length, picked = focus.picked.length;
   // Bonus tasks don't count toward clearing the list; each one finished is worth bonus points instead.
   const isB = id => M.isBonus(findOcc(id)?.task);
-  const ticked = tickedBonusOccs(), extras = [...ticked.map(o => o.id), ...(focus.bonusCredited || [])];
-  const session = store.saveFocusSession({
+  const ticked = tickedBonusOccs(), credited = focus.bonusCredited || [], extras = [...ticked.map(o => o.id), ...credited];
+  // What's already checked off counts now; the rest waits for its check-off (see M.focusMove).
+  const doneIds = focus.finished.filter(id => findOcc(id)?.done);
+  const pendingIds = [...focus.finished.filter(id => { const o = findOcc(id); return o && !o.resolved; }), ...ticked.map(o => o.id)];
+  const titles = ids => ids.map(id => findOcc(id)?.task.title).filter(Boolean);
+  const draft = {
     id: focus.id, startedAt: M.iso(new Date(focus.startedAt)), endedAt: M.iso(new Date(end)), plannedMinutes: focus.minutes,
-    actualMinutes: Math.round(elapsed / 60_000), picked, finished, finishedTitles: focus.finished.map(id => findOcc(id)?.task.title).filter(Boolean),
-    finishedIds: focus.finished, awaySeconds: Math.round(away / 1000), focusPercent, device: 'web',
-    // Work sessions also score the time spent, like study sessions; sprints score what they finish.
-    points: (focus.mode === 'work' ? M.workPoints : M.focusPoints)({ minutes: Math.round(elapsed / 60_000), finished: focus.finished.filter(id => !isB(id)).length,
-      picked: focus.picked.filter(id => !isB(id)).length, focusPercent, bonus: extras.length + focus.finished.filter(isB).length }),
-    ...(extras.length ? { bonus: extras.length, bonusIds: extras, bonusTitles: extras.map(id => findOcc(id)?.task.title).filter(Boolean) } : {}),
+    actualMinutes: Math.round(elapsed / 60_000), picked, finished: doneIds.length, finishedTitles: titles(doneIds),
+    finishedIds: doneIds, awaySeconds: Math.round(away / 1000), focusPercent, device: 'web',
+    ...(pendingIds.length ? { pendingIds } : {}),
+    ...(credited.length ? { bonus: credited.length, bonusIds: credited, bonusTitles: titles(credited) } : {}),
     ...(focus.mode === 'work' ? { mode: 'work', title: focus.title, occurrenceID: focus.workId } : {}),
     ...(focus.pauses?.length ? { pauses: focus.pauses, pausedSeconds: Math.round((focus.pausedMs || 0) / 1000) } : {}),
-  }, { skip: focus.mode === 'work' && elapsed < 60_000 && !finished && !extras.length });
+  };
+  // Work sessions also score the time spent, like study sessions; sprints score what they finish.
+  draft.points = (focus.mode === 'work' ? M.studyPoints(draft.actualMinutes, focusPercent) : 0) + M.finishScore(draft, isB);
+  const session = store.saveFocusSession(draft, { skip: focus.mode === 'work' && elapsed < 60_000 && !finished && !extras.length });
   Object.assign(focus, { running: false, bonusTicks: [], bonusCredited: [], pausedAt: null, pausedMs: 0, pauses: [], pauseReason: null, autoResume: false });
   saveFocus();
   ui.focusResult = session;
   if (quiet) { render(); return; }
   reflectQueue([...focus.finished.map(findOcc).filter(Boolean), ...ticked]);
-  reminders.deliver({ kind: 'nudge', title: `Focus session over: ${finished} done${extras.length ? ` + ${extras.length} bonus` : ''}`, body: `${focusPercent}% focused · +${session.points} points. Write a reflection for each finished task to check it off.`, tint: '#82a8ef' },
+  reminders.deliver({ kind: 'nudge', title: `Focus session over: ${finished} ticked${extras.length ? ` + ${extras.length} bonus` : ''}`, body: `${focusPercent}% focused · +${session.points} points. Each task you ticked gives its points when you check it off with a reflection.`, tint: '#82a8ef' },
     store.settings.defaultChannels);
   navigate('focus');
 }
@@ -943,20 +949,20 @@ function focusView() {
     const pick = ui.focusPick ?? new Set(open.map(o => o.id));
     const mins = M.clampFocus(ui.focusMinutes ?? store.settings.focusMinutes ?? 25);
     const lengths = M.focusLengths(store.settings.focusLengths);
-    const r = ui.focusResult;
-    const unreflected = r ? [...(r.finishedIds || []), ...(r.bonusIds || [])].map(findOcc).filter(o => o && !o.resolved && !M.bonusUsedUp(o.task)) : [];
+    // (Looked up again each time: its points grow as its tasks are checked off.)
+    const r = ui.focusResult && (store.focusSessions.find(x => x.id === ui.focusResult.id) ?? ui.focusResult);
+    const waiting = (r?.pendingIds || []).length;
     const bonusOpen = store.openBonusTasks();
     const modeSeg = `<div class="seg" role="group" aria-label="Focus mode" style="max-width:440px">
       <button class="${workMode ? 'on' : ''}" data-act="focus-mode" data-m="work">${ic('target')} Work on one task</button>
       <button class="${workMode ? '' : 'on'}" data-act="focus-mode" data-m="sprint">${ic('timer')} Sprint through a list</button></div>`;
     body = `${modeSeg}${r ? `<div class="focus-result"><div class="fr-big">${r.finished}</div><div class="grow"><b>${r.mode === 'work'
         ? `${r.finished ? 'Done' : 'Stopped'}: ${esc(r.title || 'work')} after ${M.fmtFocusLength(Math.max(1, r.actualMinutes))}`
-        : `Time! ${r.finished} of ${r.picked} done in ${r.actualMinutes} min`}</b>
+        : `Session over: ${r.finished} of ${r.picked} done in ${r.actualMinutes} min`}</b>
         <div class="small muted">${r.focusPercent}% focused (${M.fmtDuration(r.awaySeconds)} away) · ×${M.focusMultiplier(r.focusPercent)} · <b class="green">+${r.points} points</b></div>
         ${r.bonus ? `<div class="small muted">${ic('star-fill')} Bonus: ${esc((r.bonusTitles || []).join(', '))} (+${M.BONUS_POINTS} each)</div>` : ''}
-        ${unreflected.length ? `<div class="stack" style="gap:6px;margin-top:10px"><div class="small">Write a reflection for each to check it off:</div>
-          ${unreflected.map(o => `<div class="row"><span class="grow ellipsis">${esc(o.task.title)}</span><button class="btn sm primary" data-act="toggle" data-occ="${esc(o.id)}">Reflect &amp; check off</button></div>`).join('')}</div>`
-          : r.finished || r.bonus ? '<div class="small green" style="margin-top:6px">All reflected and checked off.</div>' : ''}</div>
+        ${waiting ? `<div class="small muted" style="margin-top:6px">${waiting} more ${waiting === 1 ? 'is' : 'are'} waiting for a reflection. The points for ${waiting === 1 ? 'it' : 'them'} come when ${waiting === 1 ? 'it is' : 'they are'} checked off.</div>`
+          : r.finished || r.bonus ? '<div class="small green" style="margin-top:6px">Everything is reflected on and checked off.</div>' : ''}</div>
         <button class="btn ghost sm icon" data-act="focus-dismiss" title="Close">${ic('x')}</button></div>` : ''}
       ${workMode ? workSetup(open, bonusOpen) : `<div class="card pad stack" style="gap:14px">
         <div><div class="section-title" style="margin:0 0 8px">${ic('timer')}How long?</div>
@@ -977,13 +983,24 @@ function focusView() {
     ? 'Pick one task. It stays at the top of the page until you complete it, and the Mac app blocks distracting apps and sites in the meantime.'
     : 'Set a length of time and pick tasks from your list. The session ends when the time runs out or every task is done.'}</div></div></div>
     <div class="page stack" style="max-width:980px">
-      ${levelCard}${body}
+      ${levelCard}${focus.running ? '' : pendingCard()}${body}
       ${sessions.length ? `<div><div class="section-title">${ic('clock')}Recent sessions</div><div class="card">${sessions.slice(0, 8).map(x => `<div class="crow">
         <span class="evt-time">${M.fmtDay(x.startedAt, { month: 'short', day: 'numeric' })}<small>${M.fmtTime(x.startedAt)}</small></span>
         <div class="grow"><div class="title ellipsis">${x.mode === 'work' ? `${x.finished ? 'Finished' : 'Worked on'} “${esc(x.title || 'a task')}” for ${M.fmtFocusLength(Math.max(1, x.actualMinutes))}` : `${x.finished} of ${x.picked} done in ${x.actualMinutes} min`}${x.bonus ? ` · ${x.bonus} bonus` : ''}</div>
           <div class="meta"><span>${x.focusPercent}% focused</span>${x.distractingSeconds ? `<span>${M.fmtDuration(x.distractingSeconds)} in distracting apps</span>` : ''}<span>${x.device === 'mac' ? 'Mac' : 'Web'}</span></div></div>
         <b class="green">+${x.points}</b></div>`).join('')}</div></div>` : ''}
     </div>`;
+}
+
+/** Ticked in a session and not checked off yet: its points wait for the reflection. */
+function pendingCard() {
+  const list = store.focusPending().map(findOcc).filter(o => o && !o.resolved);
+  if (!list.length) return '';
+  return `<div class="card pad stack" style="gap:8px"><div class="section-title" style="margin:0">${ic('quote')}Waiting for a reflection <span class="count">${list.length}</span></div>
+    <div class="small muted">These were ticked in a focus session. Each one gives its points when you check it off with a reflection.</div>
+    ${list.map(o => `<div class="row"><span class="grow ellipsis">${esc(o.task.title)}</span>
+      <button class="btn sm" data-act="focus-drop" data-occ="${esc(o.id)}">I didn’t finish it</button>
+      <button class="btn sm primary" data-act="toggle" data-occ="${esc(o.id)}">Reflect &amp; check off</button></div>`).join('')}</div>`;
 }
 
 /** Focus › Work: pick one and it starts straight away. Most important first. */
@@ -4186,7 +4203,9 @@ const actions = {
   'edit-use-typical': () => { readEditorInputs(); const d = ui.modal.draft; d.durationMinutes = M.typicalMinutes(d) || d.durationMinutes; renderModal(); },
   'edit-time-del': el => { readEditorInputs(); const d = ui.modal.draft; d.timeTaken = { ...d.timeTaken }; delete d.timeTaken[el.dataset.k]; if (!Object.keys(d.timeTaken).length) delete d.timeTaken; renderModal(); },
   'edit-times-all': () => { readEditorInputs(); ui.modal.allTimes = !ui.modal.allTimes; renderModal(); },
-  'refl-skip': () => nextQueuedReflection(),
+  // "I didn't finish it": no points for it.
+  'refl-skip': () => { if (ui.modal?.occ) store.focusMove(ui.modal.occ.id, 'dropped'); nextQueuedReflection(); },
+  'focus-drop': el => { store.focusMove(el.dataset.occ, 'dropped'); render(); },
   'ai-remove': () => { ai.key = ''; ai.on = false; ui.aiTest = ''; render(); },
   'ai-test': async () => { ui.aiTest = 'Testing…'; render(); ui.aiTest = await testKey(); render(); },
   'refl-taken': el => { const input = $('#reflTaken'); if (input) { input.value = el.dataset.v; reflReady(); } },

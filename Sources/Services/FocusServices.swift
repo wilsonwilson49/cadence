@@ -348,6 +348,8 @@ final class FocusEngine: ObservableObject {
     func noteCompleted(_ t: PlanTask, key: String) {
         let id = "\(t.id.uuidString)|\(key)"
         guard running, t.isBonus, !bonusCredited.contains(id), !finished.contains(id) else { return }
+        // It was an earlier session's, checked off only now.
+        if model.store.focusSessions.contains(where: { $0.finishedIds.contains(id) || ($0.bonusIds ?? []).contains(id) }) { return }
         bonusCredited.append(id)
     }
 
@@ -426,23 +428,21 @@ final class FocusEngine: ObservableObject {
         let lost = min(elapsed, awaySeconds + distractingSeconds)
         let percent = Int((100 * Double(elapsed - lost) / Double(elapsed)).rounded())
         // Bonus tasks don't count toward clearing the list; each one finished is worth bonus points instead.
-        let isBonus: (String) -> Bool = { [self] in occurrence($0)?.task.isBonus == true }
         let ticked = tickedBonusOccurrences()
         let extras = ticked.map(\.id) + bonusCredited
-        let regularDone = finished.filter { !isBonus($0) }.count, regularPicked = picked.filter { !isBonus($0) }.count
-        let bonusDone = extras.count + finished.filter(isBonus).count
         let actual = Int((Double(elapsed) / 60).rounded())
-        // Work sessions also score the time spent, like study sessions; sprints score what they finish.
+        // What's already checked off counts now; the rest waits for its check-off (see FocusCredit).
+        let claimed = finished.compactMap(occurrence) + ticked
+        let standing = model.store.focusStanding(finished)
         var s = FocusSession(id: sessionID, startedAt: startedAt, endedAt: end, plannedMinutes: minutes,
-                             actualMinutes: actual, picked: picked.count, finished: finished.count,
-                             points: mode == .work
-                                 ? Focus.workPoints(minutes: actual, focusPercent: percent, finished: regularDone, picked: regularPicked, bonus: bonusDone)
-                                 : Focus.points(finished: regularDone, picked: regularPicked, focusPercent: percent, bonus: bonusDone))
-        s.finishedIds = finished
-        s.finishedTitles = finished.compactMap { occurrence($0)?.task.title }
-        if !extras.isEmpty {
-            s.bonus = extras.count; s.bonusIds = extras
-            s.bonusTitles = extras.compactMap { occurrence($0)?.task.title }
+                             actualMinutes: actual, picked: picked.count, finished: standing.done.count, points: 0)
+        s.finishedIds = standing.done
+        s.finishedTitles = standing.done.compactMap { occurrence($0)?.task.title }
+        let pending = standing.pending + ticked.map(\.id)
+        if !pending.isEmpty { s.pendingIds = pending }
+        if !bonusCredited.isEmpty {
+            s.bonus = bonusCredited.count; s.bonusIds = bonusCredited
+            s.bonusTitles = bonusCredited.compactMap { occurrence($0)?.task.title }
         }
         bonusTicks = []; bonusCredited = []
         s.awaySeconds = awaySeconds; s.distractingSeconds = distractingSeconds; s.focusPercent = percent
@@ -452,16 +452,17 @@ final class FocusEngine: ObservableObject {
             s.mode = "work"; s.occurrenceID = workID; s.title = workOccurrence?.task.title
             workID = nil
         }
+        // Work sessions also score the time spent, like study sessions; sprints score what they finish.
+        s.points = (mode == .work ? Focus.studyPoints(minutes: actual, focusPercent: percent) : 0) + s.finishScore(model.store.isBonusOccurrence)
         // Under a minute of work (picked by mistake, switched straight away) isn't worth a record.
         if mode == .work && elapsed < 60 && finished.isEmpty && extras.isEmpty { mode = .sprint; return }
         model.store.saveFocusSession(s)
         result = s
         if quiet { return }
         // Time's up: the reflections for what you finished come up right away, over everything, until they're written.
-        let done = s.finishedIds.compactMap(occurrence) + ticked
-        model.walls.reflect(on: done)
-        model.notifier.deliver(AlertContent(kind: .nudge, title: "Focus session over: \(s.finished) done\(s.bonusCount > 0 ? " + \(s.bonusCount) bonus" : "")",
-                                            body: "\(percent)% focused · +\(s.points) points. Write a reflection for each finished task to check it off.",
+        model.walls.reflect(on: claimed)
+        model.notifier.deliver(AlertContent(kind: .nudge, title: "Focus session over: \(finished.count) ticked\(extras.isEmpty ? "" : " + \(extras.count) bonus")",
+                                            body: "\(percent)% focused · +\(s.points) points. Each task you ticked gives its points when you check it off with a reflection.",
                                             symbol: "scope", tint: .pink), channels: model.store.settings.defaultChannels)
         model.screen = .focus
         model.windows.showMain()

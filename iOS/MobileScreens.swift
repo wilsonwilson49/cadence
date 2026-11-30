@@ -466,17 +466,25 @@ struct FocusScreen: View {
     @ViewBuilder private var setup: some View {
         let open = store.todayChecklist().filter { !$0.isResolved }
         let selected = picks ?? Set(open.map(\.id))
-        if let r = focus.result {
-            let unreflected = (r.finishedIds + (r.bonusIds ?? [])).compactMap(model.occurrence).filter { !$0.isResolved && !$0.task.bonusUsedUp }
+        if let r0 = focus.result {
+            let r = store.focusSessions.first { $0.id == r0.id } ?? r0
             Section {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Session over: \(r.finished) of \(r.picked) done").font(.app(.headline))
                     Text("\(r.focusPercent)% focused · +\(r.points) points\(r.bonusCount > 0 ? " · \(r.bonusCount) bonus" : "")").foregroundStyle(.secondary)
                 }
-                ForEach(unreflected) { o in
-                    HStack { Text(o.task.title); Spacer(); Button("Reflect & check off") { model.reflect(o) }.buttonStyle(.borderedProminent).controlSize(.small) }
-                }
                 Button("Dismiss") { focus.result = nil }
+            }
+        }
+        let waiting = store.focusPending
+        if !waiting.isEmpty {
+            Section {
+                ForEach(waiting) { o in
+                    HStack { Text(o.task.title); Spacer(); Button("Reflect & check off") { model.reflect(o) }.buttonStyle(.borderedProminent).controlSize(.small) }
+                        .swipeActions { Button("Didn't finish", role: .destructive) { store.focusMove(o.id, to: .dropped) } }
+                }
+            } header: { Text("Waiting for a reflection") } footer: {
+                Text("These were ticked in a focus session. Each one gives its points when you check it off. Swipe one if you didn't finish it.")
             }
         }
         Section {

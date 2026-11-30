@@ -336,6 +336,7 @@ class Store {
     for (const f of this.tasks.values()) if (f.after === t.id && !f.archived) this.upsertTask(M.armFollowUp(f, t.id, key));
     this.#addReflection(t, { ...occ, key }, text);
     if (t.source === 'gtasks') this.onGoogleTaskChange?.(t, { status: 'completed' });
+    this.focusMove(`${t.id}|${occ.key}`, 'finished', `${t.id}|${key}`);
     this.onComplete?.(this.tasks.get(t.id), key);
     return true;
   }
@@ -356,6 +357,7 @@ class Store {
     delete completions[occ.key];
     this.upsertTask({ ...t, completions, missed: { ...t.missed, [occ.key]: M.iso(new Date()) } });
     this.#addReflection(t, occ, text, 'missed');
+    this.focusMove(`${t.id}|${occ.key}`, 'dropped');
     return true;
   }
 
@@ -397,6 +399,25 @@ class Store {
       }
     }
     if (t.source === 'gtasks') this.onGoogleTaskChange?.(t, { status: 'needsAction' });
+    this.focusMove(`${t.id}|${occ.key}`, 'pending');
+  }
+
+  /** Something from a focus session was checked off ('finished'), unchecked ('pending') or not finished after all
+   *  ('dropped'): its session's points follow (see M.focusMove). */
+  focusMove(id, to, as = id) {
+    const t = this.tasks.get(id.split('|')[0]);
+    const isBonusId = x => M.isBonus(this.tasks.get(x.split('|')[0]) || {});
+    for (const s of this.focus.values()) {
+      const credited = (s.finishedIds || []).includes(id) || (s.bonusIds || []).includes(id), waiting = (s.pendingIds || []).includes(id);
+      if (to === 'finished' ? !waiting : to === 'pending' ? !credited : !credited && !waiting) continue;
+      this.saveFocusSession(M.focusMove(s, id, to, { as, title: t?.title, isBonusId }));
+    }
+  }
+  /** Ticked in a focus session of the last week, and not checked off yet. */
+  focusPending() {
+    const since = Date.now() - 7 * 86_400_000, out = [];
+    for (const s of this.focusSessions) if (Date.parse(s.startedAt) > since) for (const id of s.pendingIds || []) if (!out.includes(id)) out.push(id);
+    return out;
   }
 
   skip(occ) {

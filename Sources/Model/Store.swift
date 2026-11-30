@@ -605,6 +605,7 @@ final class Store: ObservableObject {
         reflections.insert(Reflection(taskID: occ.task.id, taskTitle: occ.task.title,
                                       occurrenceKey: key, text: text), at: 0)
         if tasks[i].source == "gtasks" { onGoogleTaskChange?(tasks[i], "completed") }
+        focusMove(occ.id, to: .finished, as: "\(t.id.uuidString)|\(key)")
         onComplete?(tasks[i], key)
     }
 
@@ -624,6 +625,7 @@ final class Store: ObservableObject {
         tasks[i] = t
         reflections.insert(Reflection(taskID: occ.task.id, taskTitle: occ.task.title,
                                       occurrenceKey: occ.key, text: text, outcome: "missed"), at: 0)
+        focusMove(occ.id, to: .dropped)
     }
 
     /// Undoing "didn't do it" keeps the reflection, like unchecking.
@@ -638,6 +640,7 @@ final class Store: ObservableObject {
         tasks[i].completions[occ.key] = nil
         disarmFollowUps(of: occ.task.id, key: occ.key)
         if tasks[i].source == "gtasks" { onGoogleTaskChange?(tasks[i], "needsAction") }
+        focusMove(occ.id, to: .pending)
     }
 
     enum DeleteScope { case one, fromHere, all }

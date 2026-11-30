@@ -335,5 +335,32 @@ check(gtask.id === await stableUUID('gtasks:abc') && gtask.kind === 'task' && is
   check(a?.reason === 'away' && a.at === now - 5 * min && !b && !c, 'away: 5 minutes with no input on the page in front pauses it, from the last input');
   check(z?.reason === 'sleep' && z.at === now - 40 * min && !th, 'sleep: a long gap in the clock pauses it from the last tick (a throttled background tab does not)');
 }
+// Points for finishing something in a focus session come when it's checked off, and go if it wasn't finished.
+{
+  const M2 = await import('../public/js/model.js');
+  const B = id => id.startsWith('B');
+  const work = { mode: 'work', occurrenceID: 'A|2026-11-29', picked: 1, finished: 0, finishedIds: [], finishedTitles: [], pendingIds: ['A|2026-11-29'], actualMinutes: 20, focusPercent: 95 };
+  work.points = M2.studyPoints(20, 95) + M2.finishScore(work, B);
+  check(work.points === 12, 'focus points: ticked but not checked off earns only the time');
+  const done = M2.focusMove(work, 'A|2026-11-29', 'finished', { title: 'Essay', isBonusId: B });
+  check(done.points === 12 + 15 + 20 && done.finished === 1 && !done.pendingIds && done.finishedTitles[0] === 'Essay', 'focus points: checking it off adds completing it');
+  const back = M2.focusMove(done, 'A|2026-11-29', 'pending', { title: 'Essay', isBonusId: B });
+  check(back.points === 12 && back.finished === 0 && back.pendingIds.length === 1 && !back.finishedTitles.length, 'focus points: unchecking takes them back');
+  check(M2.focusMove(done, 'A|2026-11-29', 'finished', { isBonusId: B }).points === 47, 'focus points: crediting twice changes nothing');
+  const no = M2.focusMove(work, 'A|2026-11-29', 'dropped', { isBonusId: B });
+  check(no.points === 12 && !no.pendingIds && no.finished === 0, 'focus points: "I didn’t finish it" leaves only the time');
+  // A sprint of two plus a bonus task: +20 for the list only once both are checked off.
+  const sp = { picked: 2, finished: 0, finishedIds: [], finishedTitles: [], pendingIds: ['A|d', 'C|d', 'B|d'], actualMinutes: 25, focusPercent: 80, points: 0 };
+  const a = M2.focusMove(sp, 'A|d', 'finished', { isBonusId: B }), c = M2.focusMove(a, 'C|d', 'finished', { isBonusId: B }), b = M2.focusMove(c, 'B|d', 'finished', { as: 'B|d#2', isBonusId: B });
+  check(a.points === 13 && c.points === 45 && b.points === Math.round(35 * 1.25) + 20 && b.bonusIds[0] === 'B|d#2' && b.bonus === 1, 'focus points: sprint list bonus and bonus tasks follow the check-offs');
+  // Old sessions keep their own base: only what moved changes.
+  const old = { mode: 'work', occurrenceID: 'A|d', picked: 1, finished: 1, finishedIds: ['A|d'], finishedTitles: ['x'], actualMinutes: 60, focusPercent: 100, points: 35 };
+  check(M2.focusMove(old, 'A|d', 'dropped', { title: 'x', isBonusId: B }).points === 0, 'focus points: an older session loses exactly what finishing gave');
+  const est = { ...work, challenge: 'estimate', guess: 22, pendingIds: ['A|2026-11-29'] };
+  check(M2.challengePoints(est) === 0 && M2.focusMove(est, 'A|2026-11-29', 'finished', { isBonusId: B }).points === 47 + 20, 'challenge: the estimate counts once the task is checked off');
+  check(M2.challengeMet({ challenge: 'nopause', actualMinutes: 25, pauses: [] }) && !M2.challengeMet({ challenge: 'nopause', actualMinutes: 30, pauses: [{}] })
+    && M2.challengeMet({ challenge: 'clean', actualMinutes: 30, awaySeconds: 59 }) && !M2.challengeMet({ challenge: 'clean', actualMinutes: 30, awaySeconds: 40, distractingSeconds: 20 })
+    && !M2.challengeMet({ challenge: 'long', actualMinutes: 59, focusPercent: 99 }) && M2.challengeMet({ challenge: 'hard', hard: true, actualMinutes: 25 }), 'challenges: the rules');
+}
 console.log(fail ? `${fail} failed` : 'all passed');
 process.exit(fail ? 1 : 0);

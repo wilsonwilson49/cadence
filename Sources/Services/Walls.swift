@@ -133,6 +133,8 @@ struct WallView: View {
                                 store.complete(occ, reflection: text, minutes: taken)
                                 walls.finishedReflection(occ)
                             } onCancel: {
+                                // "I didn't finish it": no points for it.
+                                store.focusMove(occ.id, to: .dropped)
                                 walls.finishedReflection(occ)
                             }
                             .id(occ.id)

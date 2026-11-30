@@ -328,7 +328,9 @@ final class MobileFocus: ObservableObject {
     func untickBonus(_ id: UUID) { if let i = bonusTicks.lastIndex(of: id) { bonusTicks.remove(at: i) } }
     func noteCompleted(_ t: PlanTask, key: String) {
         let id = "\(t.id.uuidString)|\(key)"
-        if running, t.isBonus, !bonusCredited.contains(id) { bonusCredited.append(id) }
+        // (Not if it was an earlier session's, checked off only now.)
+        let earlier = store.focusSessions.contains { $0.finishedIds.contains(id) || ($0.bonusIds ?? []).contains(id) }
+        if running, t.isBonus, !earlier, !bonusCredited.contains(id) { bonusCredited.append(id) }
     }
 
     var secondsLeft: Int { max(0, Int(endsAt.timeIntervalSince(pausedAt ?? now).rounded(.up))) }
@@ -391,20 +393,23 @@ final class MobileFocus: ObservableObject {
             ticked.append("\(tid.uuidString)|\(key)")
             t.completions[key] = Date(); sim[tid] = t
         }
-        let extras = ticked + bonusCredited
+        // What's already checked off counts now; the rest waits for its check-off (see FocusCredit).
+        let standing = store.focusStanding(finished)
         var s = FocusSession(id: id, startedAt: startedAt, endedAt: end, plannedMinutes: minutes,
-                             actualMinutes: Int((Double(elapsed) / 60).rounded()), picked: picked.count, finished: finished.count,
-                             points: Focus.points(finished: finished.count, picked: picked.count, focusPercent: percent, bonus: extras.count))
-        s.finishedIds = finished
-        s.finishedTitles = finished.compactMap { model?.occurrence($0)?.task.title }
-        if !extras.isEmpty {
-            s.bonus = extras.count; s.bonusIds = extras
-            s.bonusTitles = extras.compactMap { model?.occurrence($0)?.task.title }
+                             actualMinutes: Int((Double(elapsed) / 60).rounded()), picked: picked.count, finished: standing.done.count, points: 0)
+        s.finishedIds = standing.done
+        s.finishedTitles = standing.done.compactMap { model?.occurrence($0)?.task.title }
+        let pending = standing.pending + ticked
+        if !pending.isEmpty { s.pendingIds = pending }
+        if !bonusCredited.isEmpty {
+            s.bonus = bonusCredited.count; s.bonusIds = bonusCredited
+            s.bonusTitles = bonusCredited.compactMap { model?.occurrence($0)?.task.title }
         }
         bonusTicks = []; bonusCredited = []
         if !pauses.isEmpty { s.pauses = pauses; s.pausedSeconds = pausedSeconds }
         pausedAt = nil
         s.awaySeconds = awaySeconds; s.focusPercent = percent; s.device = "ios"
+        s.points = s.finishScore(store.isBonusOccurrence)
         store.saveFocusSession(s)
         result = s
         model?.tab = 3

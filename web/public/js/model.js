@@ -810,6 +810,59 @@ export function focusMultiplier(percent) { return percent >= 90 ? 1.5 : percent 
 export function focusPoints({ finished, picked, focusPercent, bonus = 0 }) {
   return Math.round((finished * 10 + bonus * BONUS_POINTS) * focusMultiplier(focusPercent ?? 100) + (picked && finished >= picked ? 20 : 0));
 }
+// Points for finishing something arrive when it's checked off (with its reflection), not when it's ticked in the
+// session: until then it waits in the session's `pendingIds`. "I didn't finish it" and "didn't do it" take it out
+// for good; unchecking puts it back to waiting. Same as FocusSession.move on the Mac and iPhone.
+/** What a session's finished things (and its challenge) are worth. Time points are separate. */
+export function finishScore(s, isBonusId = () => false) {
+  const done = (s.finishedIds || []).filter(id => !isBonusId(id)).length;
+  const bonus = (s.bonusIds || []).length + (s.finishedIds || []).length - done;
+  const picked = s.mode === 'work' && s.occurrenceID && isBonusId(s.occurrenceID) ? 0 : s.picked || 0;
+  return focusPoints({ finished: done, picked, focusPercent: s.focusPercent, bonus }) + challengePoints(s);
+}
+/** The session with one thing moved: to 'finished' (checked off, under `as` if its key changed), 'pending' or 'dropped'. */
+export function focusMove(s, id, to, { as = id, title = '', isBonusId = () => false } = {}) {
+  const without = (list, x) => { const a = [...(list || [])], i = a.indexOf(x); if (i >= 0) a.splice(i, 1); return a; };
+  const n = { ...s, pendingIds: without(s.pendingIds, id), finishedIds: [...(s.finishedIds || [])], finishedTitles: [...(s.finishedTitles || [])],
+    bonusIds: [...(s.bonusIds || [])], bonusTitles: [...(s.bonusTitles || [])] };
+  const main = s.mode === 'work' && s.occurrenceID === id;
+  if (n.finishedIds.includes(id)) { n.finishedIds = without(n.finishedIds, id); n.finishedTitles = without(n.finishedTitles, title); }
+  if (n.bonusIds.includes(id)) { n.bonusIds = without(n.bonusIds, id); n.bonusTitles = without(n.bonusTitles, title); }
+  if (to === 'finished') {
+    if (main || !isBonusId(id)) { n.finishedIds.push(as); if (title) n.finishedTitles.push(title); }
+    else { n.bonusIds.push(as); if (title) n.bonusTitles.push(title); }
+    if (main) n.occurrenceID = as;
+  } else if (to === 'pending') n.pendingIds.push(id);
+  n.finished = n.finishedIds.length;
+  if (n.bonusIds.length) n.bonus = n.bonusIds.length; else { delete n.bonus; delete n.bonusIds; delete n.bonusTitles; }
+  if (!n.pendingIds.length) delete n.pendingIds;
+  n.points = Math.max(0, (s.points || 0) + finishScore(n, isBonusId) - finishScore(s, isBonusId));
+  return n;
+}
+
+// Challenges (optional): a rule picked before a session starts, worth extra points if it's kept. Work-only ones need
+// a single task. Same list as FocusChallenge on the Mac.
+export const CHALLENGES = [
+  { id: 'nopause', title: 'No pauses', points: 15, detail: 'Work for at least 25 minutes without pausing.' },
+  { id: 'clean', title: 'Clean run', points: 20, detail: 'Work for at least 25 minutes with less than 1 minute away or in distracting apps.' },
+  { id: 'long', title: 'Long haul', points: 25, detail: 'Work for at least 60 minutes and stay 90% focused.' },
+  { id: 'hard', title: 'Hard one first', points: 15, work: true, detail: 'Work for at least 25 minutes on a task that is high priority or rated Hard.' },
+  { id: 'estimate', title: 'Estimate', points: 20, work: true, detail: 'Guess how long the task takes. Finish it within 15% of the guess.' },
+];
+export const challengeOf = s => CHALLENGES.find(c => c.id === s?.challenge) ?? null;
+export function challengeMet(s) {
+  const m = s.actualMinutes || 0, lost = (s.awaySeconds || 0) + (s.distractingSeconds || 0);
+  switch (s.challenge) {
+    case 'nopause': return m >= 25 && !(s.pauses || []).length;
+    case 'clean': return m >= 25 && lost < 60;
+    case 'long': return m >= 60 && (s.focusPercent ?? 0) >= 90;
+    case 'hard': return m >= 25 && Boolean(s.hard);
+    case 'estimate': return s.mode === 'work' && (s.finishedIds || []).length > 0 && s.guess > 0 && Math.abs(m - s.guess) <= Math.max(2, Math.round(s.guess * 0.15));
+    default: return false;
+  }
+}
+export const challengePoints = s => (challengeMet(s) ? challengeOf(s).points : 0);
+
 /** Levels: 2 at 100 points, 3 at 300, 4 at 600… (each level needs 100 more than the last). */
 export const levelStart = level => 50 * (level - 1) * level;
 export function focusLevel(points) {

@@ -24,6 +24,7 @@ struct FocusView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     if focus.isWorking { working } else {
+                        if !focus.running { pendingCard }
                         levelCard(lv, points: points, sessions: sessions)
                         if focus.running { running } else {
                             Picker("", selection: $modeRaw) {
@@ -379,8 +380,34 @@ struct FocusView: View {
         }
     }
 
+    /// Ticked in a session and not checked off yet: its points wait for the reflection.
+    @ViewBuilder private var pendingCard: some View {
+        let list = store.focusPending
+        if !list.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                SectionTitle(text: "Waiting for a reflection", symbol: "text.quote")
+                Text("These were ticked in a focus session. Each one gives its points when you check it off with a reflection.")
+                    .font(.app(.caption)).foregroundStyle(.secondary)
+                Card {
+                    VStack(spacing: 6) {
+                        ForEach(list) { o in
+                            HStack {
+                                Text(o.task.title).lineLimit(1)
+                                Spacer()
+                                Button("I didn't finish it") { store.focusMove(o.id, to: .dropped) }.controlSize(.small)
+                                Button("Reflect & check off") { model.beginReflection(o) }.controlSize(.small).buttonStyle(.borderedProminent)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private func result(_ r: FocusSession) -> some View {
-        let unreflected = (r.finishedIds + (r.bonusIds ?? [])).compactMap(focus.occurrence).filter { !$0.isResolved && !$0.task.bonusUsedUp }
+        // (Looked up again each time: its points grow as its tasks are checked off.)
+        let r = store.focusSessions.first { $0.id == r.id } ?? r
+        let waiting = (r.pendingIds ?? []).count
         return HStack(alignment: .top, spacing: 16) {
             Text("\(r.finished)").font(.system(size: 44, weight: .heavy).monospacedDigit()).foregroundStyle(Theme.accent)
             VStack(alignment: .leading, spacing: 4) {
@@ -392,17 +419,12 @@ struct FocusView: View {
                     Label("Bonus: \((r.bonusTitles ?? []).joined(separator: ", ")) (+\(Bonus.points) each)", systemImage: "star.fill")
                         .font(.app(.caption)).foregroundStyle(.secondary).lineLimit(2)
                 }
-                if !unreflected.isEmpty {
-                    Text("Write a reflection for each to check it off:").font(.app(.caption)).padding(.top, 6)
-                    ForEach(unreflected) { o in
-                        HStack {
-                            Text(o.task.title).lineLimit(1)
-                            Spacer()
-                            Button("Reflect & check off") { model.beginReflection(o) }.controlSize(.small).buttonStyle(.borderedProminent)
-                        }
-                    }
+                if waiting > 0 {
+                    Text(waiting == 1 ? "1 more is waiting for a reflection. Its points come when it is checked off."
+                         : "\(waiting) more are waiting for a reflection. Their points come when they are checked off.")
+                        .font(.app(.caption)).foregroundStyle(.secondary).padding(.top, 6)
                 } else if r.finished + r.bonusCount > 0 {
-                    Label("All reflected and checked off.", systemImage: "checkmark").font(.app(.caption)).foregroundStyle(.green)
+                    Label("Everything is reflected on and checked off.", systemImage: "checkmark").font(.app(.caption)).foregroundStyle(.green)
                 }
             }
             Spacer()

@@ -178,6 +178,14 @@ struct FocusSession: Codable, Identifiable, Hashable {
     /// Breaks taken with Pause (not counted in actualMinutes, and gaps on the calendar). nil = none.
     var pausedSeconds: Int?
     var pauses: [FocusPause]?
+    /// Ticked as finished but not checked off yet: their points come with the check-off (see FocusCredit).
+    var pendingIds: [String]?
+    /// Picked before it started: the goal it's for (a FocusGoal's id), a challenge (FocusChallenge), and for the
+    /// Estimate challenge the guess in minutes. `hard`: the task was high priority or rated Hard.
+    var goal: String?
+    var challenge: String?
+    var guess: Int?
+    var hard: Bool?
 
     init(id: UUID = UUID(), startedAt: Date, endedAt: Date, plannedMinutes: Int, actualMinutes: Int, picked: Int, finished: Int,
          points: Int) {
@@ -197,6 +205,8 @@ struct FocusSession: Codable, Identifiable, Hashable {
         mode = c.value(.mode, nil); title = c.value(.title, nil); occurrenceID = c.value(.occurrenceID, nil)
         bonus = c.value(.bonus, nil); bonusTitles = c.value(.bonusTitles, nil); bonusIds = c.value(.bonusIds, nil)
         pausedSeconds = c.value(.pausedSeconds, nil); pauses = c.value(.pauses, nil)
+        pendingIds = c.value(.pendingIds, nil); goal = c.value(.goal, nil); challenge = c.value(.challenge, nil)
+        guess = c.value(.guess, nil); hard = c.value(.hard, nil)
     }
 
     /// The stretches actually spent focusing: start to end, minus the pauses.
