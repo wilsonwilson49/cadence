@@ -1066,3 +1066,42 @@ table.times td:last-child { width: 1%; }
 .fmark.k-work { background: var(--accent); } .fmark.k-focus { background: #a77be8; } .fmark.k-study { background: var(--green); }
 .week-head .ftot { font-size: 10px; color: var(--accent); height: 14px; display: flex; justify-content: center; align-items: center; gap: 2px; }
 .week-head .ftot .i { width: 10px; height: 10px; }
+
+/* ---------- Focus as a game (gameview.js) ---------- */
+.row.nowrap { flex-wrap: nowrap; }
+.quests { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.quest { border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; justify-content: space-between; }
+.quest .progress, .gbadge .progress, .pace .progress { width: 100%; margin-top: 4px; }
+.quest b { color: var(--muted); font-weight: 600; }
+.quest.done { border-color: color-mix(in srgb, var(--green) 55%, var(--line)); }
+.quest.done b, .quest.done .i { color: var(--green); }
+.progress.ok > div { background: var(--green); }
+.ch-state.kept { color: var(--green); } .ch-state.broken { color: var(--muted); } .ch-state.broken .i { color: var(--red); }
+.game-top { display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 20px; align-items: center; }
+.octagon { width: 100%; max-width: 360px; }
+.octagon .grid { fill: none; stroke: var(--line-strong); stroke-width: 1; }
+.octagon .shape { fill: color-mix(in srgb, var(--accent) 28%, transparent); stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
+.octagon text { fill: var(--text); font-size: 11px; } .octagon text.off { fill: var(--faint); }
+.badges { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.gbadge { border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; display: flex; flex-direction: column; gap: 3px; opacity: .75; }
+.gbadge.earned { opacity: 1; border-color: color-mix(in srgb, var(--orange) 50%, var(--line)); }
+.gb-ic { font-size: 18px; color: var(--faint); } .gbadge.earned .gb-ic { color: var(--orange); }
+.gcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; }
+.gcard { border: 1px solid var(--line-strong); border-left: 3px solid var(--faint); border-radius: var(--radius); padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; background: var(--raised); }
+.gcard.uncommon { border-left-color: var(--accent); } .gcard.rare { border-left-color: var(--orange); }
+.gcard.missing { opacity: .4; } .gcard.big { max-width: 320px; margin-top: 8px; animation: rise .3s ease-out both; } .gcard.mini { padding: 4px 10px; min-width: 104px; }
+.gcard .tiny { color: var(--muted); }
+.staff-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius); padding: 4px 8px; background: var(--raised); }
+.staff { display: block; min-width: 100%; }
+.staff .ink { stroke: var(--muted); stroke-width: 1.5; } .staff .ink.thin { stroke-width: .8; opacity: .7; }
+.staff .full { fill: var(--text); } .staff .open { fill: none; stroke: var(--text); stroke-width: 1.8; }
+.staff .note.on .full { fill: var(--accent); } .staff .note.on .open { stroke: var(--accent); fill: color-mix(in srgb, var(--accent) 35%, transparent); } .staff .note.on .ink { stroke: var(--accent); }
+.pace { display: flex; flex-direction: column; gap: 8px; }
+.qweek { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; text-align: center; }
+.qdots { display: flex; justify-content: center; gap: 4px; padding: 5px 0; } .qdots i { width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--line-strong); } .qdots i.on { background: var(--green); border-color: var(--green); }
+.sdays { display: grid; grid-template-columns: repeat(35, 1fr); gap: 3px; } .sdays i { height: 18px; border-radius: 2px; background: var(--line); } .sdays i.on { background: var(--accent); } .sdays i.rest { background: repeating-linear-gradient(45deg, var(--accent) 0 3px, transparent 3px 6px); }
+.big-n { font-size: 22px; font-variant-numeric: tabular-nums; }
+@media (max-width: 760px) {
+  .quests, .game-top { grid-template-columns: 1fr; }
+  .sdays { grid-template-columns: repeat(12, 1fr); }
+}

@@ -762,6 +762,10 @@ export const DEFAULT_SETTINGS = {
   ringShowsLeft: true,
   // The length buttons on the Focus screen (minutes); add your own, remove any.
   focusLengths: [10, 15, 25, 45, 60],
+  // The focus game (game.js): long-term goals [{id, title}], the one sessions are for now, and drives that are hidden.
+  focusGoals: [],
+  focusGoal: '',
+  focusDrivesOff: [],
   // Project subtasks join today's list (and its progress ring) when due within this many days (0 = due today,
   // overdue included). -1 = only ones marked urgent. Urgent ones are always on.
   projectTodayDays: 0,

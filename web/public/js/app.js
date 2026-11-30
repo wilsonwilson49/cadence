@@ -1,5 +1,7 @@
 // Cadence web app: renders every screen as HTML strings and handles events by delegation.
 import * as M from './model.js';
+import * as G from './game.js';
+import { gameViews } from './gameview.js';
 import { store } from './store.js';
 import { Reminders, chime } from './reminders.js';
 import { ai, checkReflection, testKey, DEFAULT_MODEL } from './aicheck.js';
@@ -454,7 +456,7 @@ function homeView() {
       ${(() => { const hs = [...store.tasks.values()].filter(t => !t.archived && M.isHabit(t)); const best = Math.max(0, ...hs.map(t => M.habitStats(t).streak));
         return tile('habits', 'habit', 'Habits', hs.length, best ? `best streak ${best} days` : 'build one today', '#30d158'); })()}
       ${tile('reflections', 'quote', 'Reflections', store.reflections.size, store.reflectionStreak ? `${store.reflectionStreak}-day streak` : 'your record', '#5e5ce6')}
-      ${(() => { const pts = store.focusSessions.reduce((n, s) => n + (s.points || 0), 0); const lv = M.focusLevel(pts);
+      ${(() => { const pts = G.totalPoints(store.focusSessions); const lv = M.focusLevel(pts);
         return tile('focus', 'target', 'Focus', `Level ${lv.level}`, `${pts} points`, '#82a8ef'); })()}
       ${(() => { const today = store.screenDays(new Date()); const sec = today.reduce((n, d) => n + (d.totalSeconds || 0), 0);
         return tile('screentime', 'monitor', 'Screen time', today.length ? M.fmtDuration(sec) : '—', today.length ? 'today on your Mac' : 'tracked by the Mac app', '#5ac8fa'); })()}
@@ -680,6 +682,7 @@ function habitsView() {
 // ---------- Focus (time pressure) ----------
 // A session runs on this device: it survives a reload (saved in this browser), counts the time you spend away
 // from Cadence (another tab or app) against your focus, and is saved to your account when it ends.
+const game = gameViews({ store, ui, ic, esc: x => esc(x) });
 const FOCUS_KEY = 'cadence:focus';
 const focus = (() => { try { return JSON.parse(localStorage.getItem(FOCUS_KEY) || 'null') || { running: false }; } catch { return { running: false }; } })();
 const saveFocus = () => { try { localStorage.setItem(FOCUS_KEY, JSON.stringify(focus)); } catch { /* storage blocked */ } };
@@ -777,6 +780,18 @@ function workTimePoints() {
   const e = Math.max(1, focusElapsed()), pct = Math.round(100 * (e - Math.min(e, awayNow())) / e);
   return M.studyPoints(Math.floor(focusElapsed() / 60_000), pct);
 }
+/** How the running session's challenge stands (see G.challengeState). */
+const challengeNow = () => {
+  const e = Math.max(1, focusElapsed()), lost = Math.min(e, awayNow());
+  return { minutes: Math.round(focusElapsed() / 60_000), lost: Math.round(lost / 1000), percent: Math.round(100 * (e - lost) / e),
+    paused: Boolean(focus.pausedAt || (focus.pauses || []).length), hard: focus.hard, guess: focus.guess };
+};
+function updateChallenge() {
+  for (const el of document.querySelectorAll('[data-challenge]')) {
+    const c = G.CHALLENGES.find(x => x.id === focus.challenge), [st, words] = G.challengeState(focus.challenge, challengeNow()) ?? [];
+    if (c) { el.className = `ch-state ${st}`; el.innerHTML = `${ic(st === 'broken' ? 'x' : st === 'kept' ? 'check' : 'layers')} ${c.title} +${c.points}: ${words}`; }
+  }
+}
 /** Work mode's clock, counting up: "12:34" or "1:02:03". */
 const workClock = () => fmtHMS(focusElapsed());
 
@@ -809,10 +824,15 @@ store.onComplete = (t, key) => {
 };
 
 function startFocus(minutes, picked, work = null) {
+  const ch = G.CHALLENGES.find(c => c.id === ui.challenge && (work || !c.work) && !game.off('creativity'));
   Object.assign(focus, { running: true, id: M.uuid(), startedAt: Date.now(), endsAt: Date.now() + minutes * 60_000, minutes, picked, finished: [], bonusTicks: [], bonusCredited: [],
     pausedAt: null, pausedMs: 0, pauses: [], pauseReason: null, autoResume: false, resumedAt: null, seenAt: Date.now(),
-    awayMs: 0, awaySince: document.hasFocus() ? null : Date.now(), mode: work ? 'work' : 'sprint', workId: work?.id ?? null, title: work?.task.title ?? null });
-  ui.focusResult = null;
+    awayMs: 0, awaySince: document.hasFocus() ? null : Date.now(), mode: work ? 'work' : 'sprint', workId: work?.id ?? null, title: work?.task.title ?? null,
+    // The game: what it's for, and the challenge picked for it (see game.js).
+    goal: game.off('meaning') ? null : store.settings.focusGoal || null, challenge: ch?.id ?? null,
+    guess: ch?.id === 'estimate' ? Math.max(1, Number(ui.guess) || M.typicalMinutes(work.task) || 30) : null,
+    hard: Boolean(work && (M.priorityOf(work.task) === 'high' || M.hardnessOf(work.task) >= 4)) });
+  ui.focusResult = null; ui.challenge = ''; ui.guess = '';
   lastInputAt = lastTickAt = Date.now();
   saveFocus(); render(); focusTick();
 }
@@ -856,6 +876,7 @@ function endFocus({ quiet = false } = {}) {
     ...(credited.length ? { bonus: credited.length, bonusIds: credited, bonusTitles: titles(credited) } : {}),
     ...(focus.mode === 'work' ? { mode: 'work', title: focus.title, occurrenceID: focus.workId } : {}),
     ...(focus.pauses?.length ? { pauses: focus.pauses, pausedSeconds: Math.round((focus.pausedMs || 0) / 1000) } : {}),
+    ...(focus.goal ? { goal: focus.goal } : {}), ...(focus.challenge ? { challenge: focus.challenge, ...(focus.hard ? { hard: true } : {}), ...(focus.guess ? { guess: focus.guess } : {}) } : {}),
   };
   // Work sessions also score the time spent, like study sessions; sprints score what they finish.
   draft.points = (focus.mode === 'work' ? M.studyPoints(draft.actualMinutes, focusPercent) : 0) + M.finishScore(draft, isB);
@@ -887,6 +908,7 @@ function focusTick() {
       return;
     }
     if (focusLeft() <= 0) { clearInterval(focusTimer); endFocus(); return; }
+    updateChallenge();
     // Update just the clock pieces, not the whole page.
     if (isWorking()) {
       const t = workClock();
@@ -914,16 +936,17 @@ window.addEventListener('focus', () => {
 // A session from before a reload carries on once the tasks are loaded (see the start, at the bottom).
 
 function focusView() {
-  const sessions = store.focusSessions, points = sessions.reduce((n, x) => n + (x.points || 0), 0), lv = M.focusLevel(points);
+  const sessions = store.focusSessions, points = G.totalPoints(sessions), lv = M.focusLevel(points);
   const week = sessions.filter(x => new Date(x.startedAt) >= M.startOfWeek(new Date()));
   const best = Math.max(0, ...sessions.map(x => x.finished || 0));
   const levelCard = `<div class="focus-level"><div class="lv-badge">${lv.level}</div><div class="grow">
       <div class="row"><b>Level ${lv.level}</b><span class="grow"></span><span class="small muted">${points} points · ${lv.span - lv.into} to level ${lv.level + 1}</span></div>
       <div class="progress"><div style="width:${Math.round(100 * lv.into / lv.span)}%"></div></div>
-      <div class="small muted" style="margin-top:4px">${M.focusStreak(sessions)}-day focus streak · ${week.reduce((n, x) => n + (x.points || 0), 0)} points this week · best session: ${best} done</div></div></div>`;
+      <div class="small muted" style="margin-top:4px">${[game.streakLine(), `${week.reduce((n, x) => n + (x.points || 0), 0)} points from sessions this week`, `best session: ${best} done`].filter(Boolean).join(' · ')}</div></div></div>`;
   let body;
   const workMode = (ui.focusMode ?? (() => { try { return localStorage.getItem('cadence:focusMode'); } catch { return null; } })() ?? 'work') === 'work';
   if (isWorking()) return workingView();
+  const onProgress = !focus.running && ui.focusTab === 'progress';
   if (focus.running) {
     const occs = focus.picked.map(findOcc).filter(Boolean), left = focusLeft();
     body = `<div class="focus-run">
@@ -935,6 +958,7 @@ function focusView() {
           ${(focus.bonusTicks || []).length + (focus.bonusCredited || []).length ? `<div class="small bonus-pts">${ic('star-fill')} ${(focus.bonusTicks || []).length + (focus.bonusCredited || []).length} bonus</div>` : ''}
           <div class="tiny muted">away <span data-focus-away>${M.fmtDuration(awayNow() / 1000)}</span></div></div></div>
       <div class="grow stack" style="gap:10px;min-width:0">
+        ${game.running(focus, challengeNow())}
         <div class="small muted">Tick each task as you finish it. The reflections are written after the time is up, so they do not use any of the session.</div>
         ${occs.length ? `<div class="card">${occs.map(o => { const on = focus.finished.includes(o.id); return `<div class="crow ${on ? 'done' : ''}">
           <button class="checkbtn" data-act="focus-done" data-occ="${esc(o.id)}" style="${on ? `color:${color(o.task.color)}` : ''}">${ic(on ? 'checked' : 'circle')}</button>
@@ -962,8 +986,10 @@ function focusView() {
         <div class="small muted">${r.focusPercent}% focused (${M.fmtDuration(r.awaySeconds)} away) · ×${M.focusMultiplier(r.focusPercent)} · <b class="green">+${r.points} points</b></div>
         ${r.bonus ? `<div class="small muted">${ic('star-fill')} Bonus: ${esc((r.bonusTitles || []).join(', '))} (+${M.BONUS_POINTS} each)</div>` : ''}
         ${waiting ? `<div class="small muted" style="margin-top:6px">${waiting} more ${waiting === 1 ? 'is' : 'are'} waiting for a reflection. The points for ${waiting === 1 ? 'it' : 'them'} come when ${waiting === 1 ? 'it is' : 'they are'} checked off.</div>`
-          : r.finished || r.bonus ? '<div class="small green" style="margin-top:6px">Everything is reflected on and checked off.</div>' : ''}</div>
+          : r.finished || r.bonus ? '<div class="small green" style="margin-top:6px">Everything is reflected on and checked off.</div>' : ''}
+        ${game.outcome(r)}</div>
         <button class="btn ghost sm icon" data-act="focus-dismiss" title="Close">${ic('x')}</button></div>` : ''}
+      ${game.pickers(workMode)}
       ${workMode ? workSetup(open, bonusOpen) : `<div class="card pad stack" style="gap:14px">
         <div><div class="section-title" style="margin:0 0 8px">${ic('timer')}How long?</div>
           <div class="row" style="flex-wrap:wrap">${lengths.map(n => `<span class="flen"><button class="btn ${mins === n ? 'primary' : ''}" data-act="focus-mins" data-m="${n}">${M.fmtFocusLength(n)}</button><button class="flen-x" data-act="focus-len-remove" data-m="${n}" title="Remove this length">${ic('x')}</button></span>`).join('')}
@@ -983,8 +1009,9 @@ function focusView() {
     ? 'Pick one task. It stays at the top of the page until you complete it, and the Mac app blocks distracting apps and sites in the meantime.'
     : 'Set a length of time and pick tasks from your list. The session ends when the time runs out or every task is done.'}</div></div></div>
     <div class="page stack" style="max-width:980px">
-      ${levelCard}${focus.running ? '' : pendingCard()}${body}
-      ${sessions.length ? `<div><div class="section-title">${ic('clock')}Recent sessions</div><div class="card">${sessions.slice(0, 8).map(x => `<div class="crow">
+      ${focus.running ? '' : `<div class="seg" role="group" aria-label="Focus page" style="max-width:300px"><button class="${onProgress ? '' : 'on'}" data-act="focus-tab" data-v="">${ic('target')} Session</button><button class="${onProgress ? 'on' : ''}" data-act="focus-tab" data-v="progress">${ic('star')} Progress</button></div>`}
+      ${levelCard}${onProgress ? game.progress() : `${focus.running ? '' : `${pendingCard()}${game.streakNotice()}${game.quests()}`}${body}`}
+      ${sessions.length && !onProgress ? `<div><div class="section-title">${ic('clock')}Recent sessions</div><div class="card">${sessions.slice(0, 8).map(x => `<div class="crow">
         <span class="evt-time">${M.fmtDay(x.startedAt, { month: 'short', day: 'numeric' })}<small>${M.fmtTime(x.startedAt)}</small></span>
         <div class="grow"><div class="title ellipsis">${x.mode === 'work' ? `${x.finished ? 'Finished' : 'Worked on'} “${esc(x.title || 'a task')}” for ${M.fmtFocusLength(Math.max(1, x.actualMinutes))}` : `${x.finished} of ${x.picked} done in ${x.actualMinutes} min`}${x.bonus ? ` · ${x.bonus} bonus` : ''}</div>
           <div class="meta"><span>${x.focusPercent}% focused</span>${x.distractingSeconds ? `<span>${M.fmtDuration(x.distractingSeconds)} in distracting apps</span>` : ''}<span>${x.device === 'mac' ? 'Mac' : 'Web'}</span></div></div>
@@ -1063,6 +1090,7 @@ function workingView() {
         <div class="meta">${M.isBonus(t) ? `<span class="bonus-pts">${ic('star-fill')}Bonus · +${M.BONUS_POINTS} points</span>` : ''}${credited ? `<span>${ic('star')}${credited} bonus done on the side</span>` : ''}${pr ? `<span class="prio prio-${pr}"><b>${'!'.repeat(3 - M.priorityRank(t))}</b>${PRIO_LABEL[pr]} priority</span>` : ''}${hd ? `<span>${hardMeter(hd)} ${M.HARDNESS[hd - 1]}</span>` : ''}${typ ? `<span>${ic('timer')}usually ${M.fmtMinutes(typ)}</span>` : ''}${o?.overdue ? '<span class="red">Overdue</span>' : ''}</div>
         ${t.notes ? `<div class="muted notes">${esc(t.notes)}</div>` : ''}
         ${o && M.habitSteps(t).length ? stepList(o, 'work') : ''}
+        ${game.running(focus, challengeNow())}
         <div class="row" style="gap:28px;align-items:center;flex-wrap:wrap">
           <div><div class="work-clock ${focus.pausedAt ? 'paused' : ''}" data-focus-clock>${workClock()}</div>${focus.pausedAt
             ? `<div class="small paused-tag">${ic('pause')} Paused · ${focus.pauseReason ? 'away' : 'on a break'} for <span data-pause-clock>${pauseClock()}</span></div>`
@@ -4205,6 +4233,18 @@ const actions = {
   'edit-times-all': () => { readEditorInputs(); ui.modal.allTimes = !ui.modal.allTimes; renderModal(); },
   // "I didn't finish it": no points for it.
   'refl-skip': () => { if (ui.modal?.occ) store.focusMove(ui.modal.occ.id, 'dropped'); nextQueuedReflection(); },
+  'focus-tab': el => { ui.focusTab = el.dataset.v; render(); },
+  'game-challenge': el => { ui.challenge = ui.challenge === el.dataset.id ? '' : el.dataset.id; render(); },
+  'game-reveal': el => { (ui.revealed ??= new Set()).add(el.dataset.id); render(); },
+  'game-play': el => game.play(el),
+  'game-share': () => { navigator.clipboard?.writeText(G.summary(store.focusSessions)); toast('Summary copied', { icon: 'copy' }); },
+  'game-drive': el => { const o = store.settings.focusDrivesOff || []; store.updateSettings({ focusDrivesOff: o.includes(el.dataset.id) ? o.filter(x => x !== el.dataset.id) : [...o, el.dataset.id] }); },
+  'game-goal': el => store.updateSettings({ focusGoal: el.dataset.id }),
+  'game-goal-del': el => {
+    const before = store.settings.focusGoals || [], g = before.find(x => x.id === el.dataset.id);
+    store.updateSettings({ focusGoals: before.filter(x => x.id !== el.dataset.id), ...(store.settings.focusGoal === el.dataset.id ? { focusGoal: '' } : {}) });
+    if (g) toast(`Removed “${g.title}”`, { icon: 'trash', undo: () => store.updateSettings({ focusGoals: before }) });
+  },
   'focus-drop': el => { store.focusMove(el.dataset.occ, 'dropped'); render(); },
   'ai-remove': () => { ai.key = ''; ai.on = false; ui.aiTest = ''; render(); },
   'ai-test': async () => { ui.aiTest = 'Testing…'; render(); ui.aiTest = await testKey(); render(); },
@@ -4398,6 +4438,12 @@ document.addEventListener('change', e => {
     ui.focusPick = pick; render();
     return;
   }
+  if (el.dataset.game === 'guess') { ui.guess = el.value; return; }
+  if (el.dataset.game === 'goal') {
+    if (el.value === '+') { ui.focusTab = 'progress'; render(); document.querySelector('[data-form="focus-goal"] input')?.focus(); }
+    else store.updateSettings({ focusGoal: el.value });
+    return;
+  }
   if (el.dataset.bind === 'focusMinutes') { ui.focusMinutes = M.clampFocus(el.value); render(); return; }
   if (el.dataset.actChange === 'open-at-login') { ui.openAtLogin = el.checked; window.cadenceDesktop?.setOpenAtLogin(el.checked); return; }
   if (el.dataset.actChange === 'cal-toggle') {
@@ -4481,6 +4527,11 @@ document.addEventListener('submit', async e => {
     if (!key) return;
     ai.key = key; ai.on = true; render();
     toast('Gemini key saved in this browser', { icon: 'lock' });
+  } else if (kind === 'focus-goal') {
+    const title = String(new FormData(form).get('title')).trim();
+    if (!title) return;
+    const g = { id: M.uuid(), title };
+    store.updateSettings({ focusGoals: [...(store.settings.focusGoals || []), g], ...(store.settings.focusGoal ? {} : { focusGoal: g.id }) });
   } else if (kind === 'work-new') {
     // "Something else": a quiet task for today (no reminders), and straight to work on it.
     const title = String(new FormData(form).get('title') || '').trim();

@@ -362,5 +362,32 @@ check(gtask.id === await stableUUID('gtasks:abc') && gtask.kind === 'task' && is
     && M2.challengeMet({ challenge: 'clean', actualMinutes: 30, awaySeconds: 59 }) && !M2.challengeMet({ challenge: 'clean', actualMinutes: 30, awaySeconds: 40, distractingSeconds: 20 })
     && !M2.challengeMet({ challenge: 'long', actualMinutes: 59, focusPercent: 99 }) && M2.challengeMet({ challenge: 'hard', hard: true, actualMinutes: 25 }), 'challenges: the rules');
 }
+// The focus game: quests, streak with rest days, finds, pace.
+{
+  const G2 = await import('../public/js/game.js'), M2 = await import('../public/js/model.js');
+  const at = (day, h = 10) => iso(new Date(`${day}T${String(h).padStart(2, '0')}:00:00`));
+  const ses = (day, o = {}) => ({ id: `${day}-${o.n || 0}`, startedAt: at(day, o.h), endedAt: at(day, o.h), actualMinutes: 30, focusPercent: 95, points: 10, picked: 1, finished: 0, finishedIds: [], ...o });
+  check(G2.hash('abc') === 0x1a47e90b, 'game: FNV-1a hash');
+  const ids = k => G2.questsOn(k, []).quests.map(q => q.id).join();
+  check(ids('2026-11-29') === 'm60,t3,np' && ids('2026-11-30') === 'm60,s3,p90', 'game: a day’s quests are the same everywhere');
+  const day = [ses('2026-11-30', { n: 1 }), ses('2026-11-30', { n: 2 }), ses('2026-11-30', { n: 3 })], q = G2.questsOn('2026-11-30', day);
+  check(q.done === 3 && q.points === 15 + 15 + 15 + 15 && G2.questPoints(day) === 60, 'game: quests and the bonus for all three');
+  check(G2.questPoints([ses('2026-11-20'), ses('2026-11-20', { n: 1 }), ses('2026-11-20', { n: 2 })]) === 0, 'game: no quest points from before the game');
+  const run = (...days) => days.map(d => ses(`2026-12-${String(d).padStart(2, '0')}`)), on = d => new Date(`2026-12-${d}T20:00:00`);
+  const a = G2.streak(run(1, 2, 3, 4, 5, 6, 7), on('08'));
+  check(a.current === 7 && a.rest === 1 && a.atRisk && !a.doneToday, 'game: seven days earn a rest day');
+  const b = G2.streak(run(1, 2, 3, 4, 5, 6, 7, 9), on('09'));
+  check(b.current === 8 && b.rest === 0 && b.rested.join() === '2026-12-08' && b.doneToday, 'game: a missed day uses the rest day');
+  const c = G2.streak(run(1, 2, 3, 4, 5, 6, 7, 10), on('10'));
+  check(c.current === 1 && c.best === 7, 'game: two missed days end it');
+  check(G2.findOf(ses('2026-12-01', { actualMinutes: 14 })) === null && G2.findOf(ses('2026-12-01', { focusPercent: 70 })) === null && G2.findOf(ses('2026-11-28')) === null, 'game: finds need 15 focused minutes');
+  const got = Array.from({ length: 4000 }, (_, i) => G2.findOf(ses('2026-12-01', { id: `S${i}` }))), share = f => got.filter(f).length / 4000;
+  check(Math.abs(share(x => x) - .75) < .03 && Math.abs(share(x => x?.tier === 'rare') - .08) < .02 && Math.abs(share(x => x?.tier === 'uncommon') - .22) < .03, 'game: how often finds come up');
+  const p = G2.pace([ses('2026-12-07'), ses('2026-11-30', { n: 1 }), ses('2026-12-05', { n: 2 })], new Date('2026-12-07T12:00:00'));   // Monday
+  check(p.now === 30 && p.then === 30 && p.lastWeek === 60, 'game: pace against last week at the same point');
+  check(G2.driveLevels([], new Date()).every(x => x === 0) && G2.badges([]).every(x => !x.earned) && G2.piece([]).length === 0, 'game: empty history');
+  check(G2.challengeState('clean', { minutes: 10, lost: 61 })[0] === 'broken' && G2.challengeState('nopause', { minutes: 26, paused: false })[0] === 'kept' && G2.challengeState('estimate', { minutes: 40, guess: 30 })[0] === 'broken', 'game: challenge status');
+  check(G2.DRIVES.length === 8 && new Set(G2.CARDS.map(x => x.id)).size === 24, 'game: eight drives, 24 terms');
+}
 console.log(fail ? `${fail} failed` : 'all passed');
 process.exit(fail ? 1 : 0);

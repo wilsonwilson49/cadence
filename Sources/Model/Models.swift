@@ -520,6 +520,10 @@ struct AppSettings: Codable {
     var focusMinutes = 25
     /// The length buttons on the Focus screen; add your own, remove any.
     var focusLengths = Focus.defaultLengths
+    /// The focus game (FocusGame): long-term goals, the one sessions are for now, and drives that are hidden.
+    var focusGoals: [FocusGoal] = []
+    var focusGoal = ""
+    var focusDrivesOff: [String] = []
     /// Project subtasks on today's list (and in its progress ring) when due within this many days
     /// (0 = due today, overdue included). -1 = only ones marked urgent.
     var projectTodayDays = 0
@@ -565,6 +569,7 @@ struct AppSettings: Codable {
         distractingLimitMinutes = c.value(.distractingLimitMinutes, d.distractingLimitMinutes)
         focusMinutes = c.value(.focusMinutes, d.focusMinutes)
         focusLengths = Focus.normalized(c.value(.focusLengths, d.focusLengths))
+        focusGoals = c.value(.focusGoals, d.focusGoals); focusGoal = c.value(.focusGoal, d.focusGoal); focusDrivesOff = c.value(.focusDrivesOff, d.focusDrivesOff)
         projectTodayDays = c.value(.projectTodayDays, d.projectTodayDays)
         ringShowsLeft = c.value(.ringShowsLeft, d.ringShowsLeft)
         syncGoogleTasks = c.value(.syncGoogleTasks, d.syncGoogleTasks)
@@ -602,6 +607,9 @@ struct SyncedSettings: Codable, Equatable {
     var distractingLimitMinutes: Int
     var focusMinutes: Int
     var focusLengths: [Int]
+    var focusGoals: [FocusGoal]
+    var focusGoal: String
+    var focusDrivesOff: [String]
     var projectTodayDays: Int
     var ringShowsLeft: Bool
     var syncGoogleTasks: Bool
@@ -621,6 +629,7 @@ struct SyncedSettings: Codable, Equatable {
         habitScorecard = s.habitScorecard; distractingApps = s.distractingApps
         blockedSites = s.blockedSites; blockDuringFocus = s.blockDuringFocus
         screenLimitMinutes = s.screenLimitMinutes; distractingLimitMinutes = s.distractingLimitMinutes
+        focusGoals = s.focusGoals; focusGoal = s.focusGoal; focusDrivesOff = s.focusDrivesOff
         focusMinutes = s.focusMinutes; focusLengths = s.focusLengths; projectTodayDays = s.projectTodayDays; ringShowsLeft = s.ringShowsLeft; syncGoogleTasks = s.syncGoogleTasks
     }
 
@@ -655,6 +664,7 @@ struct SyncedSettings: Codable, Equatable {
         distractingLimitMinutes = c.value(.distractingLimitMinutes, distractingLimitMinutes)
         focusMinutes = c.value(.focusMinutes, focusMinutes)
         focusLengths = Focus.normalized(c.value(.focusLengths, focusLengths))
+        focusGoals = c.value(.focusGoals, focusGoals); focusGoal = c.value(.focusGoal, focusGoal); focusDrivesOff = c.value(.focusDrivesOff, focusDrivesOff)
         projectTodayDays = c.value(.projectTodayDays, projectTodayDays)
         ringShowsLeft = c.value(.ringShowsLeft, ringShowsLeft)
         syncGoogleTasks = c.value(.syncGoogleTasks, syncGoogleTasks)
@@ -675,6 +685,7 @@ struct SyncedSettings: Codable, Equatable {
         s.habitScorecard = habitScorecard; s.distractingApps = distractingApps
         s.blockedSites = blockedSites; s.blockDuringFocus = blockDuringFocus
         s.screenLimitMinutes = screenLimitMinutes; s.distractingLimitMinutes = distractingLimitMinutes
+        s.focusGoals = focusGoals; s.focusGoal = focusGoal; s.focusDrivesOff = focusDrivesOff
         s.focusMinutes = focusMinutes; s.focusLengths = focusLengths; s.projectTodayDays = projectTodayDays; s.ringShowsLeft = ringShowsLeft; s.syncGoogleTasks = syncGoogleTasks
     }
 }
