@@ -245,6 +245,7 @@ final class FocusEngine: ObservableObject {
         awaySinceInput = 0
         pausedAt = from; now = t; distractingStreak = 0; lastPauseNudge = t
         pauseReason = reason; autoResume = reason != nil
+        NoisePlayer.shared.session(on: false)
     }
 
     /// Back to it: the break is left out of the time, and a sprint gets its paused minutes back.
@@ -255,6 +256,7 @@ final class FocusEngine: ObservableObject {
         endsAt = endsAt.addingTimeInterval(d)
         if d >= 1 { pauses.append(FocusPause(start: p, end: t, reason: pauseReason)) }
         pausedAt = nil; now = t; pauseReason = nil; autoResume = false; awaySinceInput = 0
+        NoisePlayer.shared.session(on: true)
     }
 
     /// The Mac is going to sleep: paused from your last input (moments ago if you closed the lid).
@@ -336,6 +338,7 @@ final class FocusEngine: ObservableObject {
         let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
         RunLoop.main.add(t, forMode: .common)
         timer = t
+        NoisePlayer.shared.session(on: true)
     }
 
     func toggleFinished(_ id: String) {
@@ -441,6 +444,7 @@ final class FocusEngine: ObservableObject {
         guard running else { return }
         timer?.invalidate(); timer = nil
         running = false
+        NoisePlayer.shared.session(on: false)
         // Ended while paused: it ended when the break began.
         let end = min(pausedAt ?? Date(), endsAt)
         let elapsed = max(1, Int(end.timeIntervalSince(startedAt)) - pausedSeconds)

@@ -45,6 +45,7 @@ struct FocusView: View {
                             }
                             .pickerStyle(.segmented).labelsHidden().frame(maxWidth: 420)
                             GamePickers(work: modeRaw == "work") { onProgress = true }
+                            FocusSoundCard()
                             if modeRaw == "work" { workSetup } else { setup }
                         }
                     }
@@ -139,6 +140,8 @@ struct FocusView: View {
                 if focus.isPaused {
                     Text(pausedNote).font(.app(.caption)).foregroundStyle(.secondary)
                 }
+                Divider()
+                FocusSoundCard(compact: true)
             }
         }
     }
@@ -317,6 +320,8 @@ struct FocusView: View {
                       systemImage: model.nag.blocker.isOn ? "lock.fill" : "lock.open")
                     .font(.app(.caption)).foregroundStyle(.secondary)
                 if focus.isPaused { Text(pausedNote).font(.app(.caption)).foregroundStyle(.secondary) } else { awayRule }
+                Divider()
+                FocusSoundCard(compact: true)
 
                 HStack(spacing: 10) {
                     Button { focus.completeWork() } label: { Label("Complete", systemImage: "checkmark").padding(.horizontal, 8) }

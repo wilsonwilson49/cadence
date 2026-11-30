@@ -141,6 +141,32 @@ enum DebugDriver {
                 }
             }
         }
+        // -musicDemo <link>: opens the music window on it (nothing plays until it's pressed).
+        if let link = LaunchOptions.value("-musicDemo") { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { MusicWindow.shared.open(FocusMusic(title: "Test music", url: link), site: "") } }
+        if let file = LaunchOptions.value("-musicShot") { DispatchQueue.main.asyncAfter(deadline: .now() + 11) { MusicWindow.shared.snapshot(to: file) } }
+        // -soundTest (with -silent, which mutes it, and -focusNoise <colour>): a session's noise through start, pause, resume,
+        // switch and end. Prints what plays, then quits.
+        if LaunchOptions.has("-soundTest") {
+            let f = model.focus, n = NoisePlayer.shared, t0 = Date()
+            func at(_ s: Double, _ what: String, _ step: @escaping () -> Void) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + s) {
+                    step()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { print(String(format: "[%4.1f] %@ · playing %@", Date().timeIntervalSince(t0), what, n.playing?.rawValue ?? "nothing")); fflush(stdout) }
+                }
+            }
+            let open = model.store.todayChecklist().filter { !$0.isResolved && !$0.isEvent }
+            at(1, "before a session") {}
+            at(3, "Listen") { n.listening = true }
+            at(5, "Listen off") { n.listening = false }
+            at(7, "session started") { f.startWork(open[0]) }
+            at(9, "paused") { f.pause() }
+            at(11, "resumed") { f.resume() }
+            at(13, "switched task") { f.startWork(open[1]) }
+            at(15, "ended") { f.end(quiet: true) }
+            at(17, "started and stopped at once") { f.startWork(open[0]); f.end(quiet: true) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 21) { exit(0) }
+            return
+        }
         // -awayTest (with -silent -awayAfter 3 -autoResumeLimit 6): a scripted run of the automatic pause, with
         // a stand-in for the time since your last input. Prints what happened, then quits.
         if LaunchOptions.has("-awayTest") { awayTest(model); return }
