@@ -288,7 +288,7 @@ struct NagView: View {
 final class DistractionBlocker {
     private unowned let model: AppModel
     /// Why blocking is on ("until you finish “Essay”"), or nil when it's off.
-    var reason: String? { didSet { if reason == nil { hideHUD() } } }
+    var reason: String? { didSet { if reason == nil { hideHUD(); if oldValue != nil { FirefoxControl.release() } } } }
     /// Settings › Tough love › Try it: one minute of blocking.
     var testUntil: Date?
     private var hud: NSPanel?
@@ -343,8 +343,8 @@ final class DistractionBlocker {
         sites.first { host == $0 || host.hasSuffix("." + $0) }
     }
 
-    /// Firefox can't be scripted like the others (see FirefoxControl): its address bar is read through Accessibility,
-    /// and a blocked tab is closed and replaced by the blocked page.
+    /// Firefox can't be scripted like the others (see FirefoxControl): the page is read, and sent to the blocked page,
+    /// through Accessibility.
     private var firefoxBusyUntil = Date.distantPast
     private var askedFirefoxAccess = false
 
@@ -359,11 +359,11 @@ final class DistractionBlocker {
             }
             return
         }
-        // Give Firefox a moment after closing a tab, so the next check doesn't close the one behind it.
+        // Give Firefox a moment to load the blocked page before looking again.
         guard Date() >= firefoxBusyUntil, let host = FirefoxControl.currentHost(pid: app.processIdentifier),
               let site = Self.match(host, sites), let page = URL(string: blockedPage(site: site, reason: reason)) else { return }
         firefoxBusyUntil = Date().addingTimeInterval(2.5)
-        FirefoxControl.replaceFrontTab(pid: app.processIdentifier, appURL: app.bundleURL, with: page)
+        FirefoxControl.sendFrontTab(pid: app.processIdentifier, appURL: app.bundleURL, to: page)
         showHUD("\(site) is blocked \(reason).")
     }
 
