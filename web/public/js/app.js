@@ -2,6 +2,7 @@
 import * as M from './model.js';
 import * as G from './game.js';
 import { gameViews } from './gameview.js';
+import { NOISES, NoisePlayer, parseYouTube, embedURL } from './noise.js';
 import { store } from './store.js';
 import { Reminders, chime } from './reminders.js';
 import { ai, checkReflection, testKey, DEFAULT_MODEL } from './aicheck.js';
@@ -106,7 +107,7 @@ function render() {
   const app = $('#app');
   if (!booted) return;
   if (pointerDown) { renderPending = true; return; }
-  if (!store.user) { app.innerHTML = authView(); return; }
+  if (!store.user) { app.innerHTML = authView(); if (!$('#musicDock').hidden) closeMusic(); noise.stop(); return; }
 
   const active = document.activeElement;
   const focusId = active?.id;
@@ -683,6 +684,44 @@ function habitsView() {
 // A session runs on this device: it survives a reload (saved in this browser), counts the time you spend away
 // from Cadence (another tab or app) against your focus, and is saved to your account when it ends.
 const game = gameViews({ store, ui, ic, esc: x => esc(x) });
+// ---------- Focus: sound ----------
+// Noise plays while a session runs (it stops for pauses and at the end). Music is a YouTube player in a small box
+// outside the page; it never starts by itself. The noise and its volume belong to this device; saved music syncs.
+const noise = new NoisePlayer();
+const sound = () => ({ noise: '', volume: 40, ...store.device('focusSound', {}) });
+const setSound = o => { store.setDevice('focusSound', { ...sound(), ...o }); };
+/** Plays, changes or stops the noise to fit: the session's state, or Listen being on. */
+async function followSound() {
+  const s = sound(), want = s.noise && (ui.listening || (focus.running && !focus.pausedAt));
+  if (!want) { noise.stop(); return; }
+  if (!(await noise.start(s.noise, s.volume))) ui.soundBlocked = true;   // until the next click (see noteInput)
+  else ui.soundBlocked = false;
+}
+function soundCard(compact = false) {
+  const s = sound(), cur = NOISES.find(n => n.id === s.noise), music = store.settings.focusMusic || [];
+  const chips = [{ id: '', title: 'Off', dot: null }, ...NOISES].map(n => `<button type="button" class="nz ${s.noise === n.id ? 'on' : ''}" data-act="noise" data-id="${n.id}" aria-pressed="${s.noise === n.id}" title="${esc(n.text || 'No noise')}">${n.dot ? `<i style="background:${n.dot}"></i>` : ''}${n.title}</button>`).join('');
+  return `<div class="${compact ? 'sound-compact' : 'card pad'} stack" style="gap:10px"><div class="section-title" style="margin:0">${ic('music')}Sound <span class="small muted" style="font-weight:400">${compact ? '' : 'noise plays while a session runs, and stops for pauses'}</span></div>
+    <div class="nzs" role="group" aria-label="Noise">${chips}</div>
+    ${cur ? `<div class="row" style="gap:12px"><label class="row nowrap small" style="gap:8px">Volume <input type="range" min="0" max="100" value="${s.volume}" data-sound="volume" aria-label="Noise volume"></label>
+      ${focus.running ? '' : `<button type="button" class="btn sm" data-act="noise-listen">${ic(ui.listening ? 'pause' : 'play')} ${ui.listening ? 'Stop' : 'Listen'}</button>`}
+      ${compact ? '' : `<span class="small muted grow">${esc(cur.text)}</span>`}</div>` : ''}
+    <div class="row" style="gap:6px">${music.map(m => `<span class="chip-x"><button type="button" class="mus" data-act="music-open" data-id="${esc(m.id)}" title="Open the player. It starts when you press play in it.">${ic('music')} ${esc(m.title)}</button>${compact ? '' : `<button type="button" data-act="music-del" data-id="${esc(m.id)}" title="Remove">${ic('x')}</button>`}</span>`).join('') || (compact ? '' : '<span class="small muted">There is no music saved yet.</span>')}</div>
+    ${compact ? '' : `<form class="row" data-form="music"><input class="input grow" name="url" placeholder="Paste a YouTube link: a video, a live stream or a playlist" autocomplete="off" style="min-width:220px"><input class="input" name="title" placeholder="Name (optional)" autocomplete="off" maxlength="60" style="width:150px"><button class="btn">${ic('plus')} Add</button></form>
+      ${ui.musicError ? `<div class="small orange">${esc(ui.musicError)}</div>` : ''}
+      <div class="tiny muted">The player comes from YouTube and is loaded only when you open it. It does not start until you press play, and it stays on every page until you close it.</div>`}</div>`;
+}
+/** Opens (or swaps) the player. It sits outside #app, so redrawing the page doesn't stop the music. */
+function openMusic(m) {
+  const y = parseYouTube(m?.url), dock = $('#musicDock');
+  if (!y) return;
+  // YouTube needs to know the site it's on; the site's own header would hide it. No pop-ups: the player can't lead away.
+  dock.innerHTML = `<div class="md-head">${ic('music')}<span class="grow ellipsis">${esc(m.title)}</span><button type="button" class="btn ghost sm icon" data-act="music-close" title="Close the player" aria-label="Close the player">${ic('x')}</button></div>
+    <iframe src="${esc(embedURL(y))}" title="Music: ${esc(m.title)}" referrerpolicy="strict-origin-when-cross-origin" sandbox="allow-scripts allow-same-origin allow-presentation" allow="encrypted-media; picture-in-picture" loading="eager"></iframe>`;
+  dock.hidden = false;
+  document.body.classList.add('music-open');
+}
+function closeMusic() { const d = $('#musicDock'); d.innerHTML = ''; d.hidden = true; document.body.classList.remove('music-open'); }
+
 const FOCUS_KEY = 'cadence:focus';
 const focus = (() => { try { return JSON.parse(localStorage.getItem(FOCUS_KEY) || 'null') || { running: false }; } catch { return { running: false }; } })();
 const saveFocus = () => { try { localStorage.setItem(FOCUS_KEY, JSON.stringify(focus)); } catch { /* storage blocked */ } };
@@ -708,7 +747,7 @@ function pauseFocus(at = Date.now(), reason = null) {
   const now = Date.now(), t = Math.max(focus.resumedAt || 0, focus.startedAt, Math.min(at, now));
   if (focus.awaySince) { focus.awayMs = (focus.awayMs || 0) + Math.max(0, t - focus.awaySince); focus.awaySince = null; }
   Object.assign(focus, { pausedAt: t, pauseNudgedAt: now, pauseReason: reason, autoResume: !!reason });
-  saveFocus(); render();
+  saveFocus(); render(); followSound();
 }
 /** Back to it: the break is left out of the time, and a sprint gets its paused minutes back. */
 function resumeFocus() {
@@ -717,7 +756,7 @@ function resumeFocus() {
   focus.pausedMs = (focus.pausedMs || 0) + d; focus.endsAt += d;
   if (d >= 1000) focus.pauses = [...(focus.pauses || []), { start: M.iso(new Date(focus.pausedAt)), end: M.iso(new Date(now)), ...(focus.pauseReason ? { reason: focus.pauseReason } : {}) }];
   Object.assign(focus, { pausedAt: null, pauseReason: null, autoResume: false, resumedAt: now, awaySince: document.hasFocus() || focusOffComputer() ? null : now });
-  saveFocus(); render();
+  saveFocus(); render(); followSound();
 }
 // (A Pause click right after it picked up again by itself was meant for the Resume button it replaced.)
 let autoResumedAt = 0;
@@ -768,6 +807,8 @@ const noteInput = () => {
   if (focus.autoResume && !backTimer) backTimer = setTimeout(() => { backTimer = null; focusBack(); }, 400);
 };
 for (const ev of ['pointermove', 'pointerdown', 'keydown', 'wheel', 'touchstart']) window.addEventListener(ev, noteInput, { passive: true, capture: true });
+// After a reload a page may not make sound until it's clicked or a key is pressed in it.
+for (const ev of ['pointerdown', 'keydown']) window.addEventListener(ev, () => { if (focus.running && !focus.pausedAt && sound().noise && !noise.playing) followSound(); }, { passive: true, capture: true });
 /** What happens if you leave the computer during this session. */
 const awayRule = () => focusOffComputer()
   ? 'This task is done away from the computer, so the session keeps running while you are away, and time outside this tab is not counted as away.'
@@ -833,8 +874,8 @@ function startFocus(minutes, picked, work = null) {
     guess: ch?.id === 'estimate' ? Math.max(1, Number(ui.guess) || M.typicalMinutes(work.task) || 30) : null,
     hard: Boolean(work && (M.priorityOf(work.task) === 'high' || M.hardnessOf(work.task) >= 4)) });
   ui.focusResult = null; ui.challenge = ''; ui.guess = '';
-  lastInputAt = lastTickAt = Date.now();
-  saveFocus(); render(); focusTick();
+  lastInputAt = lastTickAt = Date.now(); ui.listening = false;
+  saveFocus(); render(); focusTick(); followSound();
 }
 
 // Focus › Work: one task as the headline, a clock counting up, until you complete it. (The Mac app also blocks
@@ -882,7 +923,7 @@ function endFocus({ quiet = false } = {}) {
   draft.points = (focus.mode === 'work' ? M.studyPoints(draft.actualMinutes, focusPercent) : 0) + M.finishScore(draft, isB);
   const session = store.saveFocusSession(draft, { skip: focus.mode === 'work' && elapsed < 60_000 && !finished && !extras.length });
   Object.assign(focus, { running: false, bonusTicks: [], bonusCredited: [], pausedAt: null, pausedMs: 0, pauses: [], pauseReason: null, autoResume: false });
-  saveFocus();
+  saveFocus(); followSound();
   ui.focusResult = session;
   if (quiet) { render(); return; }
   reflectQueue([...focus.finished.map(findOcc).filter(Boolean), ...ticked]);
@@ -908,6 +949,7 @@ function focusTick() {
       return;
     }
     if (focusLeft() <= 0) { clearInterval(focusTimer); endFocus(); return; }
+    followAway();
     updateChallenge();
     // Update just the clock pieces, not the whole page.
     if (isWorking()) {
@@ -928,7 +970,14 @@ function focusTick() {
   }, 1000);
 }
 // Time in another tab or app counts as time away (not for a task done away from the computer).
-window.addEventListener('blur', () => { if (focus.running && !focus.pausedAt && !focus.awaySince && !focusOffComputer()) { focus.awaySince = Date.now(); saveFocus(); } });
+// (Being in the music player's box isn't leaving the page, so the page is asked whether it still has the focus.)
+function followAway() {
+  if (!focus.running || focus.pausedAt) return;
+  const here = document.hasFocus() || focusOffComputer();
+  if (!here && !focus.awaySince) { focus.awaySince = Date.now(); saveFocus(); }
+  else if (here && focus.awaySince) { focus.awayMs = (focus.awayMs || 0) + Date.now() - focus.awaySince; focus.awaySince = null; saveFocus(); }
+}
+window.addEventListener('blur', () => setTimeout(followAway, 0));
 window.addEventListener('focus', () => {
   if (focus.running && focus.awaySince) { focus.awayMs = (focus.awayMs || 0) + Date.now() - focus.awaySince; focus.awaySince = null; saveFocus(); }
   noteInput();
@@ -966,6 +1015,7 @@ function focusView() {
         ${bonusCard()}
         <div class="row">${pauseBtn()}<button class="btn" data-act="focus-more">${ic('plus')} 5 minutes</button><span class="grow"></span>
           <button class="btn danger" data-act="focus-end">End now</button></div>
+        ${soundCard(true)}
         <div class="small muted">${focus.pausedAt ? pausedNote() : awayRule()}</div>
       </div></div>`;
   } else {
@@ -990,6 +1040,7 @@ function focusView() {
         ${game.outcome(r)}</div>
         <button class="btn ghost sm icon" data-act="focus-dismiss" title="Close">${ic('x')}</button></div>` : ''}
       ${game.pickers(workMode)}
+      ${soundCard()}
       ${workMode ? workSetup(open, bonusOpen) : `<div class="card pad stack" style="gap:14px">
         <div><div class="section-title" style="margin:0 0 8px">${ic('timer')}How long?</div>
           <div class="row" style="flex-wrap:wrap">${lengths.map(n => `<span class="flen"><button class="btn ${mins === n ? 'primary' : ''}" data-act="focus-mins" data-m="${n}">${M.fmtFocusLength(n)}</button><button class="flen-x" data-act="focus-len-remove" data-m="${n}" title="Remove this length">${ic('x')}</button></span>`).join('')}
@@ -1107,6 +1158,7 @@ function workingView() {
           <span class="grow"></span>
           <button class="btn danger" data-act="work-stop" title="Stop without checking it off (the time is still logged)">Stop</button>
         </div>
+        ${soundCard(true)}
         <div class="small muted">${focus.pausedAt ? pausedNote() : awayRule()}</div>
       </div>
     </div>`;
@@ -4233,6 +4285,15 @@ const actions = {
   'edit-times-all': () => { readEditorInputs(); ui.modal.allTimes = !ui.modal.allTimes; renderModal(); },
   // "I didn't finish it": no points for it.
   'refl-skip': () => { if (ui.modal?.occ) store.focusMove(ui.modal.occ.id, 'dropped'); nextQueuedReflection(); },
+  'noise': el => { setSound({ noise: el.dataset.id }); if (!el.dataset.id) ui.listening = false; followSound(); render(); },
+  'noise-listen': () => { ui.listening = !ui.listening; followSound(); render(); },
+  'music-open': el => openMusic((store.settings.focusMusic || []).find(m => m.id === el.dataset.id)),
+  'music-close': () => closeMusic(),
+  'music-del': el => {
+    const before = store.settings.focusMusic || [], m = before.find(x => x.id === el.dataset.id);
+    store.updateSettings({ focusMusic: before.filter(x => x.id !== el.dataset.id) });
+    if (m) toast(`Removed “${m.title}”`, { icon: 'trash', undo: () => store.updateSettings({ focusMusic: before }) });
+  },
   'focus-tab': el => { ui.focusTab = el.dataset.v; render(); },
   'game-challenge': el => { ui.challenge = ui.challenge === el.dataset.id ? '' : el.dataset.id; render(); },
   'game-reveal': el => { (ui.revealed ??= new Set()).add(el.dataset.id); render(); },
@@ -4438,6 +4499,7 @@ document.addEventListener('change', e => {
     ui.focusPick = pick; render();
     return;
   }
+  if (el.dataset.sound === 'volume') { setSound({ volume: Number(el.value) }); noise.setVolume(el.value); return; }
   if (el.dataset.game === 'guess') { ui.guess = el.value; return; }
   if (el.dataset.game === 'goal') {
     if (el.value === '+') { ui.focusTab = 'progress'; render(); document.querySelector('[data-form="focus-goal"] input')?.focus(); }
@@ -4527,6 +4589,14 @@ document.addEventListener('submit', async e => {
     if (!key) return;
     ai.key = key; ai.on = true; render();
     toast('Gemini key saved in this browser', { icon: 'lock' });
+  } else if (kind === 'music') {
+    const fd = new FormData(form), url = String(fd.get('url')).trim(), y = parseYouTube(url), list = store.settings.focusMusic || [];
+    if (!url) return;
+    if (!y) { ui.musicError = 'This is not a YouTube link. Copy it from the address bar or the Share button of a video or playlist.'; render(); return; }
+    ui.musicError = '';
+    const m = { id: M.uuid(), title: String(fd.get('title')).trim() || (y.list && !y.video ? `Playlist ${list.length + 1}` : `Music ${list.length + 1}`), url };
+    store.updateSettings({ focusMusic: [...list, m] });
+    openMusic(m);
   } else if (kind === 'focus-goal') {
     const title = String(new FormData(form).get('title')).trim();
     if (!title) return;

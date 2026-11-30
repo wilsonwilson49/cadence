@@ -1105,3 +1105,21 @@ table.times td:last-child { width: 1%; }
   .quests, .game-top { grid-template-columns: 1fr; }
   .sdays { grid-template-columns: repeat(12, 1fr); }
 }
+
+/* ---------- Focus: sound (noise and the music player) ---------- */
+.nzs { display: flex; flex-wrap: wrap; gap: 5px; }
+.nz { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: transparent; color: var(--text); font: inherit; font-size: 12.5px; cursor: pointer; }
+.nz:hover { background: var(--raised); } .nz.on { border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+.nz i { width: 10px; height: 10px; border-radius: 50%; box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 35%, transparent); }
+.chip-x .mus { color: var(--text); font: inherit; font-size: 13px; gap: 6px; align-items: center; }
+input[type=range][data-sound] { width: 130px; accent-color: var(--accent); }
+.sound-compact { border-top: 1px solid var(--line); padding-top: 12px; }
+#musicDock { position: fixed; right: 18px; bottom: 18px; z-index: 44; width: 356px; background: var(--panel); border: 1px solid var(--line-strong); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; }
+#musicDock[hidden] { display: none; }
+.md-head { display: flex; align-items: center; gap: 8px; padding: 5px 6px 5px 10px; font-size: 13px; }
+#musicDock iframe { display: block; width: 100%; height: 202px; border: 0; background: #000; }
+@media (max-width: 760px) {
+  #musicDock { left: 10px; right: 10px; width: auto; bottom: calc(env(safe-area-inset-bottom) + 66px); z-index: 41; }
+  .music-open .fab { bottom: calc(env(safe-area-inset-bottom) + 318px); }
+  .music-open .page { padding-bottom: 350px; }
+}

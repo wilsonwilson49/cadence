@@ -389,5 +389,25 @@ check(gtask.id === await stableUUID('gtasks:abc') && gtask.kind === 'task' && is
   check(G2.challengeState('clean', { minutes: 10, lost: 61 })[0] === 'broken' && G2.challengeState('nopause', { minutes: 26, paused: false })[0] === 'kept' && G2.challengeState('estimate', { minutes: 40, guess: 30 })[0] === 'broken', 'game: challenge status');
   check(G2.DRIVES.length === 8 && new Set(G2.CARDS.map(x => x.id)).size === 24, 'game: eight drives, 24 terms');
 }
+// Focus sound: the noise colours' spectra, and YouTube links.
+{
+  const N = await import('../public/js/noise.js');
+  const slope = id => { // dB per octave between 250 Hz and 4 kHz, measured from the samples
+    const bits = 16, n = 2 ** bits, [l] = N.makeNoise(id, 44100, bits), re = Float64Array.from(l), im = new Float64Array(n);
+    N.ifft(re, im);
+    const at = c => { let p = 0, w = 0; for (let k = 1; k < n / 2; k++) { const f = (k * 44100) / n; if (f >= c / Math.SQRT2 && f < c * Math.SQRT2) { p += re[k] ** 2 + im[k] ** 2; w++; } } return 10 * Math.log10(p / w); };
+    return (at(4000) - at(250)) / 4;
+  };
+  const want = { white: 0, pink: -3, red: -6, brown: -6, black: -9, blue: 3, purple: 6, violet: 6 };
+  check(Object.entries(want).every(([id, x]) => Math.abs(slope(id) - x) < 0.5), 'noise: each colour falls or rises as it should');
+  check(['red', 'green', 'blue', 'purple', 'pink', 'brown', 'black', 'white', 'violet', 'grey'].every((x, i) => N.NOISES[i].id === x), 'noise: the ten colours');
+  check(Math.abs(20 * Math.log10(N.shape('grey', 63) / N.shape('grey', 1000)) - 26.2) < 0.4 && N.shape('green', 500) > N.shape('green', 4000) * 10 && N.shape('white', 10) === 0, 'noise: grey and green');
+  check(N.NOISES.every(({ id }) => N.makeNoise(id, 44100, 15).every(ch => ch.every(x => Math.abs(x) < 0.98))), 'noise: never clips');
+  const yt = x => { const y = N.parseYouTube(x); return y && `${y.video}/${y.list}`; }, v = 'M7lc1UVf-VE';
+  check([`https://www.youtube.com/watch?v=${v}`, `youtu.be/${v}?si=abc`, `https://youtube.com/live/${v}`, `https://m.youtube.com/shorts/${v}`, `https://music.youtube.com/watch?v=${v}&feature=share`, v, `https://www.youtube-nocookie.com/embed/${v}`].every(x => yt(x) === `${v}/null`)
+    && yt('https://www.youtube.com/playlist?list=PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI') === 'null/PLFgquLnL59alCl_2TQvOiD5Vgm1hCaGSI' && yt(`https://youtube.com/watch?v=${v}&list=RDabcdefghijk`) === `${v}/RDabcdefghijk`
+    && ['', 'hello', 'https://vimeo.com/1', 'https://youtube.com/', 'https://evil.com/watch?v=' + v, 'https://youtube.com.evil.com/watch?v=' + v].every(x => yt(x) === null), 'music: YouTube links');
+  check(N.embedURL({ video: v, list: null }).startsWith(`https://www.youtube-nocookie.com/embed/${v}?autoplay=0`) && N.embedURL({ video: null, list: 'PL1234567890' }).includes('/embed/videoseries?') , 'music: the player never starts by itself');
+}
 console.log(fail ? `${fail} failed` : 'all passed');
 process.exit(fail ? 1 : 0);

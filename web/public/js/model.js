@@ -766,6 +766,8 @@ export const DEFAULT_SETTINGS = {
   focusGoals: [],
   focusGoal: '',
   focusDrivesOff: [],
+  // Music kept for focus sessions: YouTube links [{id, title, url}].
+  focusMusic: [],
   // Project subtasks join today's list (and its progress ring) when due within this many days (0 = due today,
   // overdue included). -1 = only ones marked urgent. Urgent ones are always on.
   projectTodayDays: 0,
