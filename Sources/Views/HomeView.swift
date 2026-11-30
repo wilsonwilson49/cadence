@@ -161,7 +161,7 @@ struct HomeView: View {
     }
 
     private var bestStreak: Int { store.tasks.filter { $0.isHabit && $0.archived != true }.map { $0.habitStats().streak }.max() ?? 0 }
-    private var focusPoints: Int { store.focusSessions.reduce(0) { $0 + $1.points } }
+    private var focusPoints: Int { FocusGame.totalPoints(store.focusSessions) }
     private var screenToday: Int { max(store.screenDays(on: Date()).reduce(0) { $0 + $1.totalSeconds }, AppModel.shared.screenTime.totalToday) }
 
     private func tile(_ screen: Screen, _ value: String, _ sub: String, _ hue: Color) -> some View {

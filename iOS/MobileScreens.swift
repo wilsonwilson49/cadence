@@ -361,8 +361,8 @@ struct FocusScreen: View {
 
     var body: some View {
         let sessions = store.sortedFocusSessions
-        let points = sessions.reduce(0) { $0 + $1.points }
-        let lv = Focus.level(points: points)
+        let points = FocusGame.totalPoints(sessions)
+        let lv = Focus.level(points: points), st = FocusGame.streak(sessions)
         NavigationStack {
             List {
                 Section {
@@ -372,7 +372,7 @@ struct FocusScreen: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text("Level \(lv.level) · \(points) points").font(.app(.headline))
                             ProgressView(value: Double(lv.into), total: Double(lv.span)).tint(Theme.accent)
-                            Text("\(Focus.streak(sessions))-day streak · \(lv.span - lv.into) to level \(lv.level + 1)").font(.app(.caption)).foregroundStyle(.secondary)
+                            Text("\(st.current) day\(st.current == 1 ? "" : "s") in a row\(st.rest > 0 ? " · \(st.rest) rest day\(st.rest == 1 ? "" : "s") kept" : "") · \(lv.span - lv.into) to level \(lv.level + 1)").font(.app(.caption)).foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -486,6 +486,33 @@ struct FocusScreen: View {
             } header: { Text("Waiting for a reflection") } footer: {
                 Text("These were ticked in a focus session. Each one gives its points when you check it off. Swipe one if you didn't finish it.")
             }
+        }
+        if store.settings.driveOn(.scarcity) {
+            let q = FocusGame.quests(on: DateKey.string(Date()), store.focusSessions)
+            Section {
+                ForEach(q.quests) { x in
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack { if x.done { Image(systemName: "checkmark").foregroundStyle(.green) }; Text(x.title); Spacer(); Text("+\(x.points)").bold().foregroundStyle(x.done ? .green : .secondary) }
+                        ProgressView(value: Double(x.value), total: Double(x.target)).tint(x.done ? .green : Theme.accent)
+                    }
+                }
+            } header: { Text("Today's quests · \(q.done) of 3") } footer: { Text("They are gone at midnight. All three give +\(FocusGame.questAll).") }
+        }
+        if store.settings.driveOn(.meaning) || store.settings.driveOn(.creativity) {
+            Section {
+                if store.settings.driveOn(.meaning), !store.settings.focusGoals.isEmpty {
+                    Picker("This session is for", selection: Binding(get: { store.settings.focusGoal }, set: { store.settings.focusGoal = $0 })) {
+                        Text("No goal").tag("")
+                        ForEach(store.settings.focusGoals) { Text($0.title).tag($0.id) }
+                    }
+                }
+                if store.settings.driveOn(.creativity) {
+                    Picker("Challenge", selection: $focus.nextChallenge) {
+                        Text("None").tag(FocusChallenge?.none)
+                        ForEach(FocusChallenge.allCases.filter { !$0.workOnly }) { Text("\($0.title) +\($0.points)").tag(FocusChallenge?.some($0)) }
+                    }
+                }
+            } footer: { if let c = focus.nextChallenge { Text(c.detail) } }
         }
         Section {
             let lengths = store.settings.focusLengths

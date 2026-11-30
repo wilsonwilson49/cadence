@@ -12,10 +12,13 @@ struct FocusView: View {
     /// "work" (one task, until it's done) or "sprint" (race the clock through a list).
     @AppStorage("focusMode") private var modeRaw = "work"
     @State private var newWork = ""
+    /// Session or Progress (the game: FocusGameViews).
+    @State private var onProgress = LaunchOptions.has("-focusProgress")
+    @State private var revealed: Set<UUID> = []
 
     var body: some View {
         let sessions = store.sortedFocusSessions
-        let points = sessions.reduce(0) { $0 + $1.points }
+        let points = FocusGame.totalPoints(sessions)
         let lv = Focus.level(points: points)
         VStack(spacing: 0) {
             ScreenHeader(title: "Focus", subtitle: (modeRaw == "work" && !focus.running) || focus.isWorking
@@ -24,18 +27,28 @@ struct FocusView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     if focus.isWorking { working } else {
-                        if !focus.running { pendingCard }
+                        if !focus.running {
+                            Picker("", selection: $onProgress) {
+                                Label("Session", systemImage: "scope").tag(false)
+                                Label("Progress", systemImage: "star").tag(true)
+                            }
+                            .pickerStyle(.segmented).labelsHidden().fixedSize()
+                        }
                         levelCard(lv, points: points, sessions: sessions)
-                        if focus.running { running } else {
+                        if focus.running { running } else if onProgress { FocusProgressView() } else {
+                            pendingCard
+                            StreakNotice()
+                            QuestsCard()
                             Picker("", selection: $modeRaw) {
                                 Label("Work on one task", systemImage: "scope").tag("work")
                                 Label("Sprint through a list", systemImage: "timer").tag("sprint")
                             }
                             .pickerStyle(.segmented).labelsHidden().frame(maxWidth: 420)
+                            GamePickers(work: modeRaw == "work") { onProgress = true }
                             if modeRaw == "work" { workSetup } else { setup }
                         }
                     }
-                    if !sessions.isEmpty { history(sessions) }
+                    if !sessions.isEmpty && (focus.running || !onProgress) { history(sessions) }
                 }
                 .padding(22)
                 .frame(maxWidth: 980, alignment: .leading)
@@ -57,12 +70,18 @@ struct FocusView: View {
                     Text("\(points) points · \(lv.span - lv.into) to level \(lv.level + 1)").font(.app(.caption)).foregroundStyle(.secondary)
                 }
                 ProgressView(value: Double(lv.into), total: Double(lv.span)).tint(Theme.accent)
-                Text("\(Focus.streak(sessions))-day focus streak · \(week) points this week · best session: \(sessions.map(\.finished).max() ?? 0) done")
+                Text([streakLine(sessions), "\(week) points from sessions this week", "best session: \(sessions.map(\.finished).max() ?? 0) done"].compactMap { $0 }.joined(separator: " · "))
                     .font(.app(.caption)).foregroundStyle(.secondary)
             }
         }
         .padding(14)
         .background(RoundedRectangle(cornerRadius: 14).fill(Color(nsColor: .controlBackgroundColor)))
+    }
+
+    private func streakLine(_ sessions: [FocusSession]) -> String? {
+        guard store.settings.driveOn(.avoidance) else { return nil }
+        let st = FocusGame.streak(sessions)
+        return "\(st.current) day\(st.current == 1 ? "" : "s") in a row" + (st.rest > 0 ? " · \(st.rest) rest day\(st.rest == 1 ? "" : "s") kept" : "")
     }
 
     private var running: some View {
@@ -92,6 +111,7 @@ struct FocusView: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Tick each task as you finish it. The reflections are written after the time is up, so they do not use any of the session. Time in a distracting app lowers your focus score.")
                     .font(.app(.caption)).foregroundStyle(.secondary)
+                RunningGameLine()
                 awayRule
                 if !occs.isEmpty {
                 Card {
@@ -259,6 +279,7 @@ struct FocusView: View {
                     Text(t.notes).font(.app(.body)).foregroundStyle(.secondary).lineLimit(6).textSelection(.enabled)
                 }
                 if t.hasSteps { StepChecklist(occ: o) { _ in focus.completeWork() } }
+                RunningGameLine()
 
                 HStack(alignment: .center, spacing: 28) {
                     VStack(alignment: .leading, spacing: 2) {
@@ -426,6 +447,7 @@ struct FocusView: View {
                 } else if r.finished + r.bonusCount > 0 {
                     Label("Everything is reflected on and checked off.", systemImage: "checkmark").font(.app(.caption)).foregroundStyle(.green)
                 }
+                GameOutcome(session: r, revealed: $revealed)
             }
             Spacer()
             Button { focus.result = nil } label: { Image(systemName: "xmark") }.buttonStyle(.borderless)

@@ -106,6 +106,41 @@ enum DebugDriver {
             print(out)
             exit(0)
         }
+        // -firefoxSend <pid> <url> <outfile>: sends that Firefox's open tab to the url, as blocking does, and says whether
+        // it got there (hosts only). For a throwaway profile.
+        if let i = LaunchOptions.args.firstIndex(of: "-firefoxSend"), LaunchOptions.args.count > i + 3,
+           let pid = pid_t(LaunchOptions.args[i + 1]), let page = URL(string: LaunchOptions.args[i + 2]) {
+            let file = LaunchOptions.args[i + 3]
+            _ = FirefoxControl.currentHost(pid: pid)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                let before = FirefoxControl.currentHost(pid: pid) ?? "-"
+                FirefoxControl.sendFrontTab(pid: pid, appURL: nil, to: page) { ok in
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                        try? "before \(before), sent in place \(ok), after \(FirefoxControl.currentHost(pid: pid) ?? "-")".write(toFile: file, atomically: true, encoding: .utf8)
+                        FirefoxControl.release()
+                        exit(0)
+                    }
+                }
+            }
+            return
+        }
+        // -gameDemo: six weeks of focus sessions and two goals (for Focus › Progress: -screen focus -focusProgress).
+        if LaunchOptions.has("-gameDemo") && model.store.focusSessions.isEmpty {
+            let goals = [FocusGoal(title: "Chemistry olympiad"), FocusGoal(title: "Write better essays")]
+            model.store.settings.focusGoals = goals; model.store.settings.focusGoal = goals[1].id
+            var seed: UInt32 = 5
+            func rnd(_ n: Int) -> Int { seed = seed &* 1103515245 &+ 12345; return Int(seed >> 16) % n }
+            for d in 0..<40 where ![11, 26, 27].contains(d) {
+                for _ in 0..<(1 + rnd(3)) {
+                    let m = 10 + rnd(70), at = Date().startOfDay.adding(days: -d).addingTimeInterval(Double((7 + rnd(d == 0 ? 6 : 13)) * 3600 + rnd(50) * 60)), fin = rnd(3)
+                    var s = FocusSession(startedAt: at, endedAt: at.addingTimeInterval(Double(m * 60)), plannedMinutes: 60, actualMinutes: m, picked: 3, finished: fin, points: 10 + rnd(40))
+                    s.finishedIds = (0..<fin).map { "X\($0)|2026-11-01" }; s.focusPercent = 70 + rnd(31); s.awaySeconds = rnd(80)
+                    if rnd(2) == 0 { s.goal = goals[rnd(2)].id }
+                    if rnd(3) == 0 { s.challenge = ["nopause", "clean", "long"][rnd(3)] }
+                    model.store.saveFocusSession(s)
+                }
+            }
+        }
         // -awayTest (with -silent -awayAfter 3 -autoResumeLimit 6): a scripted run of the automatic pause, with
         // a stand-in for the time since your last input. Prints what happened, then quits.
         if LaunchOptions.has("-awayTest") { awayTest(model); return }

@@ -186,6 +186,18 @@ final class FocusEngine: ObservableObject {
         didSet { UserDefaults.standard.set(workBlocks, forKey: "workBlocks") }
     }
 
+    /// The game (FocusGame): picked for the next session, and what the running one is for.
+    @Published var nextChallenge: FocusChallenge?
+    @Published var nextGuess: Int?
+    @Published private(set) var goal: String?
+    @Published private(set) var challenge: FocusChallenge?
+    private var guess: Int?
+    private var hardTask = false
+    func challengeState(_ c: FocusChallenge) -> (FocusGame.Standing, String) {
+        FocusGame.state(c, minutes: Int((Double(elapsedSeconds) / 60).rounded()), lost: min(elapsedSeconds, awaySeconds + distractingSeconds), percent: focusPercent,
+                        paused: isPaused || !pauses.isEmpty, hard: hardTask, guess: guess ?? 0)
+    }
+
     var isWorking: Bool { running && mode == .work }
     var workOccurrence: Occurrence? { workID.flatMap(occurrence) }
     /// Time spent so far, not counting pauses.
@@ -311,6 +323,13 @@ final class FocusEngine: ObservableObject {
         pausedAt = nil; pausedSeconds = 0; pauses = []; pauseReason = nil; autoResume = false; awaySinceInput = 0
         awaySeconds = 0; distractingSeconds = 0; distractingStreak = 0
         lastTickAt = Date()
+        // The game: what it's for, and the challenge picked for it.
+        let settings = model.store.settings, task = mode == .work ? workOccurrence?.task : nil
+        goal = settings.driveOn(.meaning) && !settings.focusGoal.isEmpty ? settings.focusGoal : nil
+        challenge = settings.driveOn(.creativity) ? nextChallenge.flatMap { mode == .work || !$0.workOnly ? $0 : nil } : nil
+        guess = challenge == .estimate ? max(1, nextGuess ?? task?.typicalMinutes ?? 30) : nil
+        hardTask = task.map { $0.priorityLevel == .high || ($0.hardnessLevel ?? 0) >= 4 } ?? false
+        nextChallenge = nil; nextGuess = nil
         startedAt = Date(); endsAt = startedAt.addingTimeInterval(Double(minutes * 60)); now = startedAt
         sessionID = UUID(); result = nil; running = true
         timer?.invalidate()
@@ -452,6 +471,9 @@ final class FocusEngine: ObservableObject {
             s.mode = "work"; s.occurrenceID = workID; s.title = workOccurrence?.task.title
             workID = nil
         }
+        s.goal = goal; s.challenge = challenge?.rawValue; s.guess = guess
+        if challenge != nil, hardTask { s.hard = true }
+        goal = nil; challenge = nil; guess = nil; hardTask = false
         // Work sessions also score the time spent, like study sessions; sprints score what they finish.
         s.points = (mode == .work ? Focus.studyPoints(minutes: actual, focusPercent: percent) : 0) + s.finishScore(model.store.isBonusOccurrence)
         // Under a minute of work (picked by mistake, switched straight away) isn't worth a record.

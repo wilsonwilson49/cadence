@@ -295,6 +295,10 @@ final class MobileFocus: ObservableObject {
     /// Bonus tasks ticked during the session (reflected on at the end), and ones checked off elsewhere meanwhile.
     @Published private(set) var bonusTicks: [UUID] = []
     @Published private(set) var bonusCredited: [String] = []
+    /// The game (FocusGame): the challenge for the next session, and what the running one is for.
+    @Published var nextChallenge: FocusChallenge?
+    private var goal: String?
+    private var challenge: FocusChallenge?
     /// Paused (a break): the clock stops and leaving the app doesn't count as away until you resume.
     @Published private(set) var pausedAt: Date?
     private var pausedSeconds = 0
@@ -340,6 +344,8 @@ final class MobileFocus: ObservableObject {
         self.minutes = minutes; self.picked = picked; finished = []; awaySeconds = 0; awaySince = nil
         bonusTicks = []; bonusCredited = []
         pausedAt = nil; pausedSeconds = 0; pauses = []
+        goal = store.settings.driveOn(.meaning) && !store.settings.focusGoal.isEmpty ? store.settings.focusGoal : nil
+        challenge = store.settings.driveOn(.creativity) ? nextChallenge : nil; nextChallenge = nil
         startedAt = Date(); endsAt = startedAt.addingTimeInterval(Double(minutes * 60)); now = startedAt
         id = UUID(); result = nil; running = true
         tickTimer()
@@ -409,6 +415,7 @@ final class MobileFocus: ObservableObject {
         if !pauses.isEmpty { s.pauses = pauses; s.pausedSeconds = pausedSeconds }
         pausedAt = nil
         s.awaySeconds = awaySeconds; s.focusPercent = percent; s.device = "ios"
+        s.goal = goal; s.challenge = challenge?.rawValue
         s.points = s.finishScore(store.isBonusOccurrence)
         store.saveFocusSession(s)
         result = s

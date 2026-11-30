@@ -257,3 +257,7 @@ enum FocusGame {
             + "Last week: \(dur(p.lastWeek)). Streak: \(st.current) day\(st.current == 1 ? "" : "s"). Level \(Focus.level(points: totalPoints(sessions)).level)."
     }
 }
+
+extension AppSettings {
+    func driveOn(_ d: FocusGame.Drive) -> Bool { !focusDrivesOff.contains(d.rawValue) }
+}
