@@ -30,7 +30,7 @@ extension AppModel {
             var t = o.task
             t.startDate = o.day.startOfDay
             t.recurrence = Recurrence()
-            if t.isUntilDone, let due = t.dueDate { t.dueDate = due }
+            if o.task.isDayTask { t.dueDate = t.startDate }
             return t
         }
         return true
@@ -59,12 +59,15 @@ extension AppModel {
             let copyID = t.id
             t = src
             t.id = copyID; t.createdAt = Date(); t.updatedAt = nil
-            t.completions = [:]; t.missed = nil; t.skipped = []; t.stepsDone = nil
+            t.completions = [:]; t.missed = nil; t.skipped = []; t.stepsDone = nil; t.timesDone = nil
             t.googleEventID = nil; t.googleTaskID = nil; t.source = nil; t.externalURL = nil; t.sourceCalendar = nil; t.archived = nil
             let moved = when(src).addingTimeInterval(shift)
             t.startDate = moved.startOfDay
             if src.timeMinutes != nil { t.timeMinutes = Calendar.current.component(.hour, from: moved) * 60 + Calendar.current.component(.minute, from: moved) }
-            if let due = src.dueDate { t.dueDate = due.addingTimeInterval(shift).startOfDay }
+            if let due = src.dueDate {
+                let days = Calendar.current.dateComponents([.day], from: src.startDate.startOfDay, to: t.startDate).day ?? 0
+                t.dueDate = src.isDayTask ? t.startDate : due.startOfDay.adding(days: days)
+            }
             store.upsert(t)
             if let o = store.occurrences(on: t.startDate).first(where: { $0.task.id == t.id }) { weekSelection[o.id] = o }
         }

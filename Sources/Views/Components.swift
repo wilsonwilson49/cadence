@@ -236,10 +236,12 @@ struct ChecklistRow: View {
                     } else if !compact {
                         Label("Any time", systemImage: "sun.horizon")
                     }
-                    if occ.isUntilDone && !compact && !occ.isResolved {
+                    if occ.times > 1 { TimesTag(occ: occ) }
+                    // (An ordinary task on its own day needs no label; from the next day it says since when it's been on the list.)
+                    if occ.isOngoing && !compact && !occ.isResolved {
                         Label(occ.task.carryLabel(on: occ.day), systemImage: "flame").lineLimit(1)
                     }
-                    if let plan = occ.task.planSummary, !compact, !occ.task.isBonus {
+                    if let plan = occ.task.planSummary, !compact, !occ.task.isBonus, !occ.task.isDayTask {
                         Label(plan, systemImage: occ.task.isUntilDone ? "flame" : "repeat").lineLimit(1)
                     }
                     if let trigger = occ.task.after.flatMap(store.task) {
@@ -257,10 +259,10 @@ struct ChecklistRow: View {
                     if let h = occ.task.hardnessLevel {
                         HardnessMeter(level: h, height: 9).help("Hardness \(h) of 5: \(Hardness.title(h))")
                     }
-                    if occ.isDone, let m = occ.task.timeTaken?[occ.key] {
+                    if occ.isDone, occ.times == 1, let m = occ.task.timeTaken?[occ.key] {
                         Label("took \(TaskStats.format(m))", systemImage: "stopwatch")
                     } else if !occ.isResolved, let m = occ.task.typicalMinutes, !compact {
-                        Label("usually \(TaskStats.format(m))", systemImage: "stopwatch")
+                        Label("usually \(TaskStats.format(m))\(occ.times > 1 ? " each" : "")", systemImage: "stopwatch")
                             .help(TaskStatsText.typical(occ.task) ?? "")
                     }
                     if occ.task.nagLevel != .normal && !occ.isResolved {
@@ -348,13 +350,14 @@ struct OccurrenceMenu: View {
             Divider()
         }
         if occ.isDone {
-            Button("Mark as not done") { store.uncomplete(occ) }
+            Button(occ.times > 1 ? "Take back the last time" : "Mark as not done") { store.uncomplete(occ) }
         } else {
-            Button("Complete with reflection…") { model.beginReflection(occ) }
+            Button(occ.times > 1 ? "Check off one with a reflection…" : "Complete with reflection…") { model.beginReflection(occ) }
+            if occ.times > 1 && occ.unitsDone > 0 { Button("Take back the last one") { store.takeBack(occ) } }
             if !occ.isResolved && !occ.isEvent {
                 Button("Work on this now") { model.workOn(occ) }
                 Button("Add a task that follows this one…") {
-                    model.editingTask = PlanTask(title: "", startDate: Date().startOfDay, after: occ.task.id)
+                    model.editingTask = PlanTask(title: "", startDate: Date().startOfDay, after: occ.task.id).withDefaults(store.settings)
                     model.windows.showMain()
                 }
             }
@@ -403,6 +406,18 @@ struct DeleteMenu: View {
 
 // MARK: - Reflection form
 
+/// "3 of 5": how many of a task's several times are done.
+struct TimesTag: View {
+    let occ: Occurrence
+    var body: some View {
+        Text("\(occ.unitsDone) of \(occ.times)").monospacedDigit().fontWeight(.semibold)
+            .foregroundStyle(occ.unitsDone > 0 ? Color.accentColor : .secondary)
+            .padding(.horizontal, 6).padding(.vertical, 1)
+            .overlay(Capsule().strokeBorder(occ.unitsDone > 0 ? Color.accentColor.opacity(0.45) : Color.primary.opacity(0.18)))
+            .help("Done \(occ.unitsDone) of \(occ.times) times")
+    }
+}
+
 struct ReflectionForm: View {
     let occurrence: Occurrence
     let minWords: Int
@@ -412,15 +427,18 @@ struct ReflectionForm: View {
     var initialMinutes: Int?
     /// The way out: "Cancel" in the sheet, "I didn't finish it" on the focus wall.
     var cancelTitle = "Cancel"
-    /// The reflection, and how long it took if you wrote that down (never for "didn't do it").
-    let onSubmit: (String, Int?) -> Void
+    /// The reflections (several for a task done several times), and how long it took if you wrote that down (never
+    /// for "didn't do it").
+    let onSubmit: ([String], Int?) -> Void
     let onCancel: () -> Void
 
-    @State private var text = ""
+    /// One box for each time checked off now; `spare` keeps what was typed in a box that's taken away.
+    @State private var texts = [""]
+    @State private var spare: [String] = []
     @State private var taken = ""
     @State private var checking = false
     @State private var aiProblem: String?
-    @FocusState private var focused: Bool
+    @FocusState private var focused: Int?
 
     private static let prompts = [
         "What went well, and why?",
@@ -437,8 +455,11 @@ struct ReflectionForm: View {
         "How do you feel about skipping it?",
     ]
 
-    private var count: Int { countWords(text) }
-    private var ready: Bool { count >= minWords && (missed || TimeTakenField.isValid(taken)) }
+    private var counts: [Int] { texts.map(countWords) }
+    private var written: Int { counts.filter { $0 >= minWords }.count }
+    private var enough: Bool { written == texts.count }
+    private var ready: Bool { enough && (missed || TimeTakenField.isValid(taken)) }
+    private var several: Bool { occurrence.times > 1 && !missed }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -449,8 +470,8 @@ struct ReflectionForm: View {
                     .frame(width: 38, height: 38)
                     .background(Circle().fill(missed ? Color.red : occurrence.task.color.color))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(missed ? "Why didn't it happen?" : "Reflect to complete").font(.app(.title3).bold())
-                    Text("\(occurrence.task.title) · \(occurrence.day.formatted(.dateTime.weekday(.wide).month().day()))")
+                    Text(missed ? "Why didn't it happen?" : several ? "Reflect to check off" : "Reflect to complete").font(.app(.title3).bold())
+                    Text("\(occurrence.task.title) · \(occurrence.times > 1 ? "\(occurrence.unitsDone) of \(occurrence.times) done" : occurrence.day.formatted(.dateTime.weekday(.wide).month().day()))")
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
@@ -458,6 +479,7 @@ struct ReflectionForm: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(missed ? "Write at least \(minWords) words about why you didn't or couldn't do it. It is marked as not done rather than failed, and the reflection is for learning what got in the way. Some prompts:"
+                            : several ? "Write at least \(minWords) words about each one. They are kept together as one entry. Some prompts:"
                             : "Write at least \(minWords) words before checking this off. Some prompts:")
                     .font(.app(.callout))
                 ForEach(promptsFor(occurrence), id: \.self) { p in
@@ -466,36 +488,35 @@ struct ReflectionForm: View {
                 }
             }
 
-            ZStack(alignment: .topLeading) {
-                TextEditor(text: $text)
-                    .font(.app(.body))
-                    .scrollContentBackground(.hidden)
-                    .padding(8)
-                    .focused($focused)
-                if text.isEmpty {
-                    Text(missed ? "What happened?" : "How did it go?")
-                        .foregroundStyle(.tertiary)
-                        .padding(.horizontal, 13)
-                        .padding(.vertical, 8)
-                        .allowsHitTesting(false)
+            if several && occurrence.unitsLeft > 1 {
+                HStack(spacing: 8) {
+                    Text("How many did you do?").fontWeight(.medium)
+                    Button { remove() } label: { Image(systemName: "minus").frame(width: 14, height: 14) }.disabled(texts.count <= 1).help("One less")
+                    Text("\(texts.count)").monospacedDigit().fontWeight(.semibold).frame(minWidth: 18)
+                    Button { add() } label: { Image(systemName: "plus").frame(width: 14, height: 14) }.disabled(texts.count >= occurrence.unitsLeft).help("One more")
+                    Text("of the \(occurrence.unitsLeft) left").foregroundStyle(.secondary)
                 }
             }
-            .frame(minHeight: 170)
-            .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .textBackgroundColor)))
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(focused ? Color.accentColor.opacity(0.6) : Color.primary.opacity(0.12)))
+            if texts.count > 2 {
+                ScrollViewReader { proxy in
+                    ScrollView { boxes }
+                        .frame(height: 360)
+                        .onChange(of: texts.count) { _, n in withAnimation { proxy.scrollTo(n - 1, anchor: .bottom) } }
+                }
+            } else { boxes }
 
             if !missed {
-                TimeTakenField(task: occurrence.task, text: $taken).font(.app(.callout))
+                TimeTakenField(task: occurrence.task, text: $taken, several: texts.count).font(.app(.callout))
             }
             if let aiProblem {
                 Label(aiProblem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange).font(.app(.callout))
             }
 
             HStack(spacing: 10) {
-                ProgressView(value: Double(min(count, minWords)), total: Double(minWords))
+                ProgressView(value: Double(counts.reduce(0) { $0 + min($1, minWords) }), total: Double(max(1, minWords * texts.count)))
                     .frame(width: 110)
                     .tint(ready ? .green : .accentColor)
-                Text("\(count) / \(minWords) words")
+                Text(texts.count == 1 ? "\(counts[0]) / \(minWords) words" : "\(written) of \(texts.count) written (\(minWords) words each)")
                     .monospacedDigit()
                     .foregroundStyle(ready ? .green : .secondary)
                 Spacer()
@@ -505,34 +526,81 @@ struct ReflectionForm: View {
                 Button {
                     submit()
                 } label: {
-                    Label(missed ? "Submit & mark not done" : "Submit & complete", systemImage: missed ? "xmark" : "checkmark")
+                    Label(missed ? "Submit & mark not done" : several && texts.count < occurrence.unitsLeft ? "Submit & check off \(texts.count)" : "Submit & complete",
+                          systemImage: missed ? "xmark" : "checkmark")
                 }
                 .keyboardShortcut(.return, modifiers: .command)
                 .buttonStyle(.borderedProminent)
                 .tint(missed ? .red : .accentColor)
                 .disabled(!ready || checking)
-                .help(ready ? "⌘↩ to submit" : count < minWords ? "Write \(minWords - count) more word\(minWords - count == 1 ? "" : "s")" : "The time taken is not a length. Enter something like 45 or 1:30, or clear it.")
+                .help(ready ? "⌘↩ to submit" : !enough ? wordsNeeded : "The time taken is not a length. Enter something like 45 or 1:30, or clear it.")
             }
         }
         .padding(22)
         .frame(width: cancelTitle == "Cancel" ? 540 : 600)
         .onAppear {
             if let m = initialMinutes, taken.isEmpty { taken = "\(m)" }
-            DispatchQueue.main.async { focused = true }
+            DispatchQueue.main.async { focused = 0 }
         }
     }
 
-    /// With Settings › AI check on, Gemini reads it first; filler is sent back with a note.
+    private var wordsNeeded: String {
+        let missing = counts.map { max(0, minWords - $0) }.max() ?? 0
+        return "Write \(missing) more word\(missing == 1 ? "" : "s")"
+    }
+    private func add() { texts.append(spare.popLast() ?? ""); focused = texts.count - 1 }
+    private func remove() { spare.append(texts.removeLast()); focused = texts.count - 1 }
+
+    private var boxes: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(texts.indices, id: \.self) { i in
+                VStack(alignment: .leading, spacing: 4) {
+                    if several {
+                        Text("\(occurrence.unitsDone + i + 1) of \(occurrence.times)").font(.app(.caption).weight(.semibold)).monospacedDigit().foregroundStyle(.secondary)
+                    }
+                    box(i)
+                }
+                .id(i)
+            }
+        }
+    }
+
+    private func box(_ i: Int) -> some View {
+        ZStack(alignment: .topLeading) {
+            TextEditor(text: Binding(get: { texts.indices.contains(i) ? texts[i] : "" }, set: { if texts.indices.contains(i) { texts[i] = $0 } }))
+                .font(.app(.body))
+                .scrollContentBackground(.hidden)
+                .padding(8)
+                .focused($focused, equals: i)
+            if texts.indices.contains(i), texts[i].isEmpty {
+                Text(missed ? "What happened?" : several ? "How did this one go?" : "How did it go?")
+                    .foregroundStyle(.tertiary)
+                    .padding(.horizontal, 13)
+                    .padding(.vertical, 8)
+                    .allowsHitTesting(false)
+            }
+        }
+        .frame(minHeight: several ? 96 : 170)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .textBackgroundColor)))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(focused == i ? Color.accentColor.opacity(0.6) : Color.primary.opacity(0.12)))
+    }
+
+    /// With Settings › AI check on, Gemini reads each one first; filler is sent back with a note.
     private func submit() {
-        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let all = texts.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
         let minutes = missed ? nil : TaskStats.parseMinutes(taken)
-        guard AICheck.enabled else { onSubmit(t, minutes); return }
+        guard AICheck.enabled else { onSubmit(all, minutes); return }
         checking = true; aiProblem = nil
         let about = missed ? "Why “\(occurrence.task.title)” didn't get done" : "Checking off “\(occurrence.task.title)”"
         Task {
-            let v = await AICheck.check(t, about: about)
+            var problem: String?
+            for (i, t) in all.enumerated() {
+                let unit = "\(occurrence.unitsDone + i + 1) of \(occurrence.times)"
+                let v = await AICheck.check(t, about: several ? "\(about) (\(unit))" : about)
+                if !v.genuine { problem = all.count > 1 ? "\(unit): \(v.reason)" : v.reason; break }
+            }
             checking = false
-            if v.genuine { onSubmit(t, minutes) } else { aiProblem = v.reason }
+            if let problem { aiProblem = problem } else { onSubmit(all, minutes) }
         }
     }
 
@@ -573,7 +641,7 @@ enum CalendarItem: Identifiable, Hashable {
         }
     }
     var occID: String? { if case .task(let o) = self { return o.id }; return nil }
-    var isUntilDone: Bool { if case .task(let o) = self { return o.isUntilDone && !o.isResolved }; return false }
+    var isUntilDone: Bool { if case .task(let o) = self { return o.isOngoing && !o.isResolved }; return false }
     var start: Date? {
         switch self {
         case .task(let o): return o.start

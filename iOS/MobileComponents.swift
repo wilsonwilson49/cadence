@@ -52,14 +52,15 @@ struct MobileRow: View {
                         Label("Bonus · \(t.bonusSummary(on: occ.day))\(today > 0 && !occ.isDone && today != t.bonusRoundKeys(on: occ.day).count ? " · \(today)× today" : "")", systemImage: "star").lineLimit(1)
                     }
                     if let s = occ.start { Label(timeString(s), systemImage: "clock") }
-                    if occ.isUntilDone && !occ.isResolved { Label(t.carryLabel(on: occ.day), systemImage: "flame").lineLimit(1) }
-                    else if let p = t.isBonus ? t.bonusRepeatSummary : t.planSummary { Label(p, systemImage: "repeat").lineLimit(1) }
+                    if occ.times > 1 { Text("\(occ.unitsDone) of \(occ.times)").monospacedDigit().fontWeight(.semibold).foregroundStyle(occ.unitsDone > 0 ? Theme.accent : .secondary) }
+                    if occ.isOngoing && !occ.isResolved { Label(t.carryLabel(on: occ.day), systemImage: "flame").lineLimit(1) }
+                    else if let p = t.isBonus ? t.bonusRepeatSummary : t.isDayTask ? nil : t.planSummary { Label(p, systemImage: "repeat").lineLimit(1) }
                     if let p = t.priorityLevel, !occ.isResolved {
                         Image(systemName: p.symbol).foregroundStyle(p.color).accessibilityLabel("\(p.title) priority")
                     }
                     if let h = t.hardnessLevel { HardnessMeter(level: h, height: 9) }
-                    if occ.isDone, let m = t.timeTaken?[occ.key] { Label(TaskStats.format(m), systemImage: "stopwatch") }
-                    else if !occ.isResolved, let m = t.typicalMinutes { Label("~\(TaskStats.format(m))", systemImage: "stopwatch").accessibilityLabel("usually \(TaskStats.format(m))") }
+                    if occ.isDone, occ.times == 1, let m = t.timeTaken?[occ.key] { Label(TaskStats.format(m), systemImage: "stopwatch") }
+                    else if !occ.isResolved, let m = t.typicalMinutes { Label("~\(TaskStats.format(m))\(occ.times > 1 ? " each" : "")", systemImage: "stopwatch").accessibilityLabel("usually \(TaskStats.format(m))") }
                     if t.isPastDue { Text("Past due").foregroundStyle(.red) }
                     if t.isUrgent && t.isUntilDone && !occ.isResolved { Text("URGENT").font(.system(size: 9, weight: .heavy)).foregroundStyle(.red) }
                     if t.hasSteps {
@@ -80,6 +81,7 @@ struct MobileRow: View {
                 Button("Skip") { model.store.skip(occ) }.tint(.orange)
             }
             Button("Delete", role: .destructive) { confirmDelete = true }
+            if occ.times > 1 && occ.unitsDone > 0 && !occ.isDone { Button("Undo one") { model.store.takeBack(occ) }.tint(.gray) }
             if t.isUntilDone && !occ.isResolved {
                 Button(t.isUrgent ? "Not urgent" : "Urgent") { model.store.setUrgent(t.id, !t.isUrgent) }.tint(.orange)
             }
@@ -170,9 +172,11 @@ struct ReflectionSheet: View {
     @EnvironmentObject private var store: Store
     @Environment(\.dismiss) private var dismiss
     let target: ReflectTarget
-    @State private var text = ""
+    /// One box for each time checked off now; `spare` keeps what was typed in a box that's taken away.
+    @State private var texts = [""]
+    @State private var spare: [String] = []
     @State private var taken = ""
-    @FocusState private var focused: Bool
+    @FocusState private var focused: Int?
 
     private static let prompts = ["What went well, and why?", "What got in the way or felt harder than expected?",
                                   "What will you do differently next time?", "How did this move you toward a bigger goal?",
@@ -182,7 +186,8 @@ struct ReflectionSheet: View {
 
     var body: some View {
         let min = store.settings.minReflectionWords
-        let count = countWords(text)
+        let counts = texts.map(countWords), written = counts.filter { $0 >= min }.count, enough = written == texts.count
+        let occ = target.occ, several = occ.times > 1 && !target.missed
         let pool = target.missed ? Self.missedPrompts : Self.prompts
         let seed = abs(target.occ.task.id.hashValue ^ target.occ.key.hashValue)
         NavigationStack {
@@ -195,10 +200,11 @@ struct ReflectionSheet: View {
                         .background(Circle().fill(target.missed ? Color.red : target.occ.task.color.color))
                     VStack(alignment: .leading, spacing: 2) {
                         Text(target.occ.task.title).font(.app(.headline)).lineLimit(2)
-                        Text(target.occ.day.formatted(.dateTime.weekday(.wide).month().day())).font(.app(.caption)).foregroundStyle(.secondary)
+                        Text(occ.times > 1 ? "\(occ.unitsDone) of \(occ.times) done" : occ.day.formatted(.dateTime.weekday(.wide).month().day())).font(.app(.caption)).foregroundStyle(.secondary)
                     }
                 }
                 Text(target.missed ? "Write at least \(min) words about why you didn't or couldn't do it. It is marked as not done rather than failed, and the reflection is for learning what got in the way."
+                                   : several ? "Write at least \(min) words about each one. They are kept together as one entry."
                                    : "Write at least \(min) words before checking this off.")
                     .font(.app(.callout))
                 VStack(alignment: .leading, spacing: 4) {
@@ -207,40 +213,50 @@ struct ReflectionSheet: View {
                             .font(.app(.callout)).foregroundStyle(.secondary)
                     }
                 }
-                TextEditor(text: $text)
-                    .focused($focused)
-                    .scrollContentBackground(.hidden)
-                    .padding(8)
-                    .background(RoundedRectangle(cornerRadius: 10).fill(Color(.secondarySystemBackground)))
-                    .frame(height: 180)
+                if several && occ.unitsLeft > 1 {
+                    Stepper(value: Binding(get: { texts.count }, set: { n in
+                        if n > texts.count { texts.append(spare.popLast() ?? "") } else if texts.count > 1 { spare.append(texts.removeLast()) }
+                        focused = texts.count - 1
+                    }), in: 1...occ.unitsLeft) { Text("How many did you do? \(texts.count) of the \(occ.unitsLeft) left") }
+                        .font(.app(.callout))
+                }
+                ForEach(texts.indices, id: \.self) { i in
+                    if several { Text("\(occ.unitsDone + i + 1) of \(occ.times)").font(.app(.caption).weight(.semibold)).monospacedDigit().foregroundStyle(.secondary) }
+                    TextEditor(text: Binding(get: { texts.indices.contains(i) ? texts[i] : "" }, set: { if texts.indices.contains(i) { texts[i] = $0 } }))
+                        .focused($focused, equals: i)
+                        .scrollContentBackground(.hidden)
+                        .padding(8)
+                        .background(RoundedRectangle(cornerRadius: 10).fill(Color(.secondarySystemBackground)))
+                        .frame(height: several ? 120 : 180)
+                }
                 if !target.missed {
-                    TimeTakenField(task: target.occ.task, text: $taken).font(.app(.callout))
+                    TimeTakenField(task: target.occ.task, text: $taken, several: texts.count).font(.app(.callout))
                 }
                 HStack {
-                    ProgressView(value: Double(Swift.min(count, min)), total: Double(min)).tint(count >= min ? .green : Theme.accent)
-                    Text("\(count) / \(min) words").font(.app(.caption).monospacedDigit()).foregroundStyle(count >= min ? .green : .secondary)
+                    ProgressView(value: Double(counts.reduce(0) { $0 + Swift.min($1, min) }), total: Double(Swift.max(1, min * texts.count))).tint(enough ? .green : Theme.accent)
+                    Text(texts.count == 1 ? "\(counts[0]) / \(min) words" : "\(written) of \(texts.count) written").font(.app(.caption).monospacedDigit()).foregroundStyle(enough ? .green : .secondary)
                 }
             }
             .padding()
             }
             .scrollDismissesKeyboard(.interactively)
-            .navigationTitle(target.missed ? "Why didn't it happen?" : "Reflect to complete")
+            .navigationTitle(target.missed ? "Why didn't it happen?" : several ? "Reflect to check off" : "Reflect to complete")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(target.missed ? "Not done" : "Complete") {
-                        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-                        if target.missed { store.miss(target.occ, reflection: t) }
-                        else { store.complete(target.occ, reflection: t, minutes: TaskStats.parseMinutes(taken)) }
+                    Button(target.missed ? "Not done" : several && texts.count < occ.unitsLeft ? "Check off \(texts.count)" : "Complete") {
+                        let all = texts.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                        if target.missed { store.miss(occ, reflection: all[0]) }
+                        else { store.completeSome(occ, reflections: all, minutes: TaskStats.parseMinutes(taken)) }
                         UINotificationFeedbackGenerator().notificationOccurred(.success)
                         dismiss()
                     }
                     .fontWeight(.semibold)
-                    .disabled(count < min || (!target.missed && !TimeTakenField.isValid(taken)))
+                    .disabled(!enough || (!target.missed && !TimeTakenField.isValid(taken)))
                 }
             }
-            .onAppear { focused = true }
+            .onAppear { focused = 0 }
         }
     }
 }
@@ -321,6 +337,14 @@ struct EditorSheet: View {
                          : task.isBonus ? "Bonus tasks are optional. They are listed on Today but are never overdue and never send reminders. Each one finished during a focus session gives +\(Bonus.points) points."
                          : task.isHabit ? "Habits repeat on a schedule and are tracked on the Habits tab, which shows their streaks."
                          : "Tasks go on your checklist, and checking one off asks for a short reflection.")
+                }
+                if !task.isEvent && !task.isBonus {
+                    Section {
+                        Stepper("How many times: \(task.timesCount)", value: Binding(get: { task.timesCount }, set: { task.times = $0 > 1 ? $0 : nil }), in: 1...Times.max)
+                    } footer: {
+                        Text(task.timesCount > 1 ? "It is checked off after it has been done \(task.timesCount) times\(task.isHabit ? " that day" : ""). Each time asks for its own reflection, and they are kept together as one entry."
+                             : "It is checked off after it has been done once. For something you do several times, such as 5 problems, set the number here.")
+                    }
                 }
                 if !task.isEvent {
                     Section("Priority and hardness") {
@@ -438,6 +462,7 @@ struct EditorSheet: View {
                     } footer: {
                         if task.isUntilDone {
                             Text(task.recurrence.isRepeating ? "Each one stays on your list until you finish it, or until the next one replaces it."
+                                 : hasDue && due.isSameDay(task.startDate) ? "It is due on its day. If it is not done by then, it stays on your list every day, marked “Past due”, until you check it off or mark it “didn't do it”."
                                  : "It appears every day until you check it off or mark it “didn't do it”.")
                         }
                     }
@@ -495,6 +520,8 @@ struct EditorSheet: View {
                         .disabled(task.title.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
+            // A due date on the task's own day moves with it.
+            .onChange(of: task.startDate) { old, new in if due.isSameDay(old) || due < new.startOfDay { due = new.startOfDay } }
             .confirmationDialog("Delete “\(task.title)”?", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button(task.isImported ? "Hide" : "Delete", role: .destructive) { store.delete(taskID: task.id); dismiss() }
             } message: {
@@ -515,6 +542,9 @@ struct EditorSheet: View {
             task.channels = store.settings.defaultChannels
         }
         if k == "event" { task.mode = nil; if !hasTime { hasTime = true }; task.busy = true }
+        // A new task starts out kept until it's done (the default); the other kinds don't.
+        if isNew && k != "task" && task.isUntilDone && !task.isCycle { task.mode = nil }
+        if k == "event" || k == "bonus" { task.times = nil }
         if k == "habit" {
             if !task.recurrence.isRepeating { task.recurrence.frequency = .daily }
             if task.isCycle { task.mode = nil; task.cycleGapDays = nil; task.cycleTimes = nil }
@@ -524,6 +554,7 @@ struct EditorSheet: View {
         if k == "task" {
             if task.recurrence.isRepeating { task.recurrence = Recurrence() }
             if task.isLongTerm { task.mode = nil }
+            if isNew && task.mode == nil && store.settings.defaultUntilDone { task.mode = "untilDone"; hasDue = true; due = task.startDate.startOfDay }
             task.busy = false
         }
     }
@@ -624,6 +655,7 @@ struct EditorSheet: View {
         else if t.recurrence.weekdays.isEmpty { t.recurrence.weekdays = [Calendar.current.component(.weekday, from: t.startDate)] }
         if t.reminderOffsets.isEmpty { t.reminderOffsets = [0] }
         if t.isEvent { t.mode = nil }
+        if t.timesCount == 1 { t.times = nil }
         t.dueDate = t.isUntilDone && !t.isCycle && !t.recurrence.isRepeating && hasDue ? due.startOfDay : nil
         let pending = newStep.trimmingCharacters(in: .whitespacesAndNewlines)
         if !pending.isEmpty { t.steps = t.habitSteps + [HabitStep(title: pending)] }

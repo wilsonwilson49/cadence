@@ -48,9 +48,9 @@ struct TodayScreen: View {
         let all = overdue + items
         // Project subtasks on today's list count in the ring too.
         let proj = store.projectToday()
-        let tasks = items.filter { !$0.isHabit && !$0.isUntilDone }
-        let habits = items.filter { $0.isHabit && !$0.isUntilDone }
-        let ongoing = items.filter(\.isUntilDone)
+        let tasks = items.filter { !$0.isHabit && !$0.isOngoing }
+        let habits = items.filter { $0.isHabit && !$0.isOngoing }
+        let ongoing = items.filter(\.isOngoing)
         let events = store.events(on: Date())
         NavigationStack {
             List {
@@ -62,7 +62,7 @@ struct TodayScreen: View {
                             Text(status(all, proj)).font(.app(.callout)).foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Ring(done: all.filter(\.isDone).count + proj.filter { $0.item?.isDone == true }.count, total: all.count + proj.count,
+                        Ring(done: DayCount(all).done + proj.filter { $0.item?.isDone == true }.count, total: DayCount(all).total + proj.count,
                              showsLeft: store.settings.ringShowsLeft)
                             .onTapGesture { store.settings.ringShowsLeft.toggle() }
                     }
@@ -141,10 +141,10 @@ struct TodayScreen: View {
         return h >= 5 && h < 12 ? "Good morning" : h >= 12 && h < 17 ? "Good afternoon" : "Good evening"
     }
     private func status(_ all: [Occurrence], _ proj: [ProjectDeadline]) -> String {
-        let total = all.count + proj.count
+        let n = DayCount(all), total = n.total + proj.count
         if total == 0 { return "A clear day." }
         let pd = proj.filter { $0.item?.isDone == true }.count
-        let done = all.filter(\.isDone).count + pd, settled = all.filter(\.isResolved).count + pd
+        let done = n.done + pd, settled = n.settled + pd
         if done == total { return "Everything is checked off." }
         if settled == total { return "All settled: \(done) done, \(total - done) not done." }
         return "\(total - settled) of \(total) left to check off."
@@ -154,6 +154,7 @@ struct TodayScreen: View {
         guard !t.isEmpty else { return }
         var task = PlanTask(title: t, startDate: Date().startOfDay, channels: store.settings.defaultChannels)
         task.kind = "task"
+        task.applyDefaults(store.settings)
         store.upsert(task)
         quick = ""
     }
@@ -382,7 +383,7 @@ struct FocusScreen: View {
                         ForEach(sessions.prefix(8)) { s in
                             HStack {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text("\(s.finished) of \(s.picked) done in \(s.actualMinutes) min\(s.bonusCount > 0 ? " · \(s.bonusCount) bonus" : "")")
+                                    Text("\(s.isQuick ? "\(s.quickTitle) for \(s.actualMinutes) min" : s.isWork ? "\(s.title ?? "Work") for \(s.actualMinutes) min" : "\(s.finished) of \(s.picked) done in \(s.actualMinutes) min")\(s.bonusCount > 0 ? " · \(s.bonusCount) bonus" : "")")
                                     Text("\(s.startedAt.formatted(.dateTime.month(.abbreviated).day().hour().minute())) · \(s.focusPercent)% focused · \(s.device == "ios" ? "iPhone" : s.device == "mac" ? "Mac" : "Web")")
                                         .font(.app(.caption)).foregroundStyle(.secondary)
                                 }
@@ -561,7 +562,7 @@ struct FocusScreen: View {
                         Image(systemName: selected.contains(o.id) ? "checkmark.square.fill" : "square").foregroundStyle(selected.contains(o.id) ? Theme.accent : .secondary)
                         Text(o.task.title).foregroundStyle(.primary)
                         Spacer()
-                        Text(o.isHabit ? "habit" : o.isUntilDone ? "until done" : "today").font(.app(.caption)).foregroundStyle(.secondary)
+                        Text((o.times > 1 ? "\(o.unitsDone) of \(o.times) · " : "") + (o.isHabit ? "habit" : o.isOngoing ? "until done" : "today")).font(.app(.caption)).foregroundStyle(.secondary)
                     }
                     .contentShape(Rectangle())
                 }
@@ -626,7 +627,7 @@ struct TodoScreen: View {
     @EnvironmentObject private var store: Store
     var body: some View {
         let today = Date().startOfDay
-        let ongoing = store.checklist(on: today).filter { !$0.isHabit && $0.isUntilDone && !$0.isResolved }
+        let ongoing = store.checklist(on: today).filter { !$0.isHabit && $0.isOngoing && !$0.isResolved }
         List {
             let overdue = store.overdue()
             if !overdue.isEmpty { Section("Overdue") { ForEach(overdue) { MobileRow(occ: $0, showDate: true) } } }
@@ -634,7 +635,7 @@ struct TodoScreen: View {
             ForEach(0..<14, id: \.self) { i in
                 let day = today.adding(days: i)
                 let items = store.checklist(on: day).filter { o in !o.isHabit && !o.isResolved
-                    && (!o.isUntilDone || (!day.isToday && o.task.repStart(on: day).map { $0.isSameDay(day) } == true)) }
+                    && (!o.isUntilDone || (o.task.isDayTask && !o.isOngoing) || (!day.isToday && o.task.repStart(on: day).map { $0.isSameDay(day) } == true)) }
                 if !items.isEmpty {
                     Section(day.isToday ? "Today" : day.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())) {
                         ForEach(items) { MobileRow(occ: $0) }
@@ -713,6 +714,11 @@ struct SettingsScreen: View {
             } header: { Text("Reminders") } footer: {
                 Text(model.notificationsAllowed ? "Reminders come as notifications, planned ahead for the next few days."
                      : "Notifications are off for Cadence. Turn them on in the Settings app › Notifications › Cadence.")
+            }
+            Section {
+                Toggle("Keep new tasks on my list until they are done", isOn: $store.settings.defaultUntilDone)
+            } header: { Text("New tasks") } footer: {
+                Text("A new task is due on its day. If it is not done by then, it stays on your list every day, marked “Past due”, until you check it off or mark it “didn't do it”. Tasks you already have are not changed.")
             }
             Section {
                 Stepper("At least \(store.settings.minReflectionWords) words", value: $store.settings.minReflectionWords, in: 20...200, step: 5)

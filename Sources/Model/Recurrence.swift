@@ -140,7 +140,10 @@ extension PlanTask {
         if let raw = repStart(on: d, ignoringSkips: true), raw != rep { return false }
         let key = DateKey.string(d), from = DateKey.string(rep)
         if settledKeys.contains(where: { $0 >= from && $0 < key }) { return false }
-        if d < Date().startOfDay { return completions[key] != nil || missed?[key] != nil }
+        let today = Date().startOfDay
+        if d < today { return completions[key] != nil || missed?[key] != nil }
+        // An ordinary task is ahead only on its own day: it isn't on the days after until it's actually carried over.
+        if d > today, isDayTask, d != startDate.startOfDay { return false }
         return true
     }
 

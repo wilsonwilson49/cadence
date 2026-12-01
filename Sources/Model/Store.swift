@@ -69,6 +69,7 @@ final class Store: ObservableObject {
             customReminders = snap.customReminders ?? []
             settingsUpdatedAt = snap.settingsUpdatedAt
             isLoading = false
+            correctEarlySessions()
         } catch {
             // Never silently lose data: keep the unreadable file next to the new one.
             let backup = fileURL.deletingPathExtension()
@@ -466,7 +467,7 @@ final class Store: ObservableObject {
 
     func todayChecklist() -> [Occurrence] { overdue() + checklist(on: Date()) }
 
-    var remainingToday: Int { countedToday().filter { !$0.isResolved }.count + projectToday().filter { $0.item?.isDone == false }.count }
+    var remainingToday: Int { DayCount(countedToday()).left + projectToday().filter { $0.item?.isDone == false }.count }
 
     /// Today's list as it counts in the progress ring: until-done items that aren't due yet are left out
     /// (they're under "Due later") unless marked urgent. Same window as project tasks ("On today").
@@ -530,7 +531,7 @@ final class Store: ObservableObject {
 
     /// Consecutive days (ending today or yesterday) with at least one reflection.
     var reflectionStreak: Int {
-        let days = Set(reflections.map { $0.createdAt.startOfDay })
+        let days = Set(reflections.flatMap { $0.units ?? [$0.createdAt] }.map(\.startOfDay))
         var day = Date().startOfDay
         if !days.contains(day) { day = day.adding(days: -1) }
         var streak = 0
@@ -591,6 +592,7 @@ final class Store: ObservableObject {
         guard countWords(text) >= settings.minReflectionWords,
               let i = tasks.firstIndex(where: { $0.id == occ.task.id }) else { return }
         var t = tasks[i]
+        if t.timesCount > 1 { completeSome(occ, reflections: [text], minutes: minutes); return }
         var key = occ.key
         if t.isBonus {
             // A bonus task goes under its next free check-off that day, and stops at its limit.
@@ -605,12 +607,15 @@ final class Store: ObservableObject {
         reflections.insert(Reflection(taskID: occ.task.id, taskTitle: occ.task.title,
                                       occurrenceKey: key, text: text), at: 0)
         if tasks[i].source == "gtasks" { onGoogleTaskChange?(tasks[i], "completed") }
-        focusMove(occ.id, to: .finished, as: "\(t.id.uuidString)|\(key)")
+        focusMove(occ.id, to: .finished, as: ["\(t.id.uuidString)|\(key)"])
         onComplete?(tasks[i], key)
     }
 
     /// Set by the app: a check-off just happened (a bonus task finished during a focus session counts for it).
     var onComplete: ((PlanTask, String) -> Void)?
+    /// Some of a task's several times were checked off (its occurrence id, and the unit ids), or one was taken back.
+    var onUnits: ((PlanTask, String, [String]) -> Void)?
+    var onUnitBack: ((String) -> Void)?
 
     /// Set by the app: pushes a Google Tasks item's status ("completed" / "needsAction") to Google.
     var onGoogleTaskChange: ((PlanTask, String) -> Void)?
@@ -637,6 +642,7 @@ final class Store: ObservableObject {
     /// Unchecking keeps the reflection: it is part of the record.
     func uncomplete(_ occ: Occurrence) {
         guard let i = tasks.firstIndex(where: { $0.id == occ.task.id }) else { return }
+        if tasks[i].timesCount > 1 { takeBack(occ); return }
         tasks[i].completions[occ.key] = nil
         disarmFollowUps(of: occ.task.id, key: occ.key)
         if tasks[i].source == "gtasks" { onGoogleTaskChange?(tasks[i], "needsAction") }

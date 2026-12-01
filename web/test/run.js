@@ -409,5 +409,72 @@ check(gtask.id === await stableUUID('gtasks:abc') && gtask.kind === 'task' && is
     && ['', 'hello', 'https://vimeo.com/1', 'https://youtube.com/', 'https://evil.com/watch?v=' + v, 'https://youtube.com.evil.com/watch?v=' + v].every(x => yt(x) === null), 'music: YouTube links');
   check(N.embedURL({ video: v, list: null }).startsWith(`https://www.youtube-nocookie.com/embed/${v}?autoplay=0`) && N.embedURL({ video: null, list: 'PL1234567890' }).includes('/embed/videoseries?') , 'music: the player never starts by itself');
 }
+// Done several times ("×5"): one reflection each, kept as one entry; the last time checks it off. Same as Times.swift.
+{
+  const M3 = await import('../public/js/model.js');
+  globalThis.window ??= globalThis; globalThis.localStorage ??= { getItem: () => null, setItem() {}, removeItem() {} };
+  const { store: st } = await import('../public/js/store.js');
+  const words = n => Array.from({ length: n }, (_, i) => `word${i}`).join(' '), t0 = M3.startOfDay(new Date()), dk = M3.dateKey(t0), day = n => M3.addDays(t0, n);
+  const put = f => { const t = M3.newTask({ title: 'Problems', ...f }); st.upsertTask(t); return t.id; };
+  const occ = (id, x = t0) => M3.makeOccurrence(st.tasks.get(id), x), refl = id => [...st.reflections.values()].filter(r => r.taskID === id);
+  const a = put({ times: 5, ...M3.untilDoneFrom(t0) });
+  check(occ(a).times === 5 && occ(a).unitsDone === 0 && M3.timesOf({ ...st.tasks.get(a), kind: 'event' }) === 1 && M3.timesOf({ ...st.tasks.get(a), kind: 'bonus' }) === 1, 'times: 5, and never for events or bonus tasks');
+  check(!st.completeSome(occ(a), [words(20), words(19)]) && occ(a).unitsDone === 0, 'times: every box needs enough words');
+  check(st.completeSome(occ(a), [words(20), words(21)], 30) && occ(a).unitsDone === 2 && !occ(a).done && st.tasks.get(a).timesDone.once === 2, 'times: two at once');
+  check(refl(a).length === 1 && refl(a)[0].text.startsWith('1 of 5: word0') && refl(a)[0].text.includes('\n\n2 of 5: word0') && refl(a)[0].units.length === 2, 'times: both in one reflection');
+  check(st.tasks.get(a).timeTaken[`${dk}#1`] === 15 && st.tasks.get(a).timeTaken[`${dk}#2`] === 15 && M3.typicalMinutes(st.tasks.get(a)) === 15, 'times: the time is split evenly');
+  check(st.complete(occ(a), words(20)) && occ(a).unitsDone === 3 && refl(a).length === 1 && refl(a)[0].text.includes('3 of 5:'), 'times: a plain check-off is one of them');
+  check(JSON.stringify(M3.dayCount([occ(a), { times: 1, unitsDone: 1 }, { times: 2, unitsDone: 0, missed: true }])) === '{"done":4,"settled":6,"total":8}', 'times: counted with multiplicity');
+  st.upsertTask({ ...st.tasks.get(a), startDate: M3.iso(day(2)), dueDate: M3.iso(day(2)) });
+  check(occ(a, day(2)).unitsDone === 3, 'times: moving it to another day keeps the count');
+  st.upsertTask({ ...st.tasks.get(a), startDate: M3.iso(t0), dueDate: M3.iso(t0) });
+  check(st.completeSome(occ(a), [words(20), words(20), words(20)]) && occ(a).done && occ(a).unitsDone === 5 && !st.tasks.get(a).timesDone && refl(a)[0].occurrenceKey === dk && st.reflectionFor(occ(a)) === refl(a)[0], 'times: the last one checks it off (never past the number)');
+  check(!st.completeSome(occ(a), [words(20)]), 'times: nothing left to do');
+  st.uncomplete(occ(a));
+  check(!occ(a).done && occ(a).unitsDone === 4 && refl(a).length === 1, 'times: unchecking takes back the last one');
+  st.miss(occ(a), words(20)); check(occ(a).missed && M3.dayCount([occ(a)]).settled === 5, 'times: “didn’t do it” settles the rest'); st.unmiss(occ(a));
+  // A repeating habit: each day starts over. An until-done repeat: the count goes with the round, not the day.
+  const h = put({ kind: 'habit', times: 3, startDate: M3.iso(day(-3)), recurrence: { frequency: 'daily', interval: 1, weekdays: [], end: { never: {} } } });
+  st.complete(occ(h), words(20));
+  check(occ(h).unitsDone === 1 && occ(h, day(-1)).unitsDone === 0 && st.tasks.get(h).timesDone[dk] === 1, 'times: a habit starts over each day');
+  const w = put({ mode: 'untilDone', times: 3, startDate: M3.iso(day(-2)), recurrence: { frequency: 'daily', interval: 7, weekdays: [], end: { never: {} } } });
+  st.complete(occ(w), words(20));
+  check(st.tasks.get(w).timesDone[M3.dateKey(day(-2))] === 1 && occ(w).unitsDone === 1 && M3.roundKey(st.tasks.get(w), day(1)) === M3.dateKey(day(-2)), 'times: an until-done round keeps its count from day to day');
+  // Focus: 10 points for each time, one of the list, and the +20 only once all of them are done.
+  const B = () => false, base = { id: 'S1', startedAt: M3.iso(new Date(Date.now() - 4e6)), endedAt: M3.iso(new Date()), actualMinutes: 25, picked: 1, finished: 0, finishedIds: [], finishedTitles: [], focusPercent: 100, points: 0 };
+  const f = put({ times: 3, ...M3.untilDoneFrom(t0) }), ses = id => st.focus.get(id);
+  st.saveFocusSession({ ...base, pendingIds: [occ(f).id] });
+  st.saveFocusSession({ ...base, id: 'S2', startedAt: M3.iso(new Date()), pendingIds: [occ(f).id] });
+  st.completeSome(occ(f), [words(20)]);
+  check(ses('S2').points === 15 && ses('S2').finishedIds[0] === `${f}|once#1` && ses('S2').finished === 0 && ses('S2').partialIds.length === 1 && ses('S1').points === 0 && ses('S1').pendingIds.length === 1, 'times: one time done is credited once, to the newest session');
+  st.completeSome(occ(f), [words(20), words(20)]);
+  check(ses('S1').finishedIds.length === 2 && ses('S1').points === 50 && ses('S1').finished === 1 && !ses('S1').pendingIds, 'times: the session that finishes it gets the +20');
+  st.uncomplete(occ(f));
+  check(ses('S1').points === 15 && ses('S1').finished === 0 && ses('S1').pendingIds[0] === occ(f).id && ses('S1').partialIds[0] === `${f}|once`, 'times: taking one back takes its points back');
+  st.complete(occ(f), words(20)); check(ses('S1').points === 50 && ses('S1').finishedIds.length === 2 && !ses('S1').partialIds, 'times: and doing it again gives them back');
+  // An ordinary task waiting in two sessions is credited once.
+  const one = put({}); st.saveFocusSession({ ...base, id: 'S3', pendingIds: [occ(one).id] }); st.saveFocusSession({ ...base, id: 'S4', startedAt: M3.iso(new Date()), pendingIds: [occ(one).id] });
+  st.complete(occ(one), words(20));
+  check(ses('S4').points === 35 && ses('S3').points === 0 && !ses('S3').pendingIds, 'focus points: waiting in two sessions, credited once');
+  st.uncomplete(occ(one)); check(ses('S4').points === 0 && ses('S4').pendingIds.length === 1, 'focus points: unchecking puts it back to waiting');
+  check(st.reflectionStreak >= 1, 'times: the streak counts each day something was written');
+
+  // Until done by default: due on its day, carried over after it, and not drawn on the days ahead.
+  const day0 = M3.newTask({ title: 'x', ...M3.untilDoneFrom(t0) }), late = M3.newTask({ title: 'x', ...M3.untilDoneFrom(day(-2)), startDate: M3.iso(day(-2)) });
+  const o0 = M3.makeOccurrence(day0, t0), oL = M3.makeOccurrence(late, t0);
+  check(M3.isDayTask(day0) && M3.occurs(day0, t0) && !M3.occurs(day0, day(1)) && M3.countsToday(o0, 0) && !M3.isOngoing(o0) && M3.planSummary(day0) === 'Until done', 'default: an ordinary task on its day');
+  check(M3.occurs(late, t0) && M3.countsToday(oL, 0) && M3.isOngoing(oL) && M3.pastDue(late) && !M3.occurs(late, day(1)) && !M3.occurs(late, day(-1)), 'default: carried over, past due, and counted today');
+  const ahead = M3.newTask({ ...M3.untilDoneFrom(day(3)), startDate: M3.iso(day(3)) });
+  check(!M3.occurs(ahead, t0) && M3.occurs(ahead, day(3)) && !M3.occurs(ahead, day(4)) && M3.untilDoneWeekDay(M3.makeOccurrence(ahead, day(3))), 'default: a later one is on its own day only');
+  check(!M3.isDayTask({ ...day0, dueDate: M3.iso(day(4)) }) && !M3.isDayTask(M3.newTask({ mode: 'untilDone' })) && !M3.isDayTask(h && st.tasks.get(w)), 'default: other until-done tasks stay as they were');
+  const fu = M3.armFollowUp(M3.newTask({ after: 'Z', mode: 'untilDone', timesDone: { once: 2 } }), 'Z', dk);
+  check(fu.dueDate === fu.startDate && !fu.timesDone && M3.countsToday(M3.makeOccurrence(fu, new Date(fu.startDate)), 1), 'default: a follow-up is due the day it comes up');
+  check(M3.DEFAULT_SETTINGS.defaultUntilDone === true, 'default: on');
+
+  // Quick focus
+  check(M3.quickTitle({ medium: 'paper' }) === 'On paper' && M3.quickTitle({ medium: 'offscreen', title: 'Walk' }) === 'Walk (off screen)' && M3.scoresTime({ mode: 'quick' }) && !M3.scoresTime({ mode: 'sprint' }), 'quick: titles, and its time is scored');
+  const q = { ...base, id: 'Q', mode: 'quick', medium: 'paper', picked: 0 }, blocks = M3.focusBlocks([{ ...q, startedAt: M3.iso(M3.dayAt(t0, 600)), endedAt: M3.iso(M3.dayAt(t0, 640)) }], [], t0);
+  check(M3.finishScore(q, B) === 0 && blocks[0].title === 'On paper' && blocks[0].kind === 'focus', 'quick: nothing to finish, and on the calendar as focus');
+}
 console.log(fail ? `${fail} failed` : 'all passed');
 process.exit(fail ? 1 : 0);

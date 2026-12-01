@@ -207,7 +207,7 @@ struct WeekView: View {
                     // Pauses are gaps, like on finished sessions.
                     ForEach(Array(model.focus.liveSegments.enumerated()), id: \.offset) { n, seg in
                         let live = FocusBlock(id: "live-\(n)", start: seg.start, end: max(seg.end, seg.start.addingTimeInterval(60)), kind: model.focus.isWorking ? .work : .focus,
-                                              title: (model.focus.workOccurrence?.task.title ?? "Focus sprint") + (model.focus.isPaused ? " (paused)" : " (now)"))
+                                              title: (model.focus.workOccurrence?.task.title ?? (model.focus.isQuick ? FocusSession.quickTitle(model.focus.quickTitle, model.focus.medium?.rawValue) : "Focus sprint")) + (model.focus.isPaused ? " (paused)" : " (now)"))
                         focusMark(live, column: i, colW: colW)
                     }
                 }
@@ -318,7 +318,7 @@ struct TimedBlock: View {
     }
     private var canMove: Bool {
         guard grid != nil, item.start != nil else { return false }
-        if case .task(let o) = item { return !o.isDone && !o.isMissed && !o.isUntilDone }
+        if case .task(let o) = item { return !o.isDone && !o.isMissed && (!o.isUntilDone || o.task.isDayTask) }
         return true
     }
     private var dragLabel: String? {
@@ -450,7 +450,7 @@ struct UntilDoneStrip: View {
 
     private var spans: [Span] {
         var out: [Span] = []
-        for t in store.tasks where t.isUntilDone && !t.isEvent && t.archived != true && google.isShown(t) {
+        for t in store.tasks where t.isUntilDone && !t.isDayTask && !t.isEvent && t.archived != true && google.isShown(t) {
             var current: Int?
             for (i, d) in days.enumerated() {
                 guard t.untilDoneActive(on: d), let rep = t.currentRepStart(on: d) else { current = nil; continue }
@@ -605,7 +605,7 @@ struct WeekSelectionBar: View {
         .sheet(isPresented: $checkingOff) {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Check off \(picked.count) item\(picked.count == 1 ? "" : "s")").font(.app(.headline))
-                Text("One reflection, saved for each of them.").font(.app(.caption)).foregroundStyle(.secondary)
+                Text("One reflection, saved for each of them.\(picked.contains { $0.times > 1 } ? " For a task done several times, this checks off one of them." : "")").font(.app(.caption)).foregroundStyle(.secondary)
                 TextEditor(text: $reflection).frame(height: 90).border(.separator)
                 let need = store.settings.minReflectionWords, have = countWords(reflection)
                 HStack {

@@ -323,6 +323,7 @@ class Store {
     if (M.countWords(text) < this.settings.minReflectionWords) return false;
     const t = this.tasks.get(occ.task.id);
     if (!t) return false;
+    if (M.timesOf(t) > 1) return this.completeSome(occ, [text], minutes);
     let key = occ.key;
     if (M.isBonus(t)) {
       // A bonus task goes under its next free check-off that day, and stops at its limit.
@@ -339,6 +340,76 @@ class Store {
     this.focusMove(`${t.id}|${occ.key}`, 'finished', `${t.id}|${key}`);
     this.onComplete?.(this.tasks.get(t.id), key);
     return true;
+  }
+
+  /** A task done several times: one reflection for each time done now. They are kept together as one entry, and the
+   *  last time checks the task off. `minutes` is for all of them, split evenly. Same as Store.completeSome. */
+  completeSome(occ, texts, minutes = null) {
+    const t = this.tasks.get(occ.task.id);
+    if (!t) return false;
+    if (M.timesOf(t) === 1) return this.complete(occ, texts.join('\n\n'), minutes);
+    const o = M.makeOccurrence(t, occ.day), n = o.times, had = o.unitsDone;
+    texts = texts.slice(0, n - had);
+    if (o.resolved || !texts.length || texts.some(x => M.countWords(x) < this.settings.minReflectionWords)) return false;
+    const now = M.iso(new Date()), round = M.roundKey(t, o.day), upTo = had + texts.length, all = upTo >= n;
+    const next = { ...t, timesDone: { ...t.timesDone } };
+    if (minutes > 0) {
+      next.timeTaken = { ...t.timeTaken };
+      for (let k = had + 1; k <= upTo; k++) next.timeTaken[`${o.key}#${k}`] = Math.max(1, Math.round(minutes / texts.length));
+    }
+    if (all) {
+      delete next.timesDone[round];
+      next.completions = { ...t.completions, [o.key]: now };
+    } else {
+      next.timesDone[round] = upTo;
+      // A habit's steps start over for the next time.
+      if (t.stepsDone?.[o.key]) { next.stepsDone = { ...t.stepsDone }; delete next.stepsDone[o.key]; }
+    }
+    if (!Object.keys(next.timesDone).length) delete next.timesDone;
+    this.upsertTask(next);
+    if (all) for (const f of this.tasks.values()) if (f.after === t.id && !f.archived) this.upsertTask(M.armFollowUp(f, t.id, o.key));
+    this.#addUnits(t, o, round, texts.map((x, i) => `${had + 1 + i} of ${n}: ${x.trim()}`), had > 0);
+    if (all && t.source === 'gtasks') this.onGoogleTaskChange?.(t, { status: 'completed' });
+    const ids = texts.map((_, i) => M.unitId(t, o.day, had + 1 + i));
+    this.focusMove(o.id, 'finished', ids, all);
+    this.onUnits?.(this.tasks.get(t.id), o.id, ids);
+    if (all) this.onComplete?.(this.tasks.get(t.id), o.key);
+    return true;
+  }
+  /** Adds to this round's reflection (the first time starts one). It's filed under the day of its latest time. */
+  #addUnits(t, o, round, parts, more) {
+    const now = M.iso(new Date()), text = parts.join('\n\n'), at = parts.map(() => now);
+    const old = more && [...this.reflections.values()].filter(r => r.taskID === t.id && r.round === round && !r.outcome).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+    const r = old ? { ...old, text: `${old.text}\n\n${text}`, occurrenceKey: o.key, units: [...(old.units || [old.createdAt]), ...at], updatedAt: now }
+      : { id: M.uuid(), taskID: t.id, taskTitle: t.title, occurrenceKey: o.key, text, createdAt: now, round, units: at };
+    this.reflections.set(r.id, r);
+    this.#queue('reflection', r.id, r);
+  }
+  /** Takes back the last of the times done (its reflection stays, like unchecking anything). */
+  takeBack(occ) {
+    const t = this.tasks.get(occ.task.id);
+    if (!t) return;
+    const o = M.makeOccurrence(t, occ.day, M.isBonus(t) ? occ.key : null), n = o.unitsDone;
+    if (o.times === 1) { this.uncomplete(occ); return; }
+    if (!n) return;
+    const round = M.roundKey(t, o.day), id = M.unitId(t, o.day, n);
+    const next = { ...t, completions: { ...t.completions }, timesDone: { ...t.timesDone, [round]: n - 1 } };
+    delete next.completions[o.key];
+    if (n === 1) delete next.timesDone[round];
+    if (!Object.keys(next.timesDone).length) delete next.timesDone;
+    this.upsertTask(next);
+    if (o.done) this.#unfinished(t, o.key);
+    this.focusMove(id, 'pending', `${t.id}|${o.key}`);
+    this.onUnitBack?.(id);
+  }
+  /** It's open again: follow-ups its check-off set off go back to waiting (unless they're done), and Google hears. */
+  #unfinished(t, key) {
+    for (const f of this.tasks.values()) {
+      if (f.after === t.id && f.armedBy === `${t.id}|${key}` && !f.completions?.[M.dateKey(new Date(f.startDate))]) {
+        const back = { ...f }; delete back.armedAt; delete back.armedBy; this.upsertTask(back);
+      }
+    }
+    if (t.source === 'gtasks') this.onGoogleTaskChange?.(t, { status: 'needsAction' });
   }
 
   /** Takes back the last check-off of a bonus task on `day` (its reflection stays, like unchecking anything). */
@@ -389,29 +460,33 @@ class Store {
   uncomplete(occ) {
     const t = this.tasks.get(occ.task.id);
     if (!t) return;
+    if (M.timesOf(t) > 1) { this.takeBack(occ); return; }
     const completions = { ...t.completions };
     delete completions[occ.key];
     this.upsertTask({ ...t, completions });
-    // Follow-ups this check-off set off go back to waiting, unless they're already done.
-    for (const f of this.tasks.values()) {
-      if (f.after === t.id && f.armedBy === `${t.id}|${occ.key}` && !f.completions?.[M.dateKey(new Date(f.startDate))]) {
-        const back = { ...f }; delete back.armedAt; delete back.armedBy; this.upsertTask(back);
-      }
-    }
-    if (t.source === 'gtasks') this.onGoogleTaskChange?.(t, { status: 'needsAction' });
+    this.#unfinished(t, occ.key);
     this.focusMove(`${t.id}|${occ.key}`, 'pending');
   }
 
   /** Something from a focus session was checked off ('finished'), unchecked ('pending') or not finished after all
-   *  ('dropped'): its session's points follow (see M.focusMove). */
-  focusMove(id, to, as = id) {
+   *  ('dropped'): its session's points follow (see M.focusMove). One check-off is credited once, to the newest session
+   *  that's waiting for it; `as` lists the ids of a task's several times, and with more sessions waiting each gets one.
+   *  `settled`: nothing is left of it, so no session waits for it any more. */
+  focusMove(id, to, as = id, settled = true) {
     const t = this.tasks.get(id.split('|')[0]);
     const isBonusId = x => M.isBonus(this.tasks.get(x.split('|')[0]) || {});
-    for (const s of this.focus.values()) {
+    const move = (s, to2, as2, partial = false) => this.saveFocusSession(M.focusMove(s, id, to2, { as: as2, title: t?.title, isBonusId, partial }));
+    const list = this.focusSessions.filter(s => {
       const credited = (s.finishedIds || []).includes(id) || (s.bonusIds || []).includes(id), waiting = (s.pendingIds || []).includes(id);
-      if (to === 'finished' ? !waiting : to === 'pending' ? !credited : !credited && !waiting) continue;
-      this.saveFocusSession(M.focusMove(s, id, to, { as, title: t?.title, isBonusId }));
-    }
+      return to === 'finished' ? waiting : to === 'pending' ? credited : credited || waiting;
+    });
+    if (to === 'dropped') { for (const s of list) move(s, 'dropped', id); return; }
+    if (to === 'pending') { if (list[0]) move(list[0], 'pending', as); return; }
+    const ids = [].concat(as), got = Math.min(list.length, ids.length);
+    list.forEach((s, i) => {
+      if (i < got) move(s, 'finished', i === 0 ? ids.slice(got - 1) : [ids[i - 1]], i > 0 || !settled);
+      else if (settled) move(s, 'dropped', id);
+    });
   }
   /** Ticked in a focus session of the last week, and not checked off yet. */
   focusPending() {
@@ -504,7 +579,7 @@ class Store {
         && M.startOfDay(new Date(x.startDate)) > t && new Date(x.startDate) < end && !M.hasHistory(x))
       .map(x => M.makeOccurrence(x, new Date(x.startDate))).sort((a, b) => (a.start || a.day) - (b.start || b.day));
   }
-  remainingToday() { return this.countedToday().filter(o => !o.resolved).length + this.projectToday().filter(d => d.item && !M.itemDone(d.item)).length; }
+  remainingToday() { const n = M.dayCount(this.countedToday()); return n.total - n.settled + this.projectToday().filter(d => d.item && !M.itemDone(d.item)).length; }
   /** Today's list as it counts in the ring: until-done items not due yet are left out ("Due later") unless urgent. */
   countedToday(items = this.todayChecklist()) { return items.filter(o => M.countsToday(o, this.settings.projectTodayDays ?? 0)); }
   dueLater(items = this.todayChecklist()) {
@@ -534,7 +609,7 @@ class Store {
   sortedReflections() { return [...this.reflections.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt)); }
 
   get reflectionStreak() {
-    const days = new Set([...this.reflections.values()].map(r => M.dateKey(r.createdAt)));
+    const days = new Set([...this.reflections.values()].flatMap(r => r.units || [r.createdAt]).map(M.dateKey));
     let d = M.startOfDay(new Date());
     if (!days.has(M.dateKey(d))) d = M.addDays(d, -1);
     let n = 0;

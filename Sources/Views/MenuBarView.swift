@@ -37,12 +37,12 @@ struct MenuBarView: View {
         let later = store.dueLater().filter { !$0.isResolved }
         let projLater = store.projectUpcoming()
         let open = items.filter { !$0.isResolved }
-        let settled = items.filter(\.isResolved)
+        let settled = items.filter(\.isResolved), n = DayCount(items)
         // Project subtasks on today's list count too.
         let proj = store.projectToday()
         let projOpen = proj.filter { $0.item?.isDone == false }, projDone = proj.filter { $0.item?.isDone == true }
-        let done = settled.filter(\.isDone).count + projDone.count
-        let openCount = open.count + projOpen.count, total = items.count + proj.count
+        let done = n.done + projDone.count
+        let openCount = n.left + projOpen.count, total = n.total + proj.count
         let laterCount = later.count + projLater.count
         // Bonus tasks: optional, not counted, listed last.
         let bonus = store.openBonusTasks()
@@ -108,9 +108,9 @@ struct MenuBarView: View {
             out.append(.header(title, occs.count + projs.count, note))
             out += occs.map { .occ($0, later: later) } + projs.map { .proj($0, later: later) }
         }
-        add("To do", open.filter { !$0.isHabit && !$0.isUntilDone })
-        add("Habits", open.filter { $0.isHabit && !$0.isUntilDone })
-        add("Until done", open.filter(\.isUntilDone))
+        add("To do", open.filter { !$0.isHabit && !$0.isOngoing })
+        add("Habits", open.filter { $0.isHabit && !$0.isOngoing })
+        add("Until done", open.filter(\.isOngoing))
         add("Project tasks", [], projOpen)
         add("Due later", later, projLater, note: "not counted", later: true)
         return out
@@ -230,6 +230,7 @@ private struct MenuRow: View {
                 .strikethrough(occ.isResolved)
                 .foregroundStyle(occ.isResolved ? .secondary : .primary)
                 .opacity(later ? 0.8 : 1)
+            if occ.times > 1 { TimesTag(occ: occ).font(.app(.caption)) }
             if occ.task.isUrgent && occ.isUntilDone && !occ.isResolved {
                 Text("!").font(.app(.caption).weight(.heavy)).foregroundStyle(.red).help("Urgent")
             }

@@ -79,6 +79,9 @@ struct TaskEditor: View {
                         if isNew && task.color == .yellow { task.color = .blue }
                     }
                     if k == "event" { task.mode = nil }   // events have no check-off, so no "until done"/long-term
+                    // A new task starts out kept until it's done (the default); the other kinds don't.
+                    if isNew && k != "task" && task.isUntilDone && !task.isCycle { task.mode = nil }
+                    if k == "event" || k == "bonus" { task.times = nil }
                     if k == "habit" {
                         // Habits repeat; they start out daily and as building something new.
                         if !task.recurrence.isRepeating { task.recurrence.frequency = .daily }
@@ -90,6 +93,7 @@ struct TaskEditor: View {
                         // Repeating things are habits; a task happens once (or comes back after a break).
                         if task.recurrence.isRepeating { task.recurrence = Recurrence(); endMode = 0 }
                         if task.isLongTerm { task.mode = nil }
+                        if isNew && task.mode == nil && store.settings.defaultUntilDone { task.mode = "untilDone"; hasDue = true; dueDate = task.startDate.startOfDay }
                     }
                     if !busyChosen { task.busy = k == "event" }   // events start closed, tasks open
                     if k == "event" && isNew {
@@ -125,6 +129,8 @@ struct TaskEditor: View {
                     TextField("Notes", text: $task.notes, prompt: Text("Optional details"), axis: .vertical).multilineTextAlignment(.leading)
                         .lineLimit(2...5)
                 }
+
+                if !task.isEvent && !task.isBonus { timesSection }
 
                 if !task.isEvent {
                     Section("Priority and hardness") {
@@ -270,6 +276,8 @@ struct TaskEditor: View {
                         if task.isUntilDone {
                             Text(task.recurrence.isRepeating
                                  ? "Each one appears and reminds you every day until you check it off or mark it “didn't do it”, or until the next one replaces it."
+                                 : hasDue && dueDate.isSameDay(task.startDate)
+                                 ? "It is due on its day. If it is not done by then, it stays on your list every day, marked “Past due”, until you check it off or mark it “didn't do it”."
                                  : "It appears and reminds you every day until you check it off or mark it “didn't do it”, and then it leaves the list.")
                                 .font(.app(.caption)).foregroundStyle(.secondary)
                             if !task.recurrence.isRepeating {
@@ -452,6 +460,8 @@ struct TaskEditor: View {
             // New events sync with Google Calendar by default when it's connected.
             if !syncDefaultApplied { syncDefaultApplied = true; syncGoogle = isNew && task.isEvent && google.isConnected }
         }
+        // A due date on the task's own day moves with it.
+        .onChange(of: task.startDate) { old, new in if dueDate.isSameDay(old) || dueDate < new.startOfDay { dueDate = new.startOfDay } }
         .onChange(of: task.kind) { _, _ in if isNew { syncGoogle = task.isEvent && google.isConnected } }
     }
 
@@ -611,7 +621,7 @@ struct TaskEditor: View {
                     Button("Edit") { save(); DispatchQueue.main.async { model.editingTask = f } }.buttonStyle(.link)
                 }
             }
-            Button { save(); let id = task.id; DispatchQueue.main.async { model.editingTask = PlanTask(title: "", startDate: Date().startOfDay, after: id) } } label: {
+            Button { save(); let id = task.id; DispatchQueue.main.async { model.editingTask = PlanTask(title: "", startDate: Date().startOfDay, after: id).withDefaults(store.settings) } } label: {
                 Label("Add a task that follows this one…", systemImage: "plus")
             }
             .disabled(task.title.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -620,6 +630,25 @@ struct TaskEditor: View {
                 .font(.app(.caption)).foregroundStyle(.secondary)
         }
     }
+
+    /// Something done several times before it's checked off, such as 5 problems.
+    private var timesSection: some View {
+        Section {
+            HStack {
+                Text("How many times")
+                Spacer()
+                TextField("", value: Binding(get: { task.timesCount }, set: { setTimes($0) }), format: .number)
+                    .labelsHidden().frame(width: 44).multilineTextAlignment(.trailing)
+                Stepper("How many times", value: Binding(get: { task.timesCount }, set: { setTimes($0) }), in: 1...Times.max).labelsHidden()
+            }
+        } footer: {
+            Text(task.timesCount > 1
+                 ? "It is checked off after it has been done \(task.timesCount) times\(task.isHabit ? " that day" : ""). Each time asks for its own reflection, and they are kept together as one entry. It counts as \(task.timesCount) in today's progress, and each time done in a focus session gives 10 points."
+                 : "It is checked off after it has been done once. For something you do several times, such as 5 problems, set the number here.")
+                .font(.app(.caption)).foregroundStyle(.secondary)
+        }
+    }
+    private func setTimes(_ n: Int) { task.times = n > 1 ? min(Times.max, n) : nil }
 
     /// How long it really took each time it was checked off, and how long it usually takes (a weighted average).
     @ViewBuilder private var timeTakenSection: some View {
@@ -773,6 +802,7 @@ struct TaskEditor: View {
         p.notes = task.notes
         p.channels = AlertChannel.allCases.filter { task.channels.contains($0) }
         if task.isCycle { p.cycleGapDays = cycleGap * (cycleWeeks ? 7 : 1); p.cycleTimes = cycleTimes }
+        if task.timesCount > 1 { p.times = task.timesCount }
         if endMode == 1 && r.isRepeating { p.spanDays = days(endDate) }
         if task.isUntilDone && !r.isRepeating && hasDue { p.dueDays = days(dueDate) }
         return p
@@ -791,7 +821,7 @@ struct TaskEditor: View {
         r.end = .never
         task.recurrence = r
         task.mode = p.mode
-        task.cycleGapDays = p.cycleGapDays; task.cycleTimes = p.cycleTimes
+        task.cycleGapDays = p.cycleGapDays; task.cycleTimes = p.cycleTimes; task.times = p.times
         if let g = p.cycleGapDays {
             cycleWeeks = g > 0 && g % 7 == 0; cycleGap = cycleWeeks ? g / 7 : max(1, g); cycleTimes = p.cycleTimes ?? 3
             task.cycleTimes = cycleTimes
@@ -848,6 +878,7 @@ struct TaskEditor: View {
         t.recurrence = previewRecurrence
         if t.recurrence.frequency != .weekly { t.recurrence.weekdays = [] }
         if t.isEvent { t.mode = nil }
+        if t.timesCount == 1 { t.times = nil }
         if t.after != nil {
             // A follow-up keeps the date and time it was set off at (or none yet); it has no schedule of its own.
             t.startDate = task.startDate.startOfDay

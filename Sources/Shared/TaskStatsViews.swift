@@ -58,7 +58,7 @@ enum TaskStatsText {
         let times = task.takenTimes
         guard let p = task.typicalMinutes else { return nil }
         if times.count == 1 { return "It took \(TaskStats.format(p)) the one time you timed it." }
-        return "Usually about \(TaskStats.format(p)): the average of the \(times.count) times you timed, weighted toward the latest (1, 0.95, 0.90, …)."
+        return "Usually about \(TaskStats.format(p))\(task.timesCount > 1 ? " each" : ""): the average of the \(times.count) times you timed, weighted toward the latest (1, 0.95, 0.90, …)."
     }
 }
 
@@ -106,6 +106,10 @@ struct TimeSpread: View {
 struct TimeTakenField: View {
     let task: PlanTask
     @Binding var text: String
+    /// How many times of a task done several times this is for, together.
+    var several = 1
+
+    private var question: String { several > 1 ? "How long did they take together?" : "How long did it take?" }
 
     static func isValid(_ text: String) -> Bool {
         text.trimmingCharacters(in: .whitespaces).isEmpty || TaskStats.parseMinutes(text) != nil
@@ -123,7 +127,7 @@ struct TimeTakenField: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             #if os(iOS)
-            Label("How long did it take?", systemImage: "stopwatch").fontWeight(.medium)
+            Label(question, systemImage: "stopwatch").fontWeight(.medium)
             HStack(spacing: 8) {
                 field.keyboardType(.numbersAndPunctuation)
                 note
@@ -131,7 +135,7 @@ struct TimeTakenField: View {
             ScrollView(.horizontal, showsIndicators: false) { chips }
             #else
             HStack(spacing: 8) {
-                Label("How long did it take?", systemImage: "stopwatch").fontWeight(.medium)
+                Label(question, systemImage: "stopwatch").fontWeight(.medium)
                 field.frame(width: 120)
                 note
             }

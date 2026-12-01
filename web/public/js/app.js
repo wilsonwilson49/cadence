@@ -168,8 +168,8 @@ function sidebar() {
 /** The little count or clock next to a screen's name ('' for none). */
 function navBadge(id) {
   return id === 'today' ? store.remainingToday() : id === 'reflections' ? store.reflections.size
-    : id === 'habits' ? (store.countedToday(store.tasksOn(new Date())).filter(o => M.isHabit(o.task) && !M.isUntilDone(o.task) && !o.resolved).length || '')
-    : id === 'focus' && focus.running ? (focus.pausedAt ? 'Paused' : isWorking() ? workClock() : fmtClock(focusLeft())) : id === 'study' && studyRun ? M.fmtStudyClock(studyClockMs(studyRun))
+    : id === 'habits' ? (store.countedToday(store.tasksOn(new Date())).filter(o => M.isHabit(o.task) && !M.isOngoing(o) && !o.resolved).length || '')
+    : id === 'focus' && focus.running ? (focus.pausedAt ? 'Paused' : isWorking() ? workClock() : isQuick() ? quickClock() : fmtClock(focusLeft())) : id === 'study' && studyRun ? M.fmtStudyClock(studyClockMs(studyRun))
     : id === 'flashcards' ? (store.dueCardCount || '') : id === 'projects' ? (store.projectToday().filter(d => d.item && !M.itemDone(d.item)).length || '') : '';
 }
 
@@ -278,7 +278,7 @@ const hardMeter = n => `<span class="hmeter" style="--hc:${hardColor(n)}" aria-l
 function typicalText(t) {
   const times = M.takenTimes(t), p = M.typicalMinutes(t);
   if (!p) return '';
-  return times.length === 1 ? `It took ${M.fmtMinutes(p)} the one time you timed it.` : `Usually about ${M.fmtMinutes(p)}: the average of the ${times.length} times you timed, weighted toward the latest (1, 0.95, 0.90, …).`;
+  return times.length === 1 ? `It took ${M.fmtMinutes(p)} the one time you timed it.` : `Usually about ${M.fmtMinutes(p)}${M.timesOf(t) > 1 ? ' each' : ''}: the average of the ${times.length} times you timed, weighted toward the latest (1, 0.95, 0.90, …).`;
 }
 /** Every recorded time as a tick from 0 to the longest; filled up to the (weighted) average. */
 function timeSpread(t) {
@@ -335,18 +335,20 @@ function crow(o, { compact = false, showDate = false, ctx = '' } = {}) {
     if (next) meta.push(`<span>back ${M.fmtDay(next, { weekday: 'short', month: 'short', day: 'numeric' })}</span>`);
     if (!compact && !o.done) meta.push(`<span class="bonus-pts">+${M.BONUS_POINTS} in focus</span>`);
   } else meta.push(o.start ? `<span>${ic('clock')}${M.fmtTime(o.start)}</span>` : compact ? '' : `<span>${ic('sun')}Any time</span>`);
-  if (M.isUntilDone(t) && !compact && !o.resolved) meta.push(`<span>${ic('flame')}${esc(M.carryLabel(t, o.day))}</span>`);
-  const plan = o.bonus ? null : M.planSummary(t);
+  if (o.times > 1) meta.push(`<span class="times-tag ${o.unitsDone ? 'on' : ''}" title="Done ${o.unitsDone} of ${o.times} times">${o.unitsDone} of ${o.times}</span>`);
+  // (An ordinary task on its own day needs no label; from the next day it says since when it's been on the list.)
+  if (M.isOngoing(o) && !compact && !o.resolved) meta.push(`<span>${ic('flame')}${esc(M.carryLabel(t, o.day))}</span>`);
+  const plan = o.bonus || M.isDayTask(t) ? null : M.planSummary(t);
   if (plan && !compact) meta.push(`<span>${ic(M.isUntilDone(t) ? 'flame' : 'repeat')}${esc(plan)}</span>`);
   const trig = t.after && store.tasks.get(t.after);
   if (trig) meta.push(`<span class="ellipsis">${ic('right')}after ${esc(trig.title)}</span>`);
   const next = !compact && !o.resolved ? [...store.tasks.values()].filter(f => f.after === t.id && !f.archived) : [];
   if (next.length) meta.push(`<span class="ellipsis" title="Comes up when this is checked off">${ic('right')}then ${esc(next.map(f => f.title).join(', '))}</span>`);
-  const pr = M.priorityOf(t), hd = M.hardnessOf(t), took = o.done && t.timeTaken?.[o.key], typ = M.typicalMinutes(t);
+  const pr = M.priorityOf(t), hd = M.hardnessOf(t), took = o.done && o.times === 1 && t.timeTaken?.[o.key], typ = M.typicalMinutes(t);
   if (pr && !o.resolved) meta.push(`<span class="prio prio-${pr}" title="${PRIO_LABEL[pr]} priority"><b>${'!'.repeat(3 - M.priorityRank(t))}</b>${PRIO_LABEL[pr]}</span>`);
   if (hd) meta.push(`<span title="Hardness ${hd} of 5: ${M.HARDNESS[hd - 1]}">${hardMeter(hd)}</span>`);
   if (took) meta.push(`<span>${ic('timer')}took ${M.fmtMinutes(took)}</span>`);
-  else if (!o.resolved && typ && !compact) meta.push(`<span title="${esc(typicalText(t))}">${ic('timer')}usually ${M.fmtMinutes(typ)}</span>`);
+  else if (!o.resolved && typ && !compact) meta.push(`<span title="${esc(typicalText(t))}">${ic('timer')}usually ${M.fmtMinutes(typ)}${o.times > 1 ? ' each' : ''}</span>`);
   if (M.nagLevel(t) !== 'normal' && !o.resolved) {
     const [, label, desc] = M.NAG_LEVELS.find(x => x[0] === M.nagLevel(t));
     meta.push(`<span class="${M.nagLevel(t) === 'strict' ? 'red' : 'orange'}" title="Reminds you repeatedly until it is checked off. ${esc(desc)}">${ic(M.nagLevel(t) === 'strict' ? 'lock' : 'bell')}${label}</span>`);
@@ -364,7 +366,7 @@ function crow(o, { compact = false, showDate = false, ctx = '' } = {}) {
   const hasRefl = o.resolved && store.reflectionFor(o, o.missed ? 'missed' : 'done');
   return `<div class="crow ${o.done ? 'done' : ''} ${o.missed ? 'missed' : ''} ${ui.justDone.has(o.id) ? 'just-done' : ''}">
     <button class="checkbtn" style="${o.done ? `color:${color(t.color)}` : ''}" data-act="toggle" data-occ="${esc(o.id)}" data-ctx="${ctx}"
-      title="${o.done ? 'Mark as not done' : 'Check it off (you write a short reflection first)'}">${ic(o.done ? 'checked' : 'circle')}</button>
+      title="${o.done ? (o.times > 1 ? 'Take back the last time' : 'Mark as not done') : o.times > 1 ? `Check off ${o.unitsDone ? 'the next one' : 'one'} (you write a short reflection first)` : 'Check it off (you write a short reflection first)'}">${ic(o.done ? 'checked' : 'circle')}</button>
     ${o.bonus ? `<span class="bonus-star" title="Bonus task. It is optional, and finishing it during a focus session gives +${M.BONUS_POINTS} points.">${ic('star-fill')}</span>`
       : `<button class="missbtn ${o.missed ? 'on' : ''}" data-act="miss" data-occ="${esc(o.id)}" data-ctx="${ctx}"
       title="${o.missed ? 'Undo “didn’t do it”' : 'Mark it as not done (you write a short reflection on why)'}">${ic('x')}</button>`}
@@ -375,6 +377,7 @@ function crow(o, { compact = false, showDate = false, ctx = '' } = {}) {
       <button class="btn ghost sm" data-act="edit" data-task="${t.id}">Edit</button>
       ${t.recurrence.frequency !== 'none' && !M.isUntilDone(t) && !o.bonus ? `<button class="btn ghost sm" data-act="skip" data-occ="${esc(o.id)}" title="Skip this occurrence">Skip</button>` : ''}
       ${M.isUntilDone(t) && t.urgent && !o.resolved ? `<button class="btn ghost sm" data-act="task-urgent" data-task="${t.id}" data-off="1" title="Back to due later">Not urgent</button>` : ''}
+      ${o.times > 1 && o.unitsDone && !o.done ? `<button class="btn ghost sm" data-act="times-undo" data-occ="${esc(o.id)}" title="Take back the last one (its reflection stays)">Undo one</button>` : ''}
       ${o.bonus && !o.done && M.bonusKeysOn(t, o.day).length ? `<button class="btn ghost sm" data-act="bonus-undo" data-task="${t.id}" title="Take back the last check-off today">Undo one</button>` : ''}
     </div>`}
   </div>`;
@@ -403,8 +406,8 @@ function empty(icon, title, text) {
 function homeView() {
   const now = new Date();
   const all = store.countedToday();
-  const proj = store.projectToday(), projOpen = proj.filter(d => d.item && !M.itemDone(d.item)).length, total = all.length + proj.length;
-  const done = all.filter(o => o.done).length + proj.length - projOpen;
+  const proj = store.projectToday(), projOpen = proj.filter(d => d.item && !M.itemDone(d.item)).length, n = M.dayCount(all), total = n.total + proj.length;
+  const done = n.done + proj.length - projOpen, left = n.total - n.settled + projOpen;
   const open = all.filter(o => !o.resolved);
   const hour = now.getHours();
   const greet = hour >= 5 && hour < 12 ? 'Good morning' : hour >= 12 && hour < 17 ? 'Good afternoon' : 'Good evening';
@@ -426,7 +429,7 @@ function homeView() {
     <div class="hero"><div class="grow">
       <div class="muted" style="font-size:17px">${greet}${store.user ? `, ${esc(store.user.username)}` : ''}</div>
       <h2>${M.fmtDay(now)}</h2>
-      <div class="muted">${!total ? 'Nothing on your checklist today.' : done === total ? 'Everything is checked off.' : `${open.length + projOpen} thing${open.length + projOpen === 1 ? '' : 's'} left today.`}</div></div>
+      <div class="muted">${!total ? 'Nothing on your checklist today.' : done === total ? 'Everything is checked off.' : `${left} thing${left === 1 ? '' : 's'} left today.`}</div></div>
       <div class="row"><button class="btn" data-act="check-in">${ic('sun')} Check in</button><button class="btn" data-act="new-event">${ic('cal')} New event</button><button class="btn primary" data-act="new-task">${ic('plus')} New task</button></div></div>
 
     <div class="home-grid">
@@ -436,7 +439,7 @@ function homeView() {
           <div class="muted small">${total ? `${done} of ${total} done` : 'A clear day'}${overdue ? ` · <span class="red">${overdue} overdue</span>` : ''}</div></div>
           <span class="muted">${ic('right')}</span></div>
         ${open.length ? `<div class="home-list">${open.slice(0, 4).map(o => `<div class="row small"><span style="width:7px;height:7px;border-radius:50%;background:${color(o.task.color)}"></span>
-          <span class="grow ellipsis">${esc(o.task.title)}</span><span class="muted">${o.start ? M.fmtTime(o.start) : o.overdue ? 'overdue' : 'any time'}</span></div>`).join('')}
+          <span class="grow ellipsis">${esc(o.task.title)}</span><span class="muted">${M.pastDue(o.task) ? '<span class="red">past due</span>' : o.start ? M.fmtTime(o.start) : o.overdue ? 'overdue' : 'any time'}</span></div>`).join('')}
           ${open.length > 4 ? `<div class="small muted">+${open.length - 4} more</div>` : ''}</div>` : ''}
       </a>
       <div class="card pad home-next">
@@ -495,11 +498,11 @@ function todayView() {
   const later = store.dueLater([...store.overdue(), ...store.tasksOn(today)]);
   const items = store.countedToday(store.tasksOn(today)), overdue = store.overdue(), all = [...overdue, ...items];
   // Tasks, habits, and tasks that stay on until you do them each get their own section.
-  const habits = items.filter(o => M.isHabit(o.task) && !M.isUntilDone(o.task));
-  const daily = items.filter(o => !M.isHabit(o.task) && !M.isUntilDone(o.task)), ongoing = items.filter(o => M.isUntilDone(o.task));
+  const habits = items.filter(o => M.isHabit(o.task) && !M.isOngoing(o));
+  const daily = items.filter(o => !M.isHabit(o.task) && !M.isOngoing(o)), ongoing = items.filter(M.isOngoing);
   // Project subtasks on today's list count in the ring too (see "On today").
-  const proj = store.projectToday(), projDone = proj.filter(d => d.item && M.itemDone(d.item)).length, total = all.length + proj.length;
-  const done = all.filter(o => o.done).length + projDone, settled = all.filter(o => o.resolved).length + projDone;
+  const proj = store.projectToday(), projDone = proj.filter(d => d.item && M.itemDone(d.item)).length, n = M.dayCount(all), total = n.total + proj.length;
+  const done = n.done + projDone, settled = n.settled + projDone;
   const hour = today.getHours();
   const greet = hour >= 5 && hour < 12 ? 'Good morning' : hour >= 12 && hour < 17 ? 'Good afternoon' : 'Good evening';
   const status = !total ? 'Nothing is planned for today.' : done === total ? 'Everything is checked off.'
@@ -612,7 +615,7 @@ function habitCard(t, st) {
     ${occ && M.habitSteps(t).length ? stepList(occ) : ''}
     ${st.missTwice ? `<div class="hc-warn">${ic('alert')} This was missed last time. To avoid missing it twice in a row, even the 2-minute version counts today.</div>` : ''}
     <div class="row" style="flex-wrap:wrap">
-      ${occ && !occ.resolved ? `<button class="btn primary sm" data-act="toggle" data-occ="${esc(occ.id)}">${ic('check')} Done today…</button>
+      ${occ && !occ.resolved ? `<button class="btn primary sm" data-act="toggle" data-occ="${esc(occ.id)}">${ic('check')} ${occ.times > 1 ? `Check off one… (${occ.unitsDone} of ${occ.times})` : 'Done today…'}</button>
         <button class="btn sm" data-act="miss" data-occ="${esc(occ.id)}">${ic('x')} Didn’t do it…</button>`
         : occ?.done ? `<span class="green small">${ic('check')} Done today</span>` : occ?.missed ? `<span class="red small">${ic('x')} Not done today</span>`
         : `<span class="small muted">${next ? `Next: ${M.fmtDay(next, { weekday: 'short', month: 'short', day: 'numeric' })}` : 'Not scheduled'}</span>`}
@@ -740,6 +743,8 @@ const fmtHMS = ms => {
 const pauseClock = () => fmtHMS(focus.pausedAt ? Date.now() - focus.pausedAt : 0);
 /** Off the computer: a task in it is marked so. Leaving doesn't pause it, and time away from this tab isn't away. */
 const focusOffComputer = () => (focus.picked || []).some(id => findOcc(id)?.task.offComputer);
+/** Leaving the computer doesn't pause it: that, or a quick session (on paper, off screen). */
+const focusKeepsRunning = () => isQuick() || focusOffComputer();
 /** Pauses from `at`, which can be in the past (an automatic pause starts when you left) but not before the session
  * began or the last break ended. `reason`: null = you paused it; 'away' or 'sleep' = it paused by itself. */
 function pauseFocus(at = Date.now(), reason = null) {
@@ -747,7 +752,7 @@ function pauseFocus(at = Date.now(), reason = null) {
   const now = Date.now(), t = Math.max(focus.resumedAt || 0, focus.startedAt, Math.min(at, now));
   if (focus.awaySince) { focus.awayMs = (focus.awayMs || 0) + Math.max(0, t - focus.awaySince); focus.awaySince = null; }
   Object.assign(focus, { pausedAt: t, pauseNudgedAt: now, pauseReason: reason, autoResume: !!reason });
-  saveFocus(); render(); followSound();
+  saveFocus(); render(); followSound(); followQuick();
 }
 /** Back to it: the break is left out of the time, and a sprint gets its paused minutes back. */
 function resumeFocus() {
@@ -755,8 +760,8 @@ function resumeFocus() {
   const now = Date.now(), d = now - focus.pausedAt;
   focus.pausedMs = (focus.pausedMs || 0) + d; focus.endsAt += d;
   if (d >= 1000) focus.pauses = [...(focus.pauses || []), { start: M.iso(new Date(focus.pausedAt)), end: M.iso(new Date(now)), ...(focus.pauseReason ? { reason: focus.pauseReason } : {}) }];
-  Object.assign(focus, { pausedAt: null, pauseReason: null, autoResume: false, resumedAt: now, awaySince: document.hasFocus() || focusOffComputer() ? null : now });
-  saveFocus(); render(); followSound();
+  Object.assign(focus, { pausedAt: null, pauseReason: null, autoResume: false, resumedAt: now, useStreak: 0, awaySince: document.hasFocus() || focusOffComputer() ? null : now });
+  saveFocus(); render(); followSound(); followQuick();
 }
 // (A Pause click right after it picked up again by itself was meant for the Resume button it replaced.)
 let autoResumedAt = 0;
@@ -772,9 +777,10 @@ function focusAwayCheck() {
   if (!booted) return false;
   const now = Date.now(), lastTick = lastTickAt;
   lastTickAt = now;
+  if (isOffscreen() && focus.awaySince && now - lastTick > 120_000) focus.awaySince = now;   // it was asleep
   if (now - (focus.seenAt || 0) >= 15_000) { focus.seenAt = now; saveFocus(); }   // for a gap across a reload
   if (desk?.idleSeconds) desk.idleSeconds().then(s => { systemIdle = Number(s); if (systemIdle < 2 && !desktopAsleep) noteInput(); }).catch(() => {});
-  if (!focus.running || focus.pausedAt || focusOffComputer()) return false;
+  if (!focus.running || focus.pausedAt || focusKeepsRunning()) return false;
   const p = M.autoPauseAt(systemIdle == null
     ? { now, lastTick, lastInput: lastInputAt, inFront: document.hasFocus() && !document.hidden }
     : { now, lastTick, lastInput: Math.max(lastInputAt, now - systemIdle * 1000), inFront: true });
@@ -783,13 +789,13 @@ function focusAwayCheck() {
 }
 desk?.onSleep?.(() => {
   desktopAsleep = true;
-  if (focus.running && !focus.pausedAt && !focusOffComputer()) pauseFocus(Date.now() - Math.min((systemIdle ?? 0) * 1000, M.AWAY_MS), 'sleep');
+  if (focus.running && !focus.pausedAt && !focusKeepsRunning()) pauseFocus(Date.now() - Math.min((systemIdle ?? 0) * 1000, M.AWAY_MS), 'sleep');
 });
 desk?.onWake?.(() => { desktopAsleep = false; });
 /** Back after an automatic pause: it picks up again, unless you were gone more than an hour (then it waits for you). */
 function focusBack() {
   if (!focus.running || !focus.pausedAt || !focus.autoResume) return;
-  const away = Date.now() - focus.pausedAt, what = isWorking() ? `“${focus.title}”` : 'your focus sprint';
+  const away = Date.now() - focus.pausedAt, what = isWorking() ? `“${focus.title}”` : isQuick() ? 'your quick session' : 'your focus sprint';
   const gone = away < 60_000 ? 'less than a minute' : M.fmtDuration(away / 1000);
   if (away <= M.AUTO_RESUME_MS) {
     resumeFocus(); autoResumedAt = Date.now();
@@ -810,7 +816,10 @@ for (const ev of ['pointermove', 'pointerdown', 'keydown', 'wheel', 'touchstart'
 // After a reload a page may not make sound until it's clicked or a key is pressed in it.
 for (const ev of ['pointerdown', 'keydown']) window.addEventListener(ev, () => { if (focus.running && !focus.pausedAt && sound().noise && !noise.playing) followSound(); }, { passive: true, capture: true });
 /** What happens if you leave the computer during this session. */
-const awayRule = () => focusOffComputer()
+const awayRule = () => isQuick()
+  ? (focus.medium === 'paper' ? 'Being idle does not pause the session, and the screen is kept on. Time in other tabs and apps is counted as away.'
+    : 'Using the computer is counted as away, except for the first 10 seconds each time. The computer can sleep. A website cannot tell a locked screen from another app in front, so let the computer sleep or leave this page open instead of locking it.')
+  : focusOffComputer()
   ? 'This task is done away from the computer, so the session keeps running while you are away, and time outside this tab is not counted as away.'
   : 'If there is no input on this page for 5 minutes, or the computer sleeps, the session pauses. The pause starts at your last input, so the time away is not counted.';
 const pausedNote = () => focus.pauseReason
@@ -864,11 +873,27 @@ store.onComplete = (t, key) => {
   saveFocus();
 };
 
-function startFocus(minutes, picked, work = null) {
+// One of a task's several times, checked off while a session on it runs, counts for that session.
+store.onUnits = (t, occId, ids) => {
+  if (!focus.running || !(focus.picked || []).some(x => x.split('|')[0] === t.id)) return;
+  focus.units = [...(focus.units || []), ...ids.filter(id => !store.focusSessions.some(s => (s.finishedIds || []).includes(id)))];
+  focus.unitMark = focusElapsed();
+  focus.finished = focus.finished.filter(x => x.split('|')[0] !== t.id);
+  saveFocus();
+  const o = findOcc(occId);
+  if (o?.done && (isWorking() || focusDone().length >= focus.picked.length)) setTimeout(() => endFocus({ quiet: true }), 0);
+};
+store.onUnitBack = id => { if (focus.running && (focus.units || []).includes(id)) { focus.units = focus.units.filter(x => x !== id); saveFocus(); } };
+/** The picked things that are done: ticked, or (done several times) all of them checked off. */
+const focusDone = () => (focus.picked || []).filter(id => { const o = findOcc(id); return focus.finished.includes(id) || Boolean(o && o.times > 1 && o.done); });
+
+function startFocus(minutes, picked, work = null, quick = null) {
   const ch = G.CHALLENGES.find(c => c.id === ui.challenge && (work || !c.work) && !game.off('creativity'));
   Object.assign(focus, { running: true, id: M.uuid(), startedAt: Date.now(), endsAt: Date.now() + minutes * 60_000, minutes, picked, finished: [], bonusTicks: [], bonusCredited: [],
     pausedAt: null, pausedMs: 0, pauses: [], pauseReason: null, autoResume: false, resumedAt: null, seenAt: Date.now(),
-    awayMs: 0, awaySince: document.hasFocus() ? null : Date.now(), mode: work ? 'work' : 'sprint', workId: work?.id ?? null, title: work?.task.title ?? null,
+    units: [], unitMark: 0, useStreak: 0,
+    awayMs: 0, awaySince: document.hasFocus() ? null : Date.now(), mode: work ? 'work' : quick ? 'quick' : 'sprint', workId: work?.id ?? null, title: work?.task.title ?? quick?.title ?? null,
+    medium: quick?.medium ?? null, noLimit: Boolean(quick?.noLimit),
     // The game: what it's for, and the challenge picked for it (see game.js).
     goal: game.off('meaning') ? null : store.settings.focusGoal || null, challenge: ch?.id ?? null,
     guess: ch?.id === 'estimate' ? Math.max(1, Number(ui.guess) || M.typicalMinutes(work.task) || 30) : null,
@@ -881,6 +906,38 @@ function startFocus(minutes, picked, work = null) {
 // Focus › Work: one task as the headline, a clock counting up, until you complete it. (The Mac app also blocks
 // distracting apps and sites while it runs there; a browser tab can't.)
 const isWorking = () => focus.running && focus.mode === 'work';
+// Quick focus: no tasks, on paper (a big clock) or off screen (a black page). See M.MEDIUMS.
+const isQuick = () => focus.running && focus.mode === 'quick';
+const isOffscreen = () => isQuick() && focus.medium === 'offscreen';
+const quickClock = () => (focus.noLimit ? fmtHMS(focusElapsed()) : fmtClock(focusLeft()));
+function startQuick(medium) {
+  const title = (ui.quickTitle || '').trim(), mins = quickMinutes();
+  store.setDevice('quickMinutes', mins);
+  ui.quickTitle = '';
+  startFocus(mins || M.FOCUS_MAX_MINUTES, [], null, { medium, title: title || null, noLimit: !mins });
+  if (medium === 'offscreen') document.documentElement.requestFullscreen?.().catch(() => {});   // the black page covers the whole screen where that's allowed
+  followQuick();
+}
+/** The length picked for quick sessions: minutes, or 0 for no limit. */
+const quickMinutes = () => { const v = ui.quickMinutes ?? store.device('quickMinutes', 0); return v ? M.clampFocus(v) : 0; };
+// On paper keeps the screen on, so the clock can be seen.
+let wakeLock = null;
+async function followQuick() {
+  const want = isQuick() && focus.medium === 'paper' && !focus.pausedAt && !document.hidden;
+  if (want && !wakeLock) {
+    try { wakeLock = await navigator.wakeLock?.request('screen') ?? null; wakeLock?.addEventListener('release', () => { wakeLock = null; }); } catch { wakeLock = null; }
+  } else if (!want && wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+  if (!isOffscreen() && document.fullscreenElement === document.documentElement) document.exitFullscreen().catch(() => {});
+}
+document.addEventListener('visibilitychange', followQuick);
+/** Off screen: the computer in use counts as away (not the first 10 seconds each time, to look at the clock or stop). */
+function offscreenTick() {
+  if (!isOffscreen() || focus.pausedAt || (systemIdle == null && !document.hasFocus())) return;
+  const idle = systemIdle ?? (Date.now() - lastInputAt) / 1000;
+  if (idle >= 2) { if (idle > 60) focus.useStreak = 0; return; }   // (a new time starts after a minute without it)
+  focus.useStreak = (focus.useStreak || 0) + 1;
+  if (focus.useStreak > 10) focus.awayMs = (focus.awayMs || 0) + 1000;
+}
 function startWork(o) {
   if (focus.running) endFocus({ quiet: true });
   startFocus(M.FOCUS_MAX_MINUTES, [o.id], o);
@@ -888,7 +945,8 @@ function startWork(o) {
 }
 function completeWork() {
   if (!isWorking()) return;
-  const o = findOcc(focus.workId), minutes = Math.max(1, Math.round(focusElapsed() / 60_000));
+  // (Of a task done several times, only the time since the last one was checked off.)
+  const o = findOcc(focus.workId), minutes = Math.max(1, Math.round((focusElapsed() - (focus.unitMark || 0)) / 60_000));
   focus.finished = [focus.workId];
   endFocus({ quiet: true });
   if (o) reflectQueue([o], minutes);
@@ -901,31 +959,42 @@ function endFocus({ quiet = false } = {}) {
   const end = Math.min(focusNow(), focus.endsAt), elapsed = Math.max(1, end - focus.startedAt - (focus.pausedMs || 0));
   const away = Math.min(elapsed, awayNow());
   const focusPercent = Math.round(100 * (elapsed - away) / elapsed);
-  const finished = focus.finished.length, picked = focus.picked.length;
+  const finished = focusDone().length, picked = focus.picked.length, units = focus.units || [];
   // Bonus tasks don't count toward clearing the list; each one finished is worth bonus points instead.
   const isB = id => M.isBonus(findOcc(id)?.task);
   const ticked = tickedBonusOccs(), credited = focus.bonusCredited || [], extras = [...ticked.map(o => o.id), ...credited];
   // What's already checked off counts now; the rest waits for its check-off (see M.focusMove).
-  const doneIds = focus.finished.filter(id => findOcc(id)?.done);
+  const unitTasks = new Set(units.map(id => id.split('|')[0]));
+  const doneIds = [...focus.finished.map(findOcc).filter(o => o?.done && !unitTasks.has(o.task.id)).map(o => (o.times > 1 ? M.unitId(o.task, o.day, o.times) : o.id)), ...units];
+  const partialIds = [...new Set(units.filter(id => { const x = (focus.picked || []).find(p => p.split('|')[0] === id.split('|')[0]); return !findOcc(x)?.done; }).map(id => id.split('#')[0]))];
   const pendingIds = [...focus.finished.filter(id => { const o = findOcc(id); return o && !o.resolved; }), ...ticked.map(o => o.id)];
   const titles = ids => ids.map(id => findOcc(id)?.task.title).filter(Boolean);
   const draft = {
     id: focus.id, startedAt: M.iso(new Date(focus.startedAt)), endedAt: M.iso(new Date(end)), plannedMinutes: focus.minutes,
-    actualMinutes: Math.round(elapsed / 60_000), picked, finished: doneIds.length, finishedTitles: titles(doneIds),
-    finishedIds: doneIds, awaySeconds: Math.round(away / 1000), focusPercent, device: 'web',
+    actualMinutes: Math.round(elapsed / 60_000), picked, finishedTitles: titles(doneIds), finishedIds: doneIds, ...(partialIds.length ? { partialIds } : {}),
+    awaySeconds: Math.round(away / 1000), focusPercent, device: 'web',
     ...(pendingIds.length ? { pendingIds } : {}),
     ...(credited.length ? { bonus: credited.length, bonusIds: credited, bonusTitles: titles(credited) } : {}),
     ...(focus.mode === 'work' ? { mode: 'work', title: focus.title, occurrenceID: focus.workId } : {}),
+    ...(focus.mode === 'quick' ? { mode: 'quick', medium: focus.medium, ...(focus.title ? { title: focus.title } : {}) } : {}),
     ...(focus.pauses?.length ? { pauses: focus.pauses, pausedSeconds: Math.round((focus.pausedMs || 0) / 1000) } : {}),
     ...(focus.goal ? { goal: focus.goal } : {}), ...(focus.challenge ? { challenge: focus.challenge, ...(focus.hard ? { hard: true } : {}), ...(focus.guess ? { guess: focus.guess } : {}) } : {}),
   };
-  // Work sessions also score the time spent, like study sessions; sprints score what they finish.
-  draft.points = (focus.mode === 'work' ? M.studyPoints(draft.actualMinutes, focusPercent) : 0) + M.finishScore(draft, isB);
-  const session = store.saveFocusSession(draft, { skip: focus.mode === 'work' && elapsed < 60_000 && !finished && !extras.length });
-  Object.assign(focus, { running: false, bonusTicks: [], bonusCredited: [], pausedAt: null, pausedMs: 0, pauses: [], pauseReason: null, autoResume: false });
-  saveFocus(); followSound();
+  draft.finished = M.finishedItems(draft);
+  // Work and quick sessions also score the time spent, like study sessions; sprints score what they finish.
+  draft.points = (M.scoresTime(draft) ? M.studyPoints(draft.actualMinutes, focusPercent) : 0) + M.finishScore(draft, isB);
+  const session = store.saveFocusSession(draft, { skip: M.scoresTime(draft) && elapsed < 60_000 && !finished && !units.length && !extras.length });
+  Object.assign(focus, { running: false, bonusTicks: [], bonusCredited: [], units: [], pausedAt: null, pausedMs: 0, pauses: [], pauseReason: null, autoResume: false });
+  saveFocus(); followSound(); followQuick();
   ui.focusResult = session;
   if (quiet) { render(); return; }
+  if (draft.mode === 'quick') {
+    // Nobody is looking at the screen: the alert makes a sound too.
+    reminders.deliver({ kind: 'nudge', title: `Time is up: ${M.quickTitle(draft)}`, body: `${draft.actualMinutes} min · ${focusPercent}% focused · +${session.points} points.`, tint: '#82a8ef' },
+      [...new Set([...store.settings.defaultChannels, 'notification', 'sound'])]);
+    navigate('focus');
+    return;
+  }
   reflectQueue([...focus.finished.map(findOcc).filter(Boolean), ...ticked]);
   reminders.deliver({ kind: 'nudge', title: `Focus session over: ${finished} ticked${extras.length ? ` + ${extras.length} bonus` : ''}`, body: `${focusPercent}% focused · +${session.points} points. Each task you ticked gives its points when you check it off with a reflection.`, tint: '#82a8ef' },
     store.settings.defaultChannels);
@@ -949,7 +1018,7 @@ function focusTick() {
       return;
     }
     if (focusLeft() <= 0) { clearInterval(focusTimer); endFocus(); return; }
-    followAway();
+    followAway(); offscreenTick();
     updateChallenge();
     // Update just the clock pieces, not the whole page.
     if (isWorking()) {
@@ -958,6 +1027,14 @@ function focusTick() {
       for (const el of document.querySelectorAll('[data-focus-away]')) el.textContent = M.fmtDuration(awayNow() / 1000);
       for (const el of document.querySelectorAll('[data-work-points]')) el.textContent = workTimePoints();
       for (const el of document.querySelectorAll('[data-work-bar]')) el.style.width = `${Math.min(100, focusElapsed() / (Number(el.dataset.target) * 600))}%`;
+      for (const b of document.querySelectorAll('[data-badge="focus"]')) b.textContent = t;
+      return;
+    }
+    if (isQuick()) {
+      const t = quickClock();
+      for (const el of document.querySelectorAll('[data-focus-clock]')) el.textContent = t;
+      for (const el of document.querySelectorAll('[data-focus-away]')) el.textContent = M.fmtDuration(awayNow() / 1000);
+      for (const el of document.querySelectorAll('[data-work-points]')) el.textContent = workTimePoints();
       for (const b of document.querySelectorAll('[data-badge="focus"]')) b.textContent = t;
       return;
     }
@@ -973,12 +1050,15 @@ function focusTick() {
 // (Being in the music player's box isn't leaving the page, so the page is asked whether it still has the focus.)
 function followAway() {
   if (!focus.running || focus.pausedAt) return;
-  const here = document.hasFocus() || focusOffComputer();
+  // (Off screen in the desktop app, the whole computer's input is known: see offscreenTick.)
+  const here = document.hasFocus() || focusOffComputer() || (isOffscreen() && systemIdle != null);
   if (!here && !focus.awaySince) { focus.awaySince = Date.now(); saveFocus(); }
   else if (here && focus.awaySince) { focus.awayMs = (focus.awayMs || 0) + Date.now() - focus.awaySince; focus.awaySince = null; saveFocus(); }
 }
 window.addEventListener('blur', () => setTimeout(followAway, 0));
 window.addEventListener('focus', () => {
+  // Off screen, the computer may sleep: a long gap in the clock wasn't time spent on it.
+  if (isOffscreen() && focus.awaySince && Date.now() - lastTickAt > 120_000) focus.awaySince = Date.now();
   if (focus.running && focus.awaySince) { focus.awayMs = (focus.awayMs || 0) + Date.now() - focus.awaySince; focus.awaySince = null; saveFocus(); }
   noteInput();
 });
@@ -993,8 +1073,9 @@ function focusView() {
       <div class="progress"><div style="width:${Math.round(100 * lv.into / lv.span)}%"></div></div>
       <div class="small muted" style="margin-top:4px">${[game.streakLine(), `${week.reduce((n, x) => n + (x.points || 0), 0)} points from sessions this week`, `best session: ${best} done`].filter(Boolean).join(' · ')}</div></div></div>`;
   let body;
-  const workMode = (ui.focusMode ?? (() => { try { return localStorage.getItem('cadence:focusMode'); } catch { return null; } })() ?? 'work') === 'work';
+  const setupMode = ui.focusMode ?? (() => { try { return localStorage.getItem('cadence:focusMode'); } catch { return null; } })() ?? 'work', workMode = setupMode === 'work', quickMode = setupMode === 'quick';
   if (isWorking()) return workingView();
+  if (isQuick()) return quickView();
   const onProgress = !focus.running && ui.focusTab === 'progress';
   if (focus.running) {
     const occs = focus.picked.map(findOcc).filter(Boolean), left = focusLeft();
@@ -1003,15 +1084,16 @@ function focusView() {
         <circle cx="100" cy="100" r="90" class="bar" data-focus-ring style="stroke-dasharray:${2 * Math.PI * 90};stroke-dashoffset:${2 * Math.PI * 90 * (1 - left / (focus.minutes * 60_000))}"/></svg>
         <div class="fc-inner"><div class="fc-time ${focus.pausedAt ? 'paused' : ''}" data-focus-clock>${fmtClock(left)}</div>
           ${focus.pausedAt ? `<div class="small paused-tag">${ic('pause')} ${focus.pauseReason ? 'Away' : 'Paused'} <span data-pause-clock>${pauseClock()}</span></div>` : ''}
-          <div class="small muted">${focus.finished.length} of ${occs.length} done</div>
+          <div class="small muted">${focusDone().length} of ${occs.length} done</div>
           ${(focus.bonusTicks || []).length + (focus.bonusCredited || []).length ? `<div class="small bonus-pts">${ic('star-fill')} ${(focus.bonusTicks || []).length + (focus.bonusCredited || []).length} bonus</div>` : ''}
           <div class="tiny muted">away <span data-focus-away>${M.fmtDuration(awayNow() / 1000)}</span></div></div></div>
       <div class="grow stack" style="gap:10px;min-width:0">
         ${game.running(focus, challengeNow())}
         <div class="small muted">Tick each task as you finish it. The reflections are written after the time is up, so they do not use any of the session.</div>
-        ${occs.length ? `<div class="card">${occs.map(o => { const on = focus.finished.includes(o.id); return `<div class="crow ${on ? 'done' : ''}">
+        ${occs.length ? `<div class="card">${occs.map(o => { const on = focus.finished.includes(o.id) || (o.times > 1 && o.done); return `<div class="crow ${on ? 'done' : ''}">
           <button class="checkbtn" data-act="focus-done" data-occ="${esc(o.id)}" style="${on ? `color:${color(o.task.color)}` : ''}">${ic(on ? 'checked' : 'circle')}</button>
-          <div class="grow"><div class="title ellipsis">${esc(o.task.title)}</div><div class="meta"><span>${M.isHabit(o.task) ? 'Habit' : 'Task'}</span></div></div></div>`; }).join('')}</div>` : ''}
+          <div class="grow"><div class="title ellipsis">${esc(o.task.title)}</div><div class="meta"><span>${M.isHabit(o.task) ? 'Habit' : 'Task'}</span>${o.times > 1 ? `<span class="times-tag ${o.unitsDone ? 'on' : ''}">${o.unitsDone} of ${o.times}</span>` : ''}</div></div>
+          ${o.times > 1 && !o.done ? `<button class="btn sm" data-act="unit-one" data-occ="${esc(o.id)}" title="Write its reflection now. The clock keeps running.">Check one off…</button>` : ''}</div>`; }).join('')}</div>` : ''}
         ${bonusCard()}
         <div class="row">${pauseBtn()}<button class="btn" data-act="focus-more">${ic('plus')} 5 minutes</button><span class="grow"></span>
           <button class="btn danger" data-act="focus-end">End now</button></div>
@@ -1027,11 +1109,12 @@ function focusView() {
     const r = ui.focusResult && (store.focusSessions.find(x => x.id === ui.focusResult.id) ?? ui.focusResult);
     const waiting = (r?.pendingIds || []).length;
     const bonusOpen = store.openBonusTasks();
-    const modeSeg = `<div class="seg" role="group" aria-label="Focus mode" style="max-width:440px">
+    const modeSeg = `<div class="seg" role="group" aria-label="Focus mode" style="max-width:600px">
       <button class="${workMode ? 'on' : ''}" data-act="focus-mode" data-m="work">${ic('target')} Work on one task</button>
-      <button class="${workMode ? '' : 'on'}" data-act="focus-mode" data-m="sprint">${ic('timer')} Sprint through a list</button></div>`;
-    body = `${modeSeg}${r ? `<div class="focus-result"><div class="fr-big">${r.finished}</div><div class="grow"><b>${r.mode === 'work'
-        ? `${r.finished ? 'Done' : 'Stopped'}: ${esc(r.title || 'work')} after ${M.fmtFocusLength(Math.max(1, r.actualMinutes))}`
+      <button class="${workMode || quickMode ? '' : 'on'}" data-act="focus-mode" data-m="sprint">${ic('timer')} Sprint through a list</button>
+      <button class="${quickMode ? 'on' : ''}" data-act="focus-mode" data-m="quick">${ic('play')} Quick focus</button></div>`;
+    body = `${modeSeg}${r ? `<div class="focus-result"><div class="fr-big">${r.mode === 'quick' ? M.fmtFocusLength(Math.max(1, r.actualMinutes)) : unitsIn(r) || r.finished}</div><div class="grow"><b>${r.mode === 'quick' ? `${esc(M.quickTitle(r))} for ${M.fmtFocusLength(Math.max(1, r.actualMinutes))}`
+        : r.mode === 'work' ? `${r.finished ? 'Done' : unitsIn(r) ? `${unitsIn(r)} done, some left` : 'Stopped'}: ${esc(r.title || 'work')} after ${M.fmtFocusLength(Math.max(1, r.actualMinutes))}`
         : `Session over: ${r.finished} of ${r.picked} done in ${r.actualMinutes} min`}</b>
         <div class="small muted">${r.focusPercent}% focused (${M.fmtDuration(r.awaySeconds)} away) · ×${M.focusMultiplier(r.focusPercent)} · <b class="green">+${r.points} points</b></div>
         ${r.bonus ? `<div class="small muted">${ic('star-fill')} Bonus: ${esc((r.bonusTitles || []).join(', '))} (+${M.BONUS_POINTS} each)</div>` : ''}
@@ -1039,9 +1122,10 @@ function focusView() {
           : r.finished || r.bonus ? '<div class="small green" style="margin-top:6px">Everything is reflected on and checked off.</div>' : ''}
         ${game.outcome(r)}</div>
         <button class="btn ghost sm icon" data-act="focus-dismiss" title="Close">${ic('x')}</button></div>` : ''}
+      ${quickMode ? quickSetup() : ''}
       ${game.pickers(workMode)}
       ${soundCard()}
-      ${workMode ? workSetup(open, bonusOpen) : `<div class="card pad stack" style="gap:14px">
+      ${workMode ? workSetup(open, bonusOpen) : quickMode ? '' : `<div class="card pad stack" style="gap:14px">
         <div><div class="section-title" style="margin:0 0 8px">${ic('timer')}How long?</div>
           <div class="row" style="flex-wrap:wrap">${lengths.map(n => `<span class="flen"><button class="btn ${mins === n ? 'primary' : ''}" data-act="focus-mins" data-m="${n}">${M.fmtFocusLength(n)}</button><button class="flen-x" data-act="focus-len-remove" data-m="${n}" title="Remove this length">${ic('x')}</button></span>`).join('')}
             <span class="flen-custom"><input class="input" type="number" min="1" max="${M.FOCUS_MAX_MINUTES}" style="width:80px" value="${mins}" data-bind="focusMinutes" title="Any length, in minutes"><span class="small muted">min</span></span>
@@ -1049,14 +1133,14 @@ function focusView() {
           <div class="tiny muted" style="margin-top:6px">Type a length of up to ${M.FOCUS_MAX_MINUTES / 60} hours. Saving a length adds it as a button, and the × on a button removes it.</div></div>
         <div><div class="section-title" style="margin:0 0 8px">${ic('list')}What will you get through? <span class="count">${pick.size}</span></div>
           ${open.length ? `<div class="focus-pick">${open.map(o => `<label class="check"><input type="checkbox" data-act-change="focus-pick" value="${esc(o.id)}" ${pick.has(o.id) ? 'checked' : ''}>
-            <span class="ellipsis">${esc(o.task.title)}</span><span class="tiny muted">${M.isHabit(o.task) ? 'habit' : M.isUntilDone(o.task) ? 'until done' : 'today'}</span></label>`).join('')}</div>`
+            <span class="ellipsis">${esc(o.task.title)}</span><span class="tiny muted">${o.times > 1 ? `${o.unitsDone} of ${o.times} · ` : ''}${M.isHabit(o.task) ? 'habit' : M.isOngoing(o) ? 'until done' : 'today'}</span></label>`).join('')}</div>`
             : `<div class="muted">${bonusOpen.length ? 'There is nothing left on today’s list, but there are bonus tasks.' : 'There is nothing left on today’s list. Add a task first.'}</div>`}</div>
         ${bonusOpen.length ? `<div class="small muted">${ic('star')} Bonus: ${esc(bonusOpen.map(o => o.task.title).join(', '))}. They are listed while the clock runs, and each one you tick off gives +${M.BONUS_POINTS} points.</div>` : ''}
         <div class="row"><div class="small muted grow">Each task finished in time gives 10 points and each bonus task ${M.BONUS_POINTS}. Staying 90% focused multiplies this by 1.5 (75% by 1.25), and finishing the whole list adds 20.</div>
           <button class="btn primary" data-act="focus-start" ${pick.size || bonusOpen.length ? '' : 'disabled'}>${ic('target')} Start ${M.fmtFocusLength(mins)} focus</button></div>
       </div>`}`;
   }
-  return `<div class="header"><div class="grow"><h1>Focus</h1><div class="sub">${workMode && !focus.running
+  return `<div class="header"><div class="grow"><h1>Focus</h1><div class="sub">${quickMode && !focus.running ? 'Start a session without choosing tasks, for work on paper or away from the screen.' : workMode && !focus.running
     ? 'Pick one task. It stays at the top of the page until you complete it, and the Mac app blocks distracting apps and sites in the meantime.'
     : 'Set a length of time and pick tasks from your list. The session ends when the time runs out or every task is done.'}</div></div></div>
     <div class="page stack" style="max-width:980px">
@@ -1064,11 +1148,61 @@ function focusView() {
       ${levelCard}${onProgress ? game.progress() : `${focus.running ? '' : `${pendingCard()}${game.streakNotice()}${game.quests()}`}${body}`}
       ${sessions.length && !onProgress ? `<div><div class="section-title">${ic('clock')}Recent sessions</div><div class="card">${sessions.slice(0, 8).map(x => `<div class="crow">
         <span class="evt-time">${M.fmtDay(x.startedAt, { month: 'short', day: 'numeric' })}<small>${M.fmtTime(x.startedAt)}</small></span>
-        <div class="grow"><div class="title ellipsis">${x.mode === 'work' ? `${x.finished ? 'Finished' : 'Worked on'} “${esc(x.title || 'a task')}” for ${M.fmtFocusLength(Math.max(1, x.actualMinutes))}` : `${x.finished} of ${x.picked} done in ${x.actualMinutes} min`}${x.bonus ? ` · ${x.bonus} bonus` : ''}</div>
+        <div class="grow"><div class="title ellipsis">${x.mode === 'quick' ? `${esc(M.quickTitle(x))} for ${M.fmtFocusLength(Math.max(1, x.actualMinutes))}` : x.mode === 'work' ? `${x.finished ? 'Finished' : unitsIn(x) ? `Finished ${unitsIn(x)} of` : 'Worked on'} “${esc(x.title || 'a task')}” for ${M.fmtFocusLength(Math.max(1, x.actualMinutes))}` : `${x.finished} of ${x.picked} done in ${x.actualMinutes} min`}${x.bonus ? ` · ${x.bonus} bonus` : ''}</div>
           <div class="meta"><span>${x.focusPercent}% focused</span>${x.distractingSeconds ? `<span>${M.fmtDuration(x.distractingSeconds)} in distracting apps</span>` : ''}<span>${x.device === 'mac' ? 'Mac' : 'Web'}</span></div></div>
         <b class="green">+${x.points}</b></div>`).join('')}</div></div>` : ''}
     </div>`;
 }
+
+/** How many of a task's several times a session finished (0 for other tasks). */
+const unitsIn = x => (x.finishedIds || []).filter(id => id.includes('#') && M.timesOf(store.tasks.get(id.split('|')[0])) > 1).length;
+
+/** Focus › Quick focus: one click starts it. */
+function quickSetup() {
+  const mins = quickMinutes(), lengths = M.focusLengths(store.settings.focusLengths);
+  const icons = { paper: 'note', offscreen: 'monitor' };
+  return `<div class="card pad stack" style="gap:14px">
+    <div class="section-title" style="margin:0">${ic('play')}Quick focus</div>
+    <div><div class="small" style="font-weight:600;margin-bottom:6px">How long?</div>
+      <div class="row" style="flex-wrap:wrap"><button class="btn ${mins ? '' : 'primary'}" data-act="quick-mins" data-m="0">No limit</button>${lengths.map(n => `<button class="btn ${mins === n ? 'primary' : ''}" data-act="quick-mins" data-m="${n}">${M.fmtFocusLength(n)}</button>`).join('')}</div></div>
+    <label class="field" style="max-width:420px"><span>What is it? <span class="muted" style="font-weight:400">optional</span></span><input class="input" data-bind="quickTitle" value="${esc(ui.quickTitle || '')}" placeholder="e.g. Essay outline" maxlength="80" autocomplete="off"></label>
+    <div class="quick-cards">${Object.entries(M.MEDIUMS).map(([k, m]) => `<button class="quick-card" data-act="quick-start" data-medium="${k}"><span class="qc-ic">${ic(icons[k])}</span>
+      <span class="grow"><b>Start: ${m.title.toLowerCase()}</b><span class="small muted">${m.detail}</span></span></button>`).join('')}</div>
+    <div class="small muted">No tasks are attached. Every 5 minutes gives 2 points, and paused time is not counted. Staying 90% focused multiplies the points by 1.5 (75% by 1.25).</div></div>`;
+}
+/** A quick session while it runs: the clock, and for off screen a black page over everything (see offscreenCover). */
+function quickView() {
+  const m = M.MEDIUMS[focus.medium] ?? M.MEDIUMS.paper;
+  return `<div class="header"><div class="grow"><h1>Focus</h1><div class="sub">Quick focus, ${m.title.toLowerCase()}.</div></div></div>
+    <div class="page stack" style="max-width:980px">
+      <div class="work-head quick-head">
+        <div class="kicker">${m.title}</div>
+        ${focus.title ? `<h2 class="headline">${esc(focus.title)}</h2>` : ''}
+        ${game.running(focus, challengeNow())}
+        <div class="work-clock quick-clock ${focus.pausedAt ? 'paused' : ''}" data-focus-clock>${quickClock()}</div>
+        ${focus.pausedAt ? `<div class="small paused-tag">${ic('pause')} Paused for <span data-pause-clock>${pauseClock()}</span></div>`
+          : `<div class="small muted">${focus.noLimit ? 'No limit' : `${M.fmtFocusLength(focus.minutes)} session`} · ${focus.medium === 'offscreen' ? 'on the computer' : 'away'} <span data-focus-away>${M.fmtDuration(awayNow() / 1000)}</span></div>`}
+        <div class="small green mono">+<span data-work-points>${workTimePoints()}</span> points for time so far</div>
+        <div class="row" style="gap:8px;flex-wrap:wrap">${pauseBtn()}${focus.noLimit ? '' : `<button class="btn" data-act="focus-more">${ic('plus')} 5 minutes</button>`}<span class="grow"></span>
+          <button class="btn danger" data-act="work-stop">End</button></div>
+        ${soundCard(true)}
+        <div class="small muted">${focus.pausedAt ? pausedNote() : awayRule()}</div>
+      </div>
+    </div>${isOffscreen() && !focus.pausedAt ? offscreenCover() : ''}`;
+}
+/** The black page. Moving the mouse shows the clock and the buttons for a few seconds. */
+const offscreenCover = () => `<div class="off-cover" id="offCover"><div class="off-in">
+    <div class="off-clock mono" data-focus-clock>${quickClock()}</div>${focus.title ? `<div>${esc(focus.title)}</div>` : ''}
+    <div class="small">On the computer: <span data-focus-away>${M.fmtDuration(awayNow() / 1000)}</span>. The first 10 seconds each time are not counted.</div>
+    <div class="row" style="justify-content:center;gap:8px"><button class="btn" data-act="focus-pause">${ic('pause')} Pause</button><button class="btn danger" data-act="work-stop">End</button></div></div></div>`;
+let coverTimer = null;
+for (const ev of ['pointermove', 'pointerdown', 'keydown']) window.addEventListener(ev, () => {
+  const c = document.getElementById('offCover');
+  if (!c) return;
+  c.classList.add('awake');
+  clearTimeout(coverTimer);
+  coverTimer = setTimeout(() => document.getElementById('offCover')?.classList.remove('awake'), 4000);
+}, { passive: true });
 
 /** Ticked in a session and not checked off yet: its points wait for the reflection. */
 function pendingCard() {
@@ -1094,7 +1228,7 @@ function workSetup(open, bonus = []) {
       const t = o.task, pr = M.priorityOf(t), hd = M.hardnessOf(t), typ = M.typicalMinutes(t);
       return `<button class="work-row" data-act="work-start" data-occ="${esc(o.id)}" title="Start working on this now">
         <span class="bar" style="background:${color(t.color)}"></span>
-        <span class="grow"><span class="title ellipsis">${esc(t.title)}</span><span class="meta">${pr ? `<span class="prio prio-${pr}"><b>${'!'.repeat(3 - M.priorityRank(t))}</b>${PRIO_LABEL[pr]}</span>` : ''}${hd ? hardMeter(hd) : ''}${typ ? `<span>${ic('timer')}usually ${M.fmtMinutes(typ)}</span>` : ''}${o.overdue ? '<span class="red">Overdue</span>' : ''}${o.start ? `<span>${ic('clock')}${M.fmtTime(o.start)}</span>` : ''}</span></span>
+        <span class="grow"><span class="title ellipsis">${esc(t.title)}</span><span class="meta">${pr ? `<span class="prio prio-${pr}"><b>${'!'.repeat(3 - M.priorityRank(t))}</b>${PRIO_LABEL[pr]}</span>` : ''}${hd ? hardMeter(hd) : ''}${o.times > 1 ? `<span class="times-tag">${o.unitsDone} of ${o.times}</span>` : ''}${typ ? `<span>${ic('timer')}usually ${M.fmtMinutes(typ)}${o.times > 1 ? ' each' : ''}</span>` : ''}${o.overdue ? '<span class="red">Overdue</span>' : M.pastDue(o.task) ? '<span class="red">Past due</span>' : ''}${o.start ? `<span>${ic('clock')}${M.fmtTime(o.start)}</span>` : ''}</span></span>
         <span class="go">${ic('play')} Work on this</span></button>`;
     }).join('')}</div>` : '<div class="muted">Nothing open on today’s list.</div>'}
     ${bonus.length ? `<div class="section-title" style="margin:6px 0 0">${ic('star')}Bonus <span class="count">${bonus.length}</span>
@@ -1138,7 +1272,7 @@ function workingView() {
       <div class="work-head" style="border-left-color:${color(t.color)}">
         <div class="kicker">Now working on</div>
         <h2 class="headline">${esc(t.title)}</h2>
-        <div class="meta">${M.isBonus(t) ? `<span class="bonus-pts">${ic('star-fill')}Bonus · +${M.BONUS_POINTS} points</span>` : ''}${credited ? `<span>${ic('star')}${credited} bonus done on the side</span>` : ''}${pr ? `<span class="prio prio-${pr}"><b>${'!'.repeat(3 - M.priorityRank(t))}</b>${PRIO_LABEL[pr]} priority</span>` : ''}${hd ? `<span>${hardMeter(hd)} ${M.HARDNESS[hd - 1]}</span>` : ''}${typ ? `<span>${ic('timer')}usually ${M.fmtMinutes(typ)}</span>` : ''}${o?.overdue ? '<span class="red">Overdue</span>' : ''}</div>
+        <div class="meta">${M.isBonus(t) ? `<span class="bonus-pts">${ic('star-fill')}Bonus · +${M.BONUS_POINTS} points</span>` : ''}${credited ? `<span>${ic('star')}${credited} bonus done on the side</span>` : ''}${pr ? `<span class="prio prio-${pr}"><b>${'!'.repeat(3 - M.priorityRank(t))}</b>${PRIO_LABEL[pr]} priority</span>` : ''}${hd ? `<span>${hardMeter(hd)} ${M.HARDNESS[hd - 1]}</span>` : ''}${o?.times > 1 ? `<span class="times-tag on">${o.unitsDone} of ${o.times} done</span>` : ''}${typ ? `<span>${ic('timer')}usually ${M.fmtMinutes(typ)}${o?.times > 1 ? ' each' : ''}</span>` : ''}${o?.overdue ? '<span class="red">Overdue</span>' : ''}</div>
         ${t.notes ? `<div class="muted notes">${esc(t.notes)}</div>` : ''}
         ${o && M.habitSteps(t).length ? stepList(o, 'work') : ''}
         ${game.running(focus, challengeNow())}
@@ -1151,7 +1285,8 @@ function workingView() {
             <div class="small muted" style="margin-top:4px">${elapsedMin > target ? `Past the ${M.fmtMinutes(target)} it usually takes` : `It usually takes ${M.fmtMinutes(target)}`}</div></div>` : ''}
         </div>
         <div class="row" style="gap:8px;flex-wrap:wrap">
-          <button class="btn primary" data-act="work-complete" title="Check it off. The reflection opens with the time already filled in.">${ic('check')} Complete</button>
+          <button class="btn primary" data-act="work-complete" title="${o?.times > 1 ? 'End the session and check off what you finished' : 'Check it off'}. The reflection opens with the time already filled in.">${ic('check')} ${o?.times > 1 ? 'Finish' : 'Complete'}</button>
+          ${o?.times > 1 && !o.done ? `<button class="btn" data-act="unit-one" data-occ="${esc(o.id)}" title="Write its reflection now. The clock keeps running.">Check one off… (${o.unitsDone} of ${o.times})</button>` : ''}
           ${pauseBtn()}
           ${others.length || otherBonus.length ? `<select class="input" style="width:auto" data-work-switch aria-label="Switch task"><option value="">Switch task…</option>${others.map(x => `<option value="${esc(x.id)}">${esc(x.task.title)}</option>`).join('')}
             ${otherBonus.length ? `<optgroup label="Bonus">${otherBonus.map(x => `<option value="${esc(x.id)}">${esc(x.task.title)}</option>`).join('')}</optgroup>` : ''}</select>` : ''}
@@ -1213,7 +1348,7 @@ function screenTimeView() {
 // ---------- Week ----------
 function calItemsTimed(day) {
   const items = [];
-  for (const o of store.visibleOccurrencesOn(day)) if (o.start && (!M.isUntilDone(o.task) || M.untilDoneWeekDay(o))) items.push({ kind: o.event ? 'event' : 'task', o, ud: M.isUntilDone(o.task) && !o.resolved, start: o.start, end: o.end, title: o.task.title, color: color(o.task.color), done: o.done, missed: o.missed, id: `t|${o.id}` });
+  for (const o of store.visibleOccurrencesOn(day)) if (o.start && (!M.isUntilDone(o.task) || M.untilDoneWeekDay(o))) items.push({ kind: o.event ? 'event' : 'task', o, ud: M.isOngoing(o) && !o.resolved, start: o.start, end: o.end, title: o.task.title, color: color(o.task.color), done: o.done, missed: o.missed, id: `t|${o.id}` });
   for (const e of store.visibleGoogleEventsOn(day)) if (!e.isAllDay) items.push({ kind: 'google', e, start: e.startDate, end: e.endDate, title: e.title, color: e.colorHex || '#0a84ff', done: false, id: `g|${e.id}` });
   items.sort((a, b) => a.start - b.start || b.end - a.end);
   // Greedy lanes inside clusters of overlapping items.
@@ -1235,7 +1370,7 @@ const chipFor = it => `<div class="chip ${ui.weekSel?.has(it.id) ? 'picked' : ''
 
 function allDayItems(day) {
   return [
-    ...store.visibleOccurrencesOn(day).filter(o => !o.start && (!M.isUntilDone(o.task) || M.untilDoneWeekDay(o))).map(o => ({ kind: o.event ? 'event' : 'task', o, ud: M.isUntilDone(o.task) && !o.resolved, title: o.task.title, color: color(o.task.color), done: o.done, missed: o.missed, id: `t|${o.id}` })),
+    ...store.visibleOccurrencesOn(day).filter(o => !o.start && (!M.isUntilDone(o.task) || M.untilDoneWeekDay(o))).map(o => ({ kind: o.event ? 'event' : 'task', o, ud: M.isOngoing(o) && !o.resolved, title: o.task.title, color: color(o.task.color), done: o.done, missed: o.missed, id: `t|${o.id}` })),
     ...store.visibleGoogleEventsOn(day).filter(e => e.isAllDay).map(e => ({ kind: 'google', e, title: e.title, color: e.colorHex || '#0a84ff', id: `g|${e.id}` })),
   ];
 }
@@ -1243,7 +1378,7 @@ function allDayItems(day) {
 /** Split a checklist into what's on for the day and the tasks that stay until done (with a subheading). */
 function splitUntilDone(items) {
   const habits = items.filter(o => M.isHabit(o.task));
-  const daily = items.filter(o => !M.isHabit(o.task) && !M.isUntilDone(o.task)), ongoing = items.filter(o => !M.isHabit(o.task) && M.isUntilDone(o.task));
+  const daily = items.filter(o => !M.isHabit(o.task) && !M.isOngoing(o)), ongoing = items.filter(o => !M.isHabit(o.task) && M.isOngoing(o));
   return [[null, daily], ...(habits.length ? [['Habits', habits]] : []), ...(ongoing.length ? [['Until done', ongoing]] : [])];
 }
 
@@ -1291,7 +1426,7 @@ function focusMarks(d) {
   if (M.isToday(d) && focus.running) {
     // Pauses are gaps, like on finished sessions.
     for (const [a, b] of M.focusSegments(focus.startedAt, focusNow(), focus.pauses)) {
-      if (b - a >= 60_000) blocks.push({ id: `live-${a}`, start: new Date(a), end: new Date(b), kind: isWorking() ? 'work' : 'focus', title: `${isWorking() ? focus.title : 'Focus sprint'} (${focus.pausedAt ? 'paused' : 'now'})` });
+      if (b - a >= 60_000) blocks.push({ id: `live-${a}`, start: new Date(a), end: new Date(b), kind: isWorking() ? 'work' : 'focus', title: `${isWorking() ? focus.title : isQuick() ? M.quickTitle(focus) : 'Focus sprint'} (${focus.pausedAt ? 'paused' : 'now'})` });
     }
   }
   const day0 = M.startOfDay(d);
@@ -1392,13 +1527,13 @@ function todoView() {
     const overdue = store.overdue().filter(o => match(o.task.title));
     // Until-done tasks are listed once (in their own group), not again on every day they carry over to;
     // a repeating one still shows on the day its next one starts.
-    const ongoing = store.tasksOn(new Date()).filter(o => !M.isHabit(o.task) && M.isUntilDone(o.task) && match(o.task.title) && (t.showCompleted || !o.resolved));
+    const ongoing = store.tasksOn(new Date()).filter(o => !M.isHabit(o.task) && M.isOngoing(o) && match(o.task.title) && (t.showCompleted || !o.resolved));
     const groups = [...Array(t.range)].map((_, i) => M.addDays(M.startOfDay(new Date()), i))
       .map(d => [d, store.tasksOn(d).filter(o => !M.isHabit(o.task) && match(o.task.title) && (t.showCompleted || !o.resolved)
-        && (!M.isUntilDone(o.task) || (!M.isToday(d) && M.sameDay(M.repStartOn(o.task, d), d))))])
+        && (!M.isUntilDone(o.task) || (M.isDayTask(o.task) && !M.isOngoing(o)) || (!M.isToday(d) && M.sameDay(M.repStartOn(o.task, d), d))))])
       .filter(([, list]) => list.length);
     const group = (title, icon, list, showDate) => `<div><div class="section-title">${ic(icon)}${title}
-      <span class="small muted" style="font-weight:400">${list.filter(o => o.done).length}/${list.length} done</span></div>
+      <span class="small muted" style="font-weight:400">${M.dayCount(list).done}/${M.dayCount(list).total} done</span></div>
       <div class="card">${list.map(o => crow(o, { showDate })).join('')}</div></div>`;
     if (overdue.length) body += group('Overdue', 'alert', overdue, true);
     if (ongoing.length) body += group('Until done', 'flame', ongoing, false);
@@ -1420,9 +1555,9 @@ function todoView() {
     if (!body) body = empty('cal', t.search ? 'No matches' : 'No upcoming events', t.search ? '' : 'Create one with New event, or connect Google Calendar or Calendly in Settings.');
   } else {
     const tasks = [...store.tasks.values()].filter(x => !x.archived && !M.isEvent(x) && !M.isHabit(x) && match(x.title));
-    const untilDone = tasks.filter(x => M.isUntilDone(x)).sort((a, b) => b.startDate.localeCompare(a.startDate));
+    const untilDone = tasks.filter(x => M.isUntilDone(x) && !M.isDayTask(x)).sort((a, b) => b.startDate.localeCompare(a.startDate));
     const repeating = tasks.filter(x => !M.isUntilDone(x) && !M.isBonus(x) && x.recurrence.frequency !== 'none').sort((a, b) => a.title.localeCompare(b.title));
-    const once = tasks.filter(x => !M.isUntilDone(x) && !M.isBonus(x) && x.recurrence.frequency === 'none').sort((a, b) => b.startDate.localeCompare(a.startDate));
+    const once = tasks.filter(x => (!M.isUntilDone(x) || M.isDayTask(x)) && !M.isBonus(x) && x.recurrence.frequency === 'none').sort((a, b) => b.startDate.localeCompare(a.startDate));
     const bonus = tasks.filter(M.isBonus).sort((a, b) => M.bonusFinished(a) - M.bonusFinished(b) || String(b.createdAt).localeCompare(String(a.createdAt)));
     const row = x => {
       const next = M.nextOccurrence(x);
@@ -1435,7 +1570,7 @@ function todoView() {
           : `<span>${ic('flame')}Round ${cst.round} of ${cst.times}</span>`)
         : M.isUntilDone(x) ? (fin ? (fin.missed ? `<span class="red">${ic('x')}Not done ${M.fmtDay(M.parseKey(fin.key), { month: 'short', day: 'numeric' })}</span>`
           : `<span class="green">${ic('check')}Done ${M.fmtDay(M.parseKey(fin.key), { month: 'short', day: 'numeric' })}</span>`)
-          : M.pastDue(x) ? `<span class="red">${ic('alert')}Past due</span>` : `<span>${ic('flame')}Not done yet</span>`)
+          : M.pastDue(x) ? `<span class="red">${ic('alert')}Past due</span>` : M.isDayTask(x) && M.startOfDay(x.startDate) > M.startOfDay(new Date()) ? `<span>${ic('right')}Next: ${M.fmtDay(x.startDate, { weekday: 'short', month: 'short', day: 'numeric' })}</span>` : `<span>${ic('flame')}Not done yet</span>`)
         : next ? `<span>${ic('right')}Next: ${M.fmtDay(next, { weekday: 'short', month: 'short', day: 'numeric' })}</span>`
         : x.recurrence.frequency === 'none' && !doneCount && M.startOfDay(x.startDate) < M.startOfDay(new Date()) ? `<span class="red">${ic('alert')}Overdue</span>`
         : doneCount ? `<span class="green">${ic('check')}Done</span>` : '';
@@ -1492,7 +1627,7 @@ function reflectionsView() {
           const t = store.tasks.get(r.taskID);
           const forDay = /^\d{4}-\d{2}-\d{2}$/.test(r.occurrenceKey) && r.occurrenceKey !== M.dateKey(r.createdAt) ? `<span class="small muted">for ${M.fmtDay(M.parseKey(r.occurrenceKey), { month: 'short', day: 'numeric' })}</span>` : '';
           return `<div class="card refl ${r.outcome === 'missed' ? 'missed' : ''}"><div class="row"><span style="width:8px;height:8px;border-radius:50%;background:${color(t?.color ?? 'gray')}"></span>
-            <b>${esc(r.taskTitle)}</b>${r.outcome === 'missed' ? `<span class="tag-missed">${ic('x')} Didn’t do it</span>` : r.outcome === 'away' ? `<span class="tag-done">${ic('clock')} Away</span>` : r.outcome === 'decision' ? `<span class="tag-done">${ic('timer')} Kept going</span>` : `<span class="tag-done">${ic('check')} Done</span>`}${forDay}<span class="grow"></span>
+            <b>${esc(r.taskTitle)}</b>${r.outcome === 'missed' ? `<span class="tag-missed">${ic('x')} Didn’t do it</span>` : r.outcome === 'away' ? `<span class="tag-done">${ic('clock')} Away</span>` : r.outcome === 'decision' ? `<span class="tag-done">${ic('timer')} Kept going</span>` : `<span class="tag-done">${ic('check')} Done${r.units?.length ? ` ×${r.units.length}` : ''}</span>`}${forDay}<span class="grow"></span>
             <span class="small muted">${M.countWords(r.text)} words · ${M.fmtTime(r.createdAt)}</span>
             <button class="btn ghost sm icon" data-act="copy-refl" data-id="${r.id}" title="Copy">${ic('copy')}</button>
             <button class="btn ghost sm icon danger" data-act="delete-refl" data-id="${r.id}" title="Delete">${ic('trash')}</button></div>
@@ -1766,6 +1901,11 @@ function settingsView() {
       <div class="srow"><div class="grow">Alert style${chans('checkInChannels')}</div></div>
     </div></div>
 
+    <div><h3>New tasks</h3><div class="card">
+      <div class="srow">${tog('defaultUntilDone', 'Keep new tasks on my list until they are done', s.defaultUntilDone !== false)}</div>
+      <div class="small muted" style="padding-bottom:8px">A new task is due on its day. If it is not done by then, it stays on your list every day, marked “Past due”, until you check it off or mark it “didn’t do it”. You can change this for each task when you make it. Tasks you already have are not changed.</div>
+    </div></div>
+
     <div><h3>Reflections</h3><div class="card">
       <div class="srow"><span>Minimum reflection length</span>${sel('minReflectionWords', [20, 25, 30, 40, 50, 75, 100, 150, 200].map(n => [n, `${n} words`]), s.minReflectionWords)}</div>
       <div class="small muted" style="padding-bottom:8px">Every checklist item needs a reflection before it can be checked off. The minimum can’t go below 20 words.</div>
@@ -1906,7 +2046,7 @@ function renderModal() {
       <div class="small muted" style="margin-top:10px">None of these are required: the + boxes add subtasks, the bar above the list changes the picked rows, and each row has its own buttons. On Windows, use Ctrl in place of ⌘.</div></div>
     <div class="foot"><span class="grow"></span><button class="btn primary" data-act="close">Done</button></div></div>`;
   else if (m.type === 'sel-checkoff') html = `<div class="dialog sm"><div class="body"><h2>Check off ${ui.weekSel?.size || 0} item${ui.weekSel?.size === 1 ? '' : 's'}</h2>
-      <div class="muted small">One reflection (at least ${store.settings.minReflectionWords} words), saved for each of them.</div>
+      <div class="muted small">One reflection (at least ${store.settings.minReflectionWords} words), saved for each of them.${weekPicked().some(o => o.times > 1) ? ' For a task done several times, this checks off one of them.' : ''}</div>
       <textarea class="input" id="selRefl" rows="4" autofocus style="width:100%;margin-top:8px"></textarea></div>
     <div class="foot"><span class="grow"></span><button class="btn" data-act="close">Cancel</button><button class="btn primary" data-act="sel-checkoff-go">Check off</button></div></div>`;
   else if (m.type === 'confirm') html = `<div class="dialog sm"><div class="body"><h2>${esc(m.title)}</h2><div class="muted">${esc(m.text)}</div></div>
@@ -1942,28 +2082,51 @@ const PROMPTS = ['What went well, and why?', 'What got in the way or felt harder
 const MISSED_PROMPTS = ['What got in the way?', 'Was it in your control, or not?', 'What would make it happen next time?',
   'Was it still the right thing to plan, or should it change?', 'How do you feel about skipping it?'];
 
-/** The reflection's submit button: enough words, and the time taken (if any) is a length. */
+/** The form's boxes: one, or one for each time checked off now (a task done several times). */
+const reflBoxes = () => [...document.querySelectorAll('#modal .refl-text')];
+/** A ×N task's unit box ("2 of 5"). */
+const reflUnitBox = (o, k, min, text = '') => `<label class="refl-unit"><span class="small muted">${o.unitsDone + k + 1} of ${o.times}</span>
+  <textarea class="input refl-text" rows="${k ? 4 : 5}" ${k ? '' : 'autofocus '}placeholder="How did this one go?" data-min="${min}">${esc(text)}</textarea></label>`;
+/** Word counts, the time's note, the stepper and the button, from what's written so far. */
 function reflReady() {
-  const text = $('#reflText'), btn = $('#reflSubmit');
-  if (!text || !btn) return;
-  const enough = M.countWords(text.value) >= Number(text.dataset.min);
+  const boxes = reflBoxes(), btn = $('#reflSubmit'), m = ui.modal, o = m?.type === 'checkin' ? m.reflecting : m?.occ;
+  if (!boxes.length || !btn) return;
+  const min = Number(boxes[0].dataset.min), words = boxes.map(b => M.countWords(b.value)), ready = words.filter(n => n >= min).length;
+  const enough = ready === boxes.length, count = $('#reflCount'), bar = $('#reflBar');
+  if (count) {
+    count.textContent = boxes.length === 1 ? `${words[0]} / ${min} words` : `${ready} of ${boxes.length} written (${min} words each)`;
+    count.className = `small ${enough ? 'green' : 'muted'}`;
+  }
+  if (bar) { bar.className = `progress ${enough ? 'ok' : ''}`; bar.firstElementChild.style.width = `${100 * words.reduce((t, n) => t + Math.min(n, min), 0) / Math.max(1, min * boxes.length)}%`; }
   const taken = $('#reflTaken'), note = $('#reflTakenNote');
-  const raw = taken?.value.trim() || '', mins = M.parseMinutes(raw), bad = raw && mins == null;
-  if (note) { note.textContent = mins ? M.fmtMinutes(mins) : bad ? 'Try 45, 1:30 or 1h 30m' : 'optional'; note.className = `small ${bad ? 'orange' : 'muted'}`; }
-  btn.disabled = !enough || bad;
+  const raw = taken?.value.trim() || '', mins = M.parseMinutes(raw), bad = raw && mins == null, k = boxes.length;
+  if (note) { note.textContent = mins ? (k > 1 ? `${M.fmtMinutes(mins)} in all, about ${M.fmtMinutes(Math.max(1, Math.round(mins / k)))} each` : M.fmtMinutes(mins)) : bad ? 'Try 45, 1:30 or 1h 30m' : 'optional'; note.className = `small ${bad ? 'orange' : 'muted'}`; }
+  if (o && o.times > 1 && m.mode !== 'missed' && m.reflectMode !== 'missed') {
+    const left = o.times - o.unitsDone, set = (id, f) => { const el = $(id); if (el) f(el); };
+    set('#reflN', el => { el.textContent = k; });
+    set('#reflLess', el => { el.disabled = k <= 1; }); set('#reflMore', el => { el.disabled = k >= left; });
+    set('#reflTakenLabel', el => { el.textContent = k > 1 ? 'How long did they take together?' : 'How long did it take?'; });
+    if (!btn.dataset.label) btn.innerHTML = `${ic('check')} ${k >= left ? 'Submit & complete' : `Submit & check off ${k}`}`;
+  }
+  btn.disabled = !enough || Boolean(bad);
 }
 
 function reflectionDialog(o, ctx, mode = 'done', minutes = null, left = 0) {
-  const min = store.settings.minReflectionWords, missed = mode === 'missed';
+  const min = store.settings.minReflectionWords, missed = mode === 'missed', multi = o.times > 1 && !missed, open = o.times - o.unitsDone;
   const seed = [...(o.task.id + o.key)].reduce((n, c) => n + c.charCodeAt(0), 0);
   const pool = missed ? MISSED_PROMPTS : PROMPTS;
   const prompts = [0, 1, 2].map(i => pool[(seed + i) % pool.length]);
   return `<form class="dialog" data-form="reflection" data-occ="${esc(o.id)}" data-ctx="${ctx}" data-mode="${mode}"><div class="body">
     <div class="row" style="gap:12px"><span class="badge-icon" style="background:${missed ? 'var(--red)' : color(o.task.color)}">${ic(missed ? 'x' : 'quote')}</span>
-      <div class="grow"><h2>${missed ? 'Why didn’t it happen?' : 'Reflect to complete'}</h2><div class="muted ellipsis">${esc(o.task.title)} · ${M.fmtDay(o.day, { weekday: 'long', month: 'short', day: 'numeric' })}</div></div></div>
-    <div>${missed ? `Write at least ${min} words about why you didn’t or couldn’t do it. It is marked as not done rather than failed, and the reflection is for learning what got in the way.` : `Write at least ${min} words before checking this off.`} Some prompts:<ul class="prompts">${prompts.map(p => `<li>${p}</li>`).join('')}</ul></div>
-    <textarea class="input" id="reflText" rows="7" placeholder="${missed ? 'What happened?' : 'How did it go?'}" autofocus data-min="${min}"></textarea>
-    ${missed ? '' : `<div class="taken"><div class="row" style="gap:8px;flex-wrap:wrap">${ic('timer')}<label for="reflTaken"><b>How long did it take?</b></label>
+      <div class="grow"><h2>${missed ? 'Why didn’t it happen?' : multi ? 'Reflect to check off' : 'Reflect to complete'}</h2><div class="muted ellipsis">${esc(o.task.title)} · ${o.times > 1 ? `${o.unitsDone} of ${o.times} done` : M.fmtDay(o.day, { weekday: 'long', month: 'short', day: 'numeric' })}</div></div></div>
+    <div>${missed ? `Write at least ${min} words about why you didn’t or couldn’t do it. It is marked as not done rather than failed, and the reflection is for learning what got in the way.`
+      : multi ? `Write at least ${min} words about each one. They are kept together as one entry.` : `Write at least ${min} words before checking this off.`} Some prompts:<ul class="prompts">${prompts.map(p => `<li>${p}</li>`).join('')}</ul></div>
+    ${multi ? `${open > 1 ? `<div class="row" style="gap:8px;flex-wrap:wrap"><b>How many did you do?</b>
+        <button type="button" class="btn sm icon" id="reflLess" data-act="refl-n" data-n="-1" disabled aria-label="One less">−</button><b class="mono" id="reflN" style="min-width:20px;text-align:center">1</b>
+        <button type="button" class="btn sm icon" id="reflMore" data-act="refl-n" data-n="1" aria-label="One more">+</button><span class="small muted">of the ${open} left</span></div>` : ''}
+      <div id="reflUnits" class="stack" style="gap:10px">${reflUnitBox(o, 0, min)}</div>`
+      : `<textarea class="input refl-text" id="reflText" rows="7" placeholder="${missed ? 'What happened?' : 'How did it go?'}" autofocus data-min="${min}"></textarea>`}
+    ${missed ? '' : `<div class="taken"><div class="row" style="gap:8px;flex-wrap:wrap">${ic('timer')}<label for="reflTaken"><b id="reflTakenLabel">How long did it take?</b></label>
         <input class="input" id="reflTaken" style="width:130px" placeholder="e.g. 45 or 1:30" autocomplete="off" value="${minutes || ''}"><span class="small muted" id="reflTakenNote">${minutes ? M.fmtMinutes(minutes) : 'optional'}</span></div>
       <div class="row" style="gap:5px;flex-wrap:wrap;margin-top:6px">${takenChoices(o.task).map(n => `<button type="button" class="btn sm" data-act="refl-taken" data-v="${n}">${M.fmtMinutes(n)}</button>`).join('')}</div>
       ${typicalText(o.task) ? `<div class="small muted" style="margin-top:4px">${esc(typicalText(o.task))}</div>` : ''}</div>`}</div>
@@ -1971,17 +2134,17 @@ function reflectionDialog(o, ctx, mode = 'done', minutes = null, left = 0) {
     <div class="foot"><div class="progress" id="reflBar"><div style="width:0"></div></div><span class="small muted" id="reflCount">0 / ${min} words</span><span class="grow"></span>
       ${ctx === 'locked' ? `<span class="small muted">${left > 1 ? `${left} to go · ` : ''}reflect before you move on</span><button type="button" class="btn" data-act="refl-skip" title="Leave it open on your list, no reflection">I didn’t finish it</button>`
         : `<button type="button" class="btn" data-act="${ctx === 'checkin' ? 'checkin-back' : 'close'}">Cancel</button>`}
-      <button class="btn ${missed ? 'danger-solid' : 'primary'}" id="reflSubmit" disabled title="Ctrl/⌘ + Enter">${ic(missed ? 'x' : 'check')} ${missed ? 'Submit & mark not done' : 'Submit & complete'}</button></div></form>`;
+      <button class="btn ${missed ? 'danger-solid' : 'primary'}" id="reflSubmit" disabled title="Ctrl/⌘ + Enter">${ic(missed ? 'x' : 'check')} ${missed ? 'Submit & mark not done' : multi && open > 1 ? 'Submit & check off 1' : 'Submit & complete'}</button></div></form>`;
 }
 
 function checkInDialog(m) {
-  const items = store.countedToday(), done = items.filter(o => o.done).length, left = items.filter(o => !o.resolved).length;
+  const items = store.countedToday(), { done, total, settled } = M.dayCount(items), left = total - settled;
   const upcoming = scheduleOn(new Date()).filter(e => !e.allDay && e.end > new Date()).map(e => ({ title: e.title, startDate: e.start, colorHex: e.color }));
   return `<div class="dialog"><div class="body">
     <div class="row" style="gap:14px"><span class="badge-icon" style="width:46px;height:46px;background:var(--orange)">${ic('sun')}</span>
-      <div class="grow"><h2>${esc(m.title)}</h2><div class="muted">${M.fmtDay(new Date())} · ${!items.length ? 'nothing scheduled' : done === items.length ? 'all done' : left ? `${left} left` : 'all settled'}</div></div>
-      ${todayRing(done, items.length, 54, 6, 'checkin')}</div>
-    ${done && done === items.length ? `<div class="green">${ic('check')} Everything is checked off.</div>` : ''}
+      <div class="grow"><h2>${esc(m.title)}</h2><div class="muted">${M.fmtDay(new Date())} · ${!items.length ? 'nothing scheduled' : done === total ? 'all done' : left ? `${left} left` : 'all settled'}</div></div>
+      ${todayRing(done, total, 54, 6, 'checkin')}</div>
+    ${done && done === total ? `<div class="green">${ic('check')} Everything is checked off.</div>` : ''}
     <div class="card" style="max-height:340px;overflow:auto">${items.length ? splitUntilDone(items).map(([label, list]) => (label ? `<div class="crow-sub">${ic(label === 'Habits' ? 'habit' : 'flame')}${label}</div>` : '') + list.map(o => crow(o, { ctx: 'checkin' })).join('')).join('') : '<div class="crow muted">There is nothing on today’s checklist yet.</div>'}</div>
     ${upcoming.length ? `<div><b>Still ahead on your calendar</b>${upcoming.slice(0, 4).map(e => `<div class="row small" style="margin-top:4px">
       <span style="width:3px;height:16px;background:${e.colorHex || '#0a84ff'};border-radius:2px"></span><span class="muted" style="width:72px">${M.fmtTime(e.startDate)}</span>${esc(e.title)}</div>`).join('')}</div>` : ''}
@@ -2042,7 +2205,9 @@ function detailDialog(m) {
       <div class="muted">${ic('clock')} ${o.start ? `${M.fmtTime(o.start)} – ${M.fmtTime(o.end)}` : 'Any time'}</div>
       ${M.planSummary(t) ? `<div class="muted">${ic('repeat')} ${esc(M.planSummary(t))}</div>` : ''}
       ${t.notes ? `<div>${esc(t.notes)}</div>` : ''}<div class="small muted">${M.isBusy(t) ? 'Closed: blocks this time' : 'Open: shown for information, and you can still be booked then'}</div>${r ? `<div class="muted" style="font-style:italic">“${esc(r.text)}”</div>` : ''}`;
-    buttons = `${o.done ? `<button class="btn" data-act="toggle" data-occ="${esc(o.id)}">Mark not done</button>` : `<button class="btn primary" data-act="toggle" data-occ="${esc(o.id)}">Complete…</button>`}
+    if (o.times > 1) body += `<div class="muted">Done ${o.unitsDone} of ${o.times} times</div>`;
+    buttons = `${o.done ? `<button class="btn" data-act="toggle" data-occ="${esc(o.id)}">${o.times > 1 ? 'Take back the last time' : 'Mark not done'}</button>` : `<button class="btn primary" data-act="toggle" data-occ="${esc(o.id)}">${o.times > 1 ? 'Check off one…' : 'Complete…'}</button>`}
+      ${o.times > 1 && o.unitsDone && !o.done ? `<button class="btn" data-act="times-undo" data-occ="${esc(o.id)}">Undo one</button>` : ''}
       ${o.missed ? `<button class="btn" data-act="miss" data-occ="${esc(o.id)}">Undo “didn’t do it”</button>` : o.done ? '' : `<button class="btn" data-act="miss" data-occ="${esc(o.id)}">${ic('x')} Didn’t do it…</button>`}
       <button class="btn" data-act="edit" data-task="${t.id}">Edit…</button>
       ${t.recurrence.frequency !== 'none' && !M.isUntilDone(t) ? `<button class="btn" data-act="skip" data-occ="${esc(o.id)}">Skip</button>` : ''}
@@ -2091,7 +2256,10 @@ function applyEdit(it, { title, start, minutes, busy } = {}) {
     if (!t0) return;
     const t = structuredClone(t0), fixed = fixedDaysOf(it);
     if (title) t.title = title;
-    if (start) { if (!fixed) t.startDate = M.iso(M.startOfDay(start)); t.timeMinutes = M.minutesOf(start); }
+    if (start) {
+      if (!fixed) { if (M.isDayTask(t0)) t.dueDate = M.iso(M.startOfDay(start)); t.startDate = M.iso(M.startOfDay(start)); }
+      t.timeMinutes = M.minutesOf(start);
+    }
     if (minutes != null) t.durationMinutes = Math.max(5, minutes);
     if (busy != null) t.busy = busy;
     if (JSON.stringify(t) === JSON.stringify(t0)) return;
@@ -2122,7 +2290,7 @@ document.addEventListener('pointerdown', e => {
   const el = e.target.closest('.block[data-item], .ot-item[data-item]');
   if (!el || e.button !== 0 || (e.shiftKey && el.closest('.week'))) return;
   const it = itemById(el.dataset.item);
-  if (!it?.start || (it.kind === 'task' && M.isUntilDone(it.o.task)) || (it.kind === 'task' && (it.o.done || it.o.missed))) return;
+  if (!it?.start || (it.kind === 'task' && M.isUntilDone(it.o.task) && !M.isDayTask(it.o.task)) || (it.kind === 'task' && (it.o.done || it.o.missed))) return;
   const col = el.closest('.wcol, .ot-col');
   if (!col) return;
   const r = el.getBoundingClientRect();
@@ -2263,7 +2431,7 @@ function weekTargets() {
 function weekCopy(quiet) {
   const occs = weekTargets().filter(o => !o.task.source || o.task.source === 'gtasks' ? true : !M.isEvent(o.task));
   if (!occs.length) return false;
-  weekClip.items = occs.map(o => ({ ...structuredClone(o.task), startDate: M.iso(M.startOfDay(o.day)), recurrence: { frequency: 'none', interval: 1 } }));
+  weekClip.items = occs.map(o => ({ ...structuredClone(o.task), startDate: M.iso(M.startOfDay(o.day)), ...(M.isDayTask(o.task) ? { dueDate: M.iso(M.startOfDay(o.day)) } : {}), recurrence: { frequency: 'none', interval: 1 } }));
   if (!quiet) toast(`Copied ${occs.length}`, { icon: 'check' });
   return true;
 }
@@ -2287,9 +2455,9 @@ function weekPaste() {
   for (const s of src) {
     const moved = new Date(+when(s) + shift);
     const t = { ...structuredClone(s), id: M.uuid(), createdAt: M.iso(new Date()), startDate: M.iso(M.startOfDay(moved)), completions: {}, missed: {}, skipped: [] };
-    for (const k of ['updatedAt', 'stepsDone', 'googleEventID', 'googleTaskID', 'source', 'externalURL', 'sourceCalendar', 'archived']) delete t[k];
+    for (const k of ['updatedAt', 'stepsDone', 'timesDone', 'googleEventID', 'googleTaskID', 'source', 'externalURL', 'sourceCalendar', 'archived']) delete t[k];
     if (s.timeMinutes != null) t.timeMinutes = M.minutesOf(moved);
-    if (s.dueDate) t.dueDate = M.dateKey(new Date(+M.parseKey(String(s.dueDate).slice(0, 10)) + shift));
+    if (s.dueDate) t.dueDate = M.isDayTask(s) ? t.startDate : M.iso(M.addDays(M.dayOf(s.dueDate), M.daysBetween(M.dayOf(s.startDate), moved)));
     store.upsertTask(t);
     ui.weekSel.set(`t|${t.id}|${M.dateKey(moved)}`, true);
   }
@@ -2436,7 +2604,8 @@ function presetSummary(p) {
   else { const t = M.recurrenceSummary({ ...rec, end: { never: {} } }, new Date()); parts.push(t[0].toLowerCase() + t.slice(1)); }
   if (p.cycleGapDays != null) parts.push(`back ${p.cycleGapDays % 7 === 0 ? `${p.cycleGapDays / 7} wk` : `${p.cycleGapDays} d`} after each, ${p.cycleTimes ?? 3}×`);
   else if (p.mode === 'untilDone') parts.push('kept on the list until done');
-  if (p.dueDays != null) parts.push(`due in ${p.dueDays} day${p.dueDays === 1 ? '' : 's'}`);
+  if (p.times > 1) parts.push(`${p.times} times`);
+  if (p.dueDays === 0 && p.mode === 'untilDone') { /* due on its own day */ } else if (p.dueDays != null) parts.push(`due in ${p.dueDays} day${p.dueDays === 1 ? '' : 's'}`);
   if (p.timeMinutes != null) parts.push(`at ${M.fmtTimeMinutes(p.timeMinutes)}`);
   if (!p.channels?.length) parts.push('no notifications');
   if (p.kind === 'event' || p.busy) parts.push(p.busy ? 'closed' : 'open');
@@ -2453,6 +2622,7 @@ function presetFromEditor(m, name) {
   };
   if (m.hasTime) p.timeMinutes = editorStartMinutes(m);
   if (d.mode) p.mode = d.mode;
+  if (M.timesOf(d) > 1) p.times = M.timesOf(d);
   if (M.isCycle(d)) { p.cycleGapDays = m.cycleGap * (m.cycleUnit === 'weeks' ? 7 : 1); p.cycleTimes = m.cycleTimes; }
   if (m.endMode === 'onDate' && r.frequency !== 'none') p.spanDays = Math.max(0, M.daysBetween(day, M.parseKey(m.endDate)));
   if (d.mode === 'untilDone' && r.frequency === 'none' && m.hasDue) p.dueDays = Math.max(0, M.daysBetween(day, M.parseKey(m.dueDate)));
@@ -2468,6 +2638,7 @@ function applyPreset(m, p) {
     reminderOffsets: [...(p.reminderOffsets?.length ? p.reminderOffsets : [0])], channels: [...(p.channels || [])],
   });
   if (p.mode) d.mode = p.mode; else delete d.mode;
+  if (p.times > 1) d.times = p.times; else delete d.times;
   if (p.cycleGapDays != null) {
     d.cycleGapDays = p.cycleGapDays; d.cycleTimes = p.cycleTimes ?? 3;
     m.cycleUnit = p.cycleGapDays % 7 === 0 ? 'weeks' : 'days'; m.cycleGap = m.cycleUnit === 'weeks' ? p.cycleGapDays / 7 : p.cycleGapDays; m.cycleTimes = d.cycleTimes;
@@ -2514,6 +2685,13 @@ function editorDialog(m) {
     ${bonus ? '' : presetRow(m)}
     <label class="field"><span>Title</span><input class="input" data-edit="title" value="${esc(d.title)}" placeholder="What do you need to do?" autofocus required></label>
     <label class="field"><span>Notes</span><textarea class="input" data-edit="notes" rows="2" placeholder="Optional details">${esc(d.notes)}</textarea></label>
+    ${M.isEvent(d) || bonus ? '' : `<div class="fieldset"><div class="legend">How many times</div>
+      <div class="row" style="gap:8px"><button type="button" class="btn sm icon" data-act="edit-times" data-n="-1" ${d.times > 1 ? '' : 'disabled'} aria-label="One time less">−</button>
+        <input class="input" type="number" min="1" max="${M.MAX_TIMES}" style="width:70px" data-edit="times" data-rerender value="${M.timesOf(d)}" aria-label="How many times">
+        <button type="button" class="btn sm icon" data-act="edit-times" data-n="1" aria-label="One time more">+</button><span class="small muted">${M.timesOf(d) > 1 ? 'times' : 'time'}</span></div>
+      <div class="small muted" style="margin-top:4px">${M.timesOf(d) > 1
+        ? `It is checked off after it has been done ${M.timesOf(d)} times${isHab || lt ? ' that day' : ''}. Each time asks for its own reflection, and they are kept together as one entry. It counts as ${M.timesOf(d)} in today’s progress, and each time done in a focus session gives 10 points.`
+        : 'It is checked off after it has been done once. For something you do several times, such as 5 problems, set the number here.'}</div></div>`}
     ${M.isEvent(d) ? '' : `<div class="fieldset"><div class="legend">Priority and hardness</div>
       <div class="seg wide" role="group" aria-label="Priority">${[['', 'None'], ...M.PRIORITIES].map(([k, l]) => `<button type="button" class="${(M.priorityOf(d) || '') === k ? 'on' : ''}" data-act="edit-priority" data-v="${k}">${l}</button>`).join('')}</div>
       <div class="row" style="gap:10px;margin-top:10px"><span class="small" style="font-weight:600">Hardness</span>
@@ -2564,7 +2742,8 @@ function editorDialog(m) {
         <div class="small muted">${esc(M.recurrenceSummary(preview, M.parseKey(m.date)))}</div>` : ''}
       ${M.isEvent(d) || lt || cyc ? '' : `<label class="check" style="margin-top:4px"><input type="checkbox" data-edit="persist" data-rerender ${persist ? 'checked' : ''}>${ic('flame')} Keep it on my list every day until it’s done</label>
         ${persist ? `<div class="small muted" style="margin-top:-4px">${r.frequency === 'none'
-          ? 'It appears and reminds you every day until you check it off or mark it “didn’t do it”, and then it leaves the list.'
+          ? (m.hasDue && m.dueDate === m.date ? 'It is due on its day. If it is not done by then, it stays on your list every day, marked “Past due”, until you check it off or mark it “didn’t do it”.'
+            : 'It appears and reminds you every day until you check it off or mark it “didn’t do it”, and then it leaves the list.')
           : 'Each one appears and reminds you every day until you check it off or mark it “didn’t do it”, or until the next one replaces it.'}</div>
           ${r.frequency === 'none' ? `<div class="row" style="flex-wrap:wrap"><label class="check"><input type="checkbox" data-edit="hasDue" data-rerender ${m.hasDue ? 'checked' : ''}>Has a due date</label>
             ${m.hasDue ? `<input class="input" style="width:auto" type="date" data-edit="dueDate" data-rerender value="${m.dueDate}" min="${m.date}"><span class="small muted">It keeps going past the due date, marked “Past due”.</span>` : ''}</div>` : ''}` : ''}`}
@@ -2648,13 +2827,18 @@ function readEditorInputs() {
   if (val('step-new')) m.stepNew = val('step-new').value;
   if (val('presetName')) m.presetName = val('presetName').value;
   if (val('notes')) m.draft.notes = val('notes').value;
-  if (val('date')?.value) m.date = val('date').value;
+  if (val('date')?.value) {
+    // A due date on the task's own day moves with it.
+    const was = m.date; m.date = val('date').value;
+    if (m.date !== was && (m.dueDate === was || m.dueDate < m.date)) { m.dueDate = m.date; if (val('dueDate')) val('dueDate').value = m.date; }
+  }
   if (val('hasTime')) m.hasTime = val('hasTime').checked;
   if (val('time')?.value) m.time = val('time').value;
   if (val('duration')) m.draft.durationMinutes = Number(val('duration').value);
   if (val('after')) m.draft.after = val('after').value;
   if (val('afterMinutes')) { const v = Number(val('afterMinutes').value); if (v) m.draft.afterMinutes = v; else delete m.draft.afterMinutes; }
   if (val('hasDue')) m.hasDue = val('hasDue').checked;
+  if (val('times')) { const n = Math.min(M.MAX_TIMES, Math.max(1, Math.round(Number(val('times').value)) || 1)); if (n > 1) m.draft.times = n; else delete m.draft.times; }
   if (val('offComputer')) { if (val('offComputer').checked) m.draft.offComputer = true; else delete m.draft.offComputer; }
   if (val('bonusLimit')) {
     const v = Number(val('bonusLimit').value);
@@ -2748,6 +2932,7 @@ async function saveEditor() {
     t.channels = []; t.busy = false;
     if (t.bonusLimit === 1) delete t.bonusLimit;
   } else delete t.bonusLimit;
+  if (M.timesOf(t) === 1) delete t.times;
   if (t.mode === 'longTerm') {
     if (m.endDate < m.date) { m.error = 'The end date has to be on or after the start date.'; renderModal(); return; }
     t.recurrence = { frequency: 'daily', interval: 1, weekdays: [], end: { onDate: { _0: M.iso(M.parseKey(m.endDate)) } } };
@@ -2762,7 +2947,8 @@ async function saveEditor() {
     t.startDate = m.draft.startDate;
     if (t.armedAt && m.draft.timeMinutes != null) t.timeMinutes = m.draft.timeMinutes; else delete t.timeMinutes;
     t.recurrence = { frequency: 'none', interval: 1, weekdays: [], end: { never: {} } };
-    delete t.cycleGapDays; delete t.cycleTimes; delete t.dueDate;
+    delete t.cycleGapDays; delete t.cycleTimes;
+    if (t.armedAt && t.mode === 'untilDone' && m.draft.dueDate) t.dueDate = m.draft.dueDate; else delete t.dueDate;
     if (t.mode === 'longTerm') delete t.mode;
     if (store.tasks.get(t.id)?.after !== t.after) { delete t.armedAt; delete t.armedBy; }
   } else { delete t.afterMinutes; delete t.armedAt; delete t.armedBy; }
@@ -2922,8 +3108,10 @@ function newHabitAt(day, fields = {}) {
     channels: [...store.settings.defaultChannels], ...fields }), true);
 }
 
+/** A new task for `day` stays on the list until it's done, unless that's turned off in Settings. */
+const taskDefaults = (day = new Date()) => (store.settings.defaultUntilDone === false ? {} : M.untilDoneFrom(day));
 function newTaskAt(day, minutes) {
-  openEditor(M.newTask({ busy: false, startDate: M.iso(M.startOfDay(day)), ...(minutes != null ? { timeMinutes: minutes } : {}), channels: [...store.settings.defaultChannels] }), true);
+  openEditor(M.newTask({ ...taskDefaults(day), busy: false, startDate: M.iso(M.startOfDay(day)), ...(minutes != null ? { timeMinutes: minutes } : {}), channels: [...store.settings.defaultChannels] }), true);
 }
 
 /** A new event defaults to the next whole hour, one hour long, with a 10-minute heads-up. */
@@ -2940,7 +3128,7 @@ function toggleOcc(id, ctx) {
   if (o.done) {
     store.uncomplete(o);
     if (ui.modal?.type === 'detail') closeModal();
-    toast(`Unchecked ${o.task.title}. The reflection stays saved.`, { icon: 'circle' });
+    toast(o.times > 1 ? `Took back the last time of ${o.task.title} (${o.times - 1} of ${o.times} left done). Its reflection stays saved.` : `Unchecked ${o.task.title}. The reflection stays saved.`, { icon: 'circle' });
     return;
   }
   if (ctx === 'checkin' && ui.modal?.type === 'checkin') { ui.modal.reflecting = o; ui.modal.reflectMode = 'done'; renderModal(); return; }
@@ -4002,6 +4190,10 @@ const actions = {
       if (m.isNew && d.color === 'yellow') d.color = 'blue';
     }
     if (k === 'event') delete d.mode;   // events have no check-off, so no "until done"/long-term
+    // A new task starts out kept until it's done (the default); the other kinds don't.
+    if (m.isNew && k !== 'task' && d.mode === 'untilDone' && !M.isCycle(d)) delete d.mode;
+    if (m.isNew && k === 'task' && !d.mode && store.settings.defaultUntilDone !== false) { d.mode = 'untilDone'; m.hasDue = true; m.dueDate = m.date; }
+    if (k === 'event' || k === 'bonus') delete d.times;
     if (k === 'habit') {
       // Habits repeat; they start out daily and as building something new.
       if (d.recurrence.frequency === 'none') d.recurrence = { ...d.recurrence, frequency: 'daily', interval: 1 };
@@ -4064,7 +4256,7 @@ const actions = {
     const id = el.dataset.occ, i = focus.finished.indexOf(id);
     if (i >= 0) focus.finished.splice(i, 1); else focus.finished.push(id);
     saveFocus(); render();
-    if (focus.finished.length === focus.picked.length) endFocus();   // cleared the list: stop the clock
+    if (focusDone().length >= focus.picked.length) endFocus();   // cleared the list: stop the clock
   },
   'focus-more': () => { focus.endsAt += 5 * 60_000; focus.minutes += 5; saveFocus(); render(); },
   'focus-end': () => confirmThen('End this focus session?', 'Your score counts what you’ve finished so far.', 'End now', () => endFocus()),
@@ -4073,6 +4265,10 @@ const actions = {
   'work-start': el => { const o = findOcc(el.dataset.occ); if (o) startWork(o); },
   'bonus-tick': el => { const t = store.tasks.get(el.dataset.task); if (t && canTickBonus(t)) { focus.bonusTicks = [...(focus.bonusTicks || []), t.id]; saveFocus(); render(); } },
   'bonus-untick': el => { const a = [...(focus.bonusTicks || [])], i = a.lastIndexOf(el.dataset.task); if (i >= 0) { a.splice(i, 1); focus.bonusTicks = a; saveFocus(); render(); } },
+  // One of a task's several times, with the session still running.
+  'unit-one': el => { const o = findOcc(el.dataset.occ); if (o) beginReflection(o, 'done', isWorking() ? Math.max(1, Math.round((focusElapsed() - (focus.unitMark || 0)) / 60_000)) : null); },
+  'quick-start': el => startQuick(el.dataset.medium),
+  'quick-mins': el => { ui.quickMinutes = Number(el.dataset.m); render(); },
   'work-complete': () => completeWork(),
   'work-stop': () => endFocus({ quiet: true }),
   'focus-pause': () => togglePause(),
@@ -4113,6 +4309,14 @@ const actions = {
   edit: el => { const t = store.tasks.get(el.dataset.task); if (t) openEditor(t, false); },
   'cal-menu': () => { ui.calMenu = !ui.calMenu; render(); },
   'refl-filter': el => { ui.reflFilter = el.dataset.f; render(); },
+  'times-undo': el => {
+    const o = findOcc(el.dataset.occ);
+    if (!o) return;
+    store.takeBack(o);
+    if (ui.modal?.type === 'detail') closeModal(); else if (ui.modal) renderModal();
+    render();
+    toast(`Took back one of ${o.task.title}. Its reflection stays saved.`, { icon: 'circle' });
+  },
   toggle: el => toggleOcc(el.dataset.occ, el.dataset.ctx),
   miss: el => missOcc(el.dataset.occ, el.dataset.ctx),
   skip: el => {
@@ -4276,7 +4480,13 @@ const actions = {
     readEditorInputs();
     const id = ui.modal.draft.id;
     await saveEditor();
-    if (!ui.modal) openEditor(M.newTask({ after: id }), true);
+    if (!ui.modal) openEditor(M.newTask({ after: id, ...(store.settings.defaultUntilDone === false ? {} : { mode: 'untilDone' }) }), true);
+  },
+  'edit-times': el => {
+    readEditorInputs();
+    const d = ui.modal.draft, n = Math.min(M.MAX_TIMES, Math.max(1, M.timesOf(d) + Number(el.dataset.n)));
+    if (n > 1) d.times = n; else delete d.times;
+    renderModal();
   },
   'edit-priority': el => { readEditorInputs(); const d = ui.modal.draft; if (el.dataset.v) d.priority = el.dataset.v; else delete d.priority; renderModal(); },
   'edit-hardness': el => { readEditorInputs(); const d = ui.modal.draft, v = Number(el.dataset.v); if (M.hardnessOf(d) === v) delete d.hardness; else d.hardness = v; renderModal(); },
@@ -4309,6 +4519,20 @@ const actions = {
   'focus-drop': el => { store.focusMove(el.dataset.occ, 'dropped'); render(); },
   'ai-remove': () => { ai.key = ''; ai.on = false; ui.aiTest = ''; render(); },
   'ai-test': async () => { ui.aiTest = 'Testing…'; render(); ui.aiTest = await testKey(); render(); },
+  // "How many did you do?": one box each (what was typed in a box that's taken away comes back with it).
+  'refl-n': el => {
+    const m = ui.modal, o = m?.type === 'checkin' ? m.reflecting : m?.occ, list = $('#reflUnits');
+    if (!o || !list) return;
+    const boxes = reflBoxes(), k = boxes.length, min = store.settings.minReflectionWords;
+    if (el.dataset.n === '1' && k < o.times - o.unitsDone) {
+      list.insertAdjacentHTML('beforeend', reflUnitBox(o, k, min, (m.spareTexts || []).pop() || ''));
+      reflBoxes()[k].focus();
+    } else if (el.dataset.n === '-1' && k > 1) {
+      m.spareTexts = [...(m.spareTexts || []), boxes[k - 1].value];
+      boxes[k - 1].closest('.refl-unit').remove();
+    }
+    reflReady();
+  },
   'refl-taken': el => { const input = $('#reflTaken'); if (input) { input.value = el.dataset.v; reflReady(); } },
   'edit-nag': el => { readEditorInputs(); const d = ui.modal.draft; if (el.dataset.nag === 'normal') { delete d.nag; delete d.nagEvery; } else d.nag = el.dataset.nag; renderModal(); },
 };
@@ -4358,15 +4582,7 @@ document.addEventListener('dblclick', e => {
 
 document.addEventListener('input', e => {
   const el = e.target;
-  if (el.id === 'reflText') {
-    const min = Number(el.dataset.min), n = M.countWords(el.value);
-    $('#reflCount').textContent = `${n} / ${min} words`;
-    $('#reflCount').className = `small ${n >= min ? 'green' : 'muted'}`;
-    $('#reflBar').className = `progress ${n >= min ? 'ok' : ''}`;
-    $('#reflBar').firstElementChild.style.width = `${Math.min(100, (n / min) * 100)}%`;
-    reflReady();
-    return;
-  }
+  if (el.classList.contains('refl-text')) { reflReady(); return; }
   if (el.id === 'reflTaken') { reflReady(); return; }
   if (el.dataset.courseField) { store.editCourse(el.dataset.course, c => { c[el.dataset.courseField] = el.value; }); return; }
   if (el.dataset.periodField && el.dataset.periodField !== 'minutes') { store.editCourse(el.dataset.course, c => { c.periods[+el.dataset.i][el.dataset.periodField] = el.value; }); return; }
@@ -4378,6 +4594,7 @@ document.addEventListener('input', e => {
   if (el.dataset.pfield === 'title') { projectEdit(el, p => { p.title = el.value; }, 'ptitle'); return; }
   if (el.dataset.pfield === 'item-title') { projectEdit(el, p => M.updateItem(p, el.dataset.item, i => { i.title = el.value; }), `t-${el.dataset.item}`); return; }
   const bind = el.dataset.bind;
+  if (bind === 'quickTitle') { ui.quickTitle = el.value; return; }
   if (bind === 'todoSearch') { ui.todo.search = el.value; render(); }
   if (bind === 'reflSearch') { ui.reflSearch = el.value; render(); }
 });
@@ -4416,7 +4633,7 @@ document.addEventListener('change', e => {
   }
   if (el.dataset.selMove !== undefined) {
     const n = Number(el.value); if (!n) return;
-    selEdit(t => { if (t.recurrence.frequency !== 'none') return; t.startDate = M.iso(M.addDays(new Date(t.startDate), n)); if (t.dueDate) t.dueDate = M.dateKey(M.addDays(M.parseKey(String(t.dueDate).slice(0, 10)), n)); }, 'Moved (repeating ones keep their pattern)');
+    selEdit(t => { if (t.recurrence.frequency !== 'none') return; t.startDate = M.iso(M.addDays(new Date(t.startDate), n)); if (t.dueDate) t.dueDate = M.iso(M.addDays(M.dayOf(t.dueDate), n)); }, 'Moved (repeating ones keep their pattern)');
     return;
   }
   if (el.dataset.remTemplate !== undefined) { const t = REMINDER_TEMPLATES[+el.value]; if (t) remNew(structuredClone(t)); return; }
@@ -4561,7 +4778,7 @@ document.addEventListener('submit', async e => {
     const input = form.querySelector('input');
     const title = input.value.trim();
     if (title) {
-      store.upsertTask(M.newTask({ title, channels: [...store.settings.defaultChannels] }));
+      store.upsertTask(M.newTask({ title, ...taskDefaults(), channels: [...store.settings.defaultChannels] }));
       toast(`Added “${title}” to today`, { icon: 'plus' });
     }
     input.value = '';
@@ -4606,24 +4823,29 @@ document.addEventListener('submit', async e => {
     // "Something else": a quiet task for today (no reminders), and straight to work on it.
     const title = String(new FormData(form).get('title') || '').trim();
     if (!title) return;
-    const t = M.newTask({ title, kind: 'task', channels: [] });
+    const t = M.newTask({ title, kind: 'task', ...taskDefaults(), channels: [] });
     store.upsertTask(t);
     const o = store.todayChecklist().find(x => x.task.id === t.id);
     if (o) startWork(o);
   } else if (kind === 'reflection') {
-    const text = $('#reflText').value.trim();
+    const boxes = reflBoxes(), texts = boxes.map(b => b.value.trim()), min = store.settings.minReflectionWords;
     const o = findOcc(form.dataset.occ), missed = form.dataset.mode === 'missed';
-    if (o && ai.enabled && M.countWords(text) >= store.settings.minReflectionWords) {
-      // Gemini reads it first; filler goes back with a note.
+    if (o && ai.enabled && texts.every(x => M.countWords(x) >= min)) {
+      // Gemini reads each one first; filler goes back with a note.
       const btn = $('#reflSubmit'), note = $('#reflAi');
       btn.disabled = true; btn.dataset.label ??= btn.innerHTML; btn.textContent = 'Checking…';
-      const v = await checkReflection(text, missed ? `Why “${o.task.title}” didn’t get done` : `Checking off “${o.task.title}”`);
-      btn.innerHTML = btn.dataset.label; btn.disabled = false;
-      if (!v.genuine) { if (note) { note.hidden = false; note.textContent = v.reason; } return; }
+      const what = missed ? `Why “${o.task.title}” didn’t get done` : `Checking off “${o.task.title}”`;
+      const vs = [];
+      for (const [i, x] of texts.entries()) vs.push(await checkReflection(x, o.times > 1 && !missed ? `${what} (${o.unitsDone + i + 1} of ${o.times})` : what));
+      btn.innerHTML = btn.dataset.label; delete btn.dataset.label; btn.disabled = false;
+      const bad = vs.findIndex(v => !v.genuine);
+      if (bad >= 0) { if (note) { note.hidden = false; note.textContent = boxes.length > 1 ? `${o.unitsDone + bad + 1} of ${o.times}: ${vs[bad].reason}` : vs[bad].reason; } return; }
     }
     const taken = missed ? null : M.parseMinutes($('#reflTaken')?.value);
-    if (!o || !(missed ? store.miss(o, text) : store.complete(o, text, taken))) return;
+    if (!o || !(missed ? store.miss(o, texts[0]) : o.times > 1 ? store.completeSome(o, texts, taken) : store.complete(o, texts[0], taken))) return;
+    const now = o.unitsDone + texts.length;
     if (missed) toast(`Marked ${o.task.title} as not done · reflection saved`, { icon: 'x' });
+    else if (o.times > 1 && now < o.times) toast(`${now} of ${o.times} done: ${o.task.title} · reflection saved`, { icon: 'check', tone: 'good' });
     else {
       ui.justDone.add(o.id);
       setTimeout(() => { ui.justDone.delete(o.id); }, 1200);
@@ -4717,7 +4939,7 @@ document.addEventListener('keydown', e => {
     if (k === 's') { e.preventDefault(); syncUI.manual = true; store.sync(); return; }
   }
   if (e.key === 'Escape' && ui.modal && !ui.modal.locked && !['editor', 'nag'].includes(ui.modal.type)) closeModal();
-  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && e.target.id === 'reflText' && !$('#reflSubmit').disabled) $('#reflSubmit').click();
+  if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && e.target.classList?.contains('refl-text') && !$('#reflSubmit').disabled) $('#reflSubmit').click();
   if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && e.target.closest('[data-form="editor"]')) { e.preventDefault(); saveEditor(); }
 });
 

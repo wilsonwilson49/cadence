@@ -107,6 +107,8 @@ final class AppModel: ObservableObject {
         sync.onSignedOut = { [unowned google] in google.resetServerMode() }
         // A bonus task checked off while a focus session runs counts for the session.
         store.onComplete = { [unowned self] t, key in self.focus.noteCompleted(t, key: key) }
+        store.onUnits = { [unowned self] t, _, ids in self.focus.noteUnits(t, ids: ids) }
+        store.onUnitBack = { [unowned self] id in self.focus.noteUnitBack(id) }
         // Checking off (or unchecking) a Google Tasks item updates it in Google.
         store.onGoogleTaskChange = { [unowned google] t, status in
             Task { try? await google.updateGoogleTask(listID: t.sourceCalendar ?? "@default", taskID: t.googleTaskID ?? "", fields: ["status": status]) }
@@ -145,7 +147,7 @@ final class AppModel: ObservableObject {
 
     func newTask(on day: Date = Date(), minutes: Int? = nil) {
         editingTask = PlanTask(title: "", startDate: day.startOfDay, timeMinutes: minutes,
-                               channels: store.settings.defaultChannels)
+                               channels: store.settings.defaultChannels).withDefaults(store.settings)
         windows.showMain()
     }
 
@@ -190,7 +192,10 @@ final class AppModel: ObservableObject {
             if let title, !title.isEmpty { t.title = title }
             let fixedDays = t.recurrence.isRepeating || t.isLongTerm || t.isCycle
             if let start {
-                if !fixedDays { t.startDate = start.startOfDay }
+                if !fixedDays {
+                    if t.isDayTask { t.dueDate = start.startOfDay }
+                    t.startDate = start.startOfDay
+                }
                 t.timeMinutes = start.minutesSinceMidnight
             }
             if let minutes { t.durationMinutes = max(5, minutes) }

@@ -237,6 +237,9 @@ struct PlanTask: Codable, Identifiable, Hashable {
     var steps: [HabitStep]?
     /// Occurrence key → the steps checked off that time.
     var stepsDone: [String: [UUID]]?
+    /// How many times it's done before it's checked off (nil = once), and how many are done so far, by round (see Times).
+    var times: Int?
+    var timesDone: [String: Int]?
     /// Google Tasks items (source "gtasks"): the Google task ID; its list ID is in sourceCalendar.
     var googleTaskID: String?
 
@@ -274,6 +277,7 @@ struct PlanTask: Codable, Identifiable, Hashable {
             if let next = st.nextStart { return "Until done, back \(gap) later · round \(st.round) of \(st.times) on \(short(next))" }
             return "Until done, back \(gap) later · round \(st.round) of \(st.times)"
         }
+        if isDayTask { return finish().map { "Until done · \($0.missed ? "not done" : "finished")" } ?? "Until done" }
         if isUntilDone {
             var base = "Every day until done"
             if recurrence.isRepeating {
@@ -355,6 +359,9 @@ struct Reflection: Codable, Identifiable, Hashable {
     var updatedAt: Date?
     /// nil = written when checking it off; "missed" = why it didn't happen.
     var outcome: String?
+    /// A task done several times: the round it's for, and when each of its parts was written (see Times).
+    var round: String?
+    var units: [Date]?
 
     var wordCount: Int { countWords(text) }
     var isMissed: Bool { outcome == "missed" }
@@ -382,6 +389,7 @@ struct TaskPreset: Codable, Identifiable, Hashable {
     var dueDays: Int?
     var cycleGapDays: Int?
     var cycleTimes: Int?
+    var times: Int?
 
     init(id: UUID = UUID(), name: String, kind: String? = "task", timeMinutes: Int? = nil, durationMinutes: Int = 30,
          recurrence: Recurrence = Recurrence(), reminderOffsets: [Int] = [0], color: TaskColor = .blue,
@@ -399,7 +407,7 @@ struct TaskPreset: Codable, Identifiable, Hashable {
         recurrence = c.value(.recurrence, Recurrence()); reminderOffsets = c.value(.reminderOffsets, [0])
         channels = c.value(.channels, [.notification, .banner]); color = c.value(.color, .blue)
         busy = c.value(.busy, nil); mode = c.value(.mode, nil); spanDays = c.value(.spanDays, nil); dueDays = c.value(.dueDays, nil)
-        cycleGapDays = c.value(.cycleGapDays, nil); cycleTimes = c.value(.cycleTimes, nil)
+        cycleGapDays = c.value(.cycleGapDays, nil); cycleTimes = c.value(.cycleTimes, nil); times = c.value(.times, nil)
     }
 
     private static func fixed(_ n: Int) -> UUID { UUID(uuidString: String(format: "B0B0B0B0-0000-4000-8000-%012d", n))! }
@@ -533,6 +541,8 @@ struct AppSettings: Codable {
     /// false = shows what's done (fills up as you go).
     var ringShowsLeft = true
     var syncGoogleTasks = true
+    /// New tasks stay on the list until they're done (see PlanTask.isDayTask).
+    var defaultUntilDone = true
 
     init() {}
 
@@ -576,6 +586,7 @@ struct AppSettings: Codable {
         projectTodayDays = c.value(.projectTodayDays, d.projectTodayDays)
         ringShowsLeft = c.value(.ringShowsLeft, d.ringShowsLeft)
         syncGoogleTasks = c.value(.syncGoogleTasks, d.syncGoogleTasks)
+        defaultUntilDone = c.value(.defaultUntilDone, d.defaultUntilDone)
     }
 }
 
@@ -617,6 +628,7 @@ struct SyncedSettings: Codable, Equatable {
     var projectTodayDays: Int
     var ringShowsLeft: Bool
     var syncGoogleTasks: Bool
+    var defaultUntilDone: Bool
 
     init(_ s: AppSettings) {
         nudgeEnabled = s.nudgeEnabled; nudgeIntervalMinutes = s.nudgeIntervalMinutes
@@ -635,6 +647,7 @@ struct SyncedSettings: Codable, Equatable {
         screenLimitMinutes = s.screenLimitMinutes; distractingLimitMinutes = s.distractingLimitMinutes
         focusGoals = s.focusGoals; focusGoal = s.focusGoal; focusDrivesOff = s.focusDrivesOff; focusMusic = s.focusMusic
         focusMinutes = s.focusMinutes; focusLengths = s.focusLengths; projectTodayDays = s.projectTodayDays; ringShowsLeft = s.ringShowsLeft; syncGoogleTasks = s.syncGoogleTasks
+        defaultUntilDone = s.defaultUntilDone
     }
 
     init(from decoder: Decoder) throws {
@@ -672,6 +685,7 @@ struct SyncedSettings: Codable, Equatable {
         projectTodayDays = c.value(.projectTodayDays, projectTodayDays)
         ringShowsLeft = c.value(.ringShowsLeft, ringShowsLeft)
         syncGoogleTasks = c.value(.syncGoogleTasks, syncGoogleTasks)
+        defaultUntilDone = c.value(.defaultUntilDone, defaultUntilDone)
     }
 
     func apply(to s: inout AppSettings) {
@@ -691,6 +705,7 @@ struct SyncedSettings: Codable, Equatable {
         s.screenLimitMinutes = screenLimitMinutes; s.distractingLimitMinutes = distractingLimitMinutes
         s.focusGoals = focusGoals; s.focusGoal = focusGoal; s.focusDrivesOff = focusDrivesOff; s.focusMusic = focusMusic
         s.focusMinutes = focusMinutes; s.focusLengths = focusLengths; s.projectTodayDays = projectTodayDays; s.ringShowsLeft = ringShowsLeft; s.syncGoogleTasks = syncGoogleTasks
+        s.defaultUntilDone = defaultUntilDone
     }
 }
 

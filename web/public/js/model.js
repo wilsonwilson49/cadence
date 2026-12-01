@@ -157,6 +157,16 @@ function patternIndex(task, d, s) {
 export const isLongTerm = task => task.mode === 'longTerm';
 export const isUntilDone = task => task.mode === 'untilDone';
 
+/** The ordinary kind of task: for one day (it's due that day), and kept on the list until it's done. New tasks are
+ *  this by default (settings.defaultUntilDone). Same as PlanTask.isDayTask. */
+export const isDayTask = t => isUntilDone(t) && !isCycle(t) && (!t.after || t.armedAt) && t.recurrence.frequency === 'none' && Boolean(t.dueDate) && sameDay(dayOf(t.dueDate), dayOf(t.startDate));
+/** The local day of a saved date (a day key as it is). */
+export const dayOf = d => (/^\d{4}-\d{2}-\d{2}$/.test(String(d)) ? parseKey(d) : startOfDay(d));
+/** What makes a new task for `day` that kind. */
+export const untilDoneFrom = day => ({ mode: 'untilDone', dueDate: iso(startOfDay(day)) });
+/** An until-done item listed apart from the day's own: everything but an ordinary task on its own day. */
+export const isOngoing = o => isUntilDone(o.task) && !(isDayTask(o.task) && o.day <= startOfDay(o.task.startDate));
+
 /** "After it's done, with a break": an until-done task with no dates. When a round is settled it takes a break of
  *  cycleGapDays, then comes back, for cycleTimes rounds in total. */
 export const isCycle = task => isUntilDone(task) && task.cycleGapDays != null;
@@ -326,7 +336,7 @@ export function untilDoneMarker(o) {
 export function untilDoneWeekDay(o) {
   if (o.resolved) return true;
   const d = startOfDay(o.day);
-  const home = o.task.dueDate ? startOfDay(parseKey(String(o.task.dueDate).slice(0, 10))) : (heldOver(o.task, d)?.rep ?? repStartOn(o.task, d));
+  const home = o.task.dueDate ? dayOf(o.task.dueDate) : (heldOver(o.task, d)?.rep ?? repStartOn(o.task, d));
   if (!home) return isToday(d);
   return sameDay(home, d) || (isToday(d) && home < d);
 }
@@ -347,7 +357,10 @@ export function occurs(task, day) {
   const key = dateKey(d), from = dateKey(rep);
   const settled = [...Object.keys(task.completions || {}), ...Object.keys(task.missed || {})].some(k => k >= from && k < key);
   if (settled) return false;
-  if (d < startOfDay(new Date())) return Boolean((task.completions && task.completions[key]) || (task.missed && task.missed[key]));
+  const today = startOfDay(new Date());
+  if (d < today) return Boolean((task.completions && task.completions[key]) || (task.missed && task.missed[key]));
+  // An ordinary task is ahead only on its own day: it isn't on the days after until it's actually carried over.
+  if (d > today && isDayTask(task) && !sameDay(d, task.startDate)) return false;
   return true;
 }
 
@@ -386,6 +399,7 @@ export function planSummary(task) {
   }
   if (isUntilDone(task)) {
     const repeats = task.recurrence.frequency !== 'none';
+    if (isDayTask(task)) { const f = finishOf(task); return f ? `Until done · ${f.missed ? 'not done' : 'finished'}` : 'Until done'; }
     const base = repeats ? `Until done · a new one ${recurrenceSummary(task.recurrence, task.startDate).replace(/^Every /, 'every ').replace(/^(Daily|Weekly|Monthly|Yearly)/, m => m.toLowerCase())}` : 'Every day until done';
     const f = finishOf(task);
     if (f) return `${base} · ${f.missed ? 'not done' : 'finished'}`;
@@ -444,6 +458,31 @@ export function rrule(rec, start) {
   return `RRULE:${parts.join(';')}`;
 }
 
+// ---------- done several times ("×5") ----------
+// A task can be something you do several times before it's checked off. Each time gets its own reflection, kept
+// together as one entry; `timesDone` counts the ones done so far of the current round, under its round key, and
+// `completions` is only set by the last one. Same as Times.swift.
+export const MAX_TIMES = 99;
+/** How many times it's done before it's checked off (1 for most; never for events or bonus tasks). */
+export const timesOf = t => (t && t.times > 1 && !isEvent(t) && !isBonus(t) ? Math.min(MAX_TIMES, Math.round(t.times)) : 1);
+/** What one time around is counted under: the day it repeats on (an until-done task's current one started on), or
+ *  "once" for a task that doesn't repeat, so moving it to another day keeps the count. */
+export function roundKey(t, day) {
+  if (t.recurrence.frequency === 'none' && !isCycle(t)) return 'once';
+  const rep = isUntilDone(t) ? heldOver(t, day)?.rep ?? repStartOn(t, day) : null;
+  return dateKey(rep ?? day);
+}
+/** How many of its times are done in this occurrence: all of them once it's checked off. */
+const unitsDoneOf = (t, day, done, n = timesOf(t)) => (done ? n : n > 1 ? Math.min(n - 1, Math.max(0, t.timesDone?.[roundKey(t, day)] || 0)) : 0);
+/** The focus id of one of its times ("task|round#3"): the same one whichever day it was done. */
+export const unitId = (t, day, k) => `${t.id}|${roundKey(t, day)}#${k}`;
+/** The ring and "x of y" counts: every item counts as many times as it's done. */
+export function dayCount(items) {
+  const n = { done: 0, settled: 0, total: 0 };
+  for (const o of items) { n.total += o.times; n.done += o.unitsDone; n.settled += o.missed ? o.times : o.unitsDone; }
+  return n;
+}
+
 // ---------- occurrences ----------
 export function makeOccurrence(task, day, fixedKey = null) {
   const d = startOfDay(day);
@@ -468,6 +507,7 @@ export function makeOccurrence(task, day, fixedKey = null) {
     bonus,
     done, missed, resolved: done || missed,
     overdue: !bonus && !event && !done && !missed && d < startOfDay(new Date()),
+    times: timesOf(task), unitsDone: unitsDoneOf(task, d, done),
   };
 }
 
@@ -635,7 +675,9 @@ export function armFollowUp(f, triggerId, key, now = new Date()) {
   const next = { ...f, startDate: iso(startOfDay(when)), timeMinutes: when.getHours() * 60 + when.getMinutes(),
     recurrence: { frequency: 'none', interval: 1, weekdays: [], end: { never: {} } }, armedAt: iso(now), armedBy: `${triggerId}|${key}` };
   if (next.mode === 'longTerm') delete next.mode;
-  delete next.cycleGapDays; delete next.cycleTimes; delete next.dueDate;
+  delete next.cycleGapDays; delete next.cycleTimes; delete next.dueDate; delete next.timesDone;
+  // Kept until it's done, it's due the day it comes up (so it's on that day's list, not "Due later").
+  if (isUntilDone(next)) next.dueDate = next.startDate;
   next.completions = { ...next.completions }; delete next.completions[dk];
   if (next.missed) { next.missed = { ...next.missed }; delete next.missed[dk]; }
   next.skipped = (next.skipped || []).filter(k => k !== dk);
@@ -694,7 +736,7 @@ export function focusBlocks(sessions, studyLogs, day) {
   const studyIds = new Set(studyLogs.map(l => l.id)), out = [];
   for (const f of sessions) {
     if (studyIds.has(f.id) || String(f.finishedTitles?.[0] || '').startsWith('Study: ')) continue;
-    const work = f.mode === 'work', title = work ? f.title || 'Work' : f.finished ? `${f.finished} of ${f.picked} done` : 'Focus sprint';
+    const work = f.mode === 'work', title = work ? f.title || 'Work' : f.mode === 'quick' ? quickTitle(f) : f.finished ? `${f.finished} of ${f.picked} done` : 'Focus sprint';
     // Pauses are gaps: one block per stretch of actual focus.
     focusSegments(f.startedAt, f.endedAt, f.pauses).forEach(([a, b], i) => {
       const c = clip(a, b);
@@ -744,6 +786,8 @@ export const DEFAULT_SETTINGS = {
   checkInOnLaunch: true, checkInOnWake: true, checkInOnUnlock: true, checkInOnlyWhenIncomplete: false,
   checkInChannels: ['checkIn', 'sound'],
   defaultChannels: ['notification', 'banner'], untimedReminderMinutes: 540, bannerAutoDismissSeconds: 0,
+  // New tasks stay on the list until they're done (see isDayTask).
+  defaultUntilDone: true,
   minReflectionWords: 20, showGoogleEvents: true, googleEventReminderMinutes: 0,
   autoImportCalendars: true, importDaysAhead: 14,
   availability: { weekdays: [2, 3, 4, 5, 6], startMinutes: 540, endMinutes: 1020, bufferMinutes: 10 },
@@ -812,39 +856,67 @@ export const focusLengths = list => [...new Set((Array.isArray(list) ? list : DE
 /** "25 min", "1h 30m", "2h". */
 export const fmtFocusLength = m => m < 60 ? `${m} min` : m % 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m / 60}h`;
 export function focusMultiplier(percent) { return percent >= 90 ? 1.5 : percent >= 75 ? 1.25 : 1; }
-/** `finished`/`picked`: the list (not bonus tasks); `bonus`: bonus tasks finished, 15 points each before the multiplier. */
-export function focusPoints({ finished, picked, focusPercent, bonus = 0 }) {
-  return Math.round((finished * 10 + bonus * BONUS_POINTS) * focusMultiplier(focusPercent ?? 100) + (picked && finished >= picked ? 20 : 0));
+/** `finished`/`picked`: the list (not bonus tasks); `bonus`: bonus tasks finished, 15 points each before the multiplier.
+ *  `items`: how many different ones those are (a task done several times gives 10 points each time, but is one of the list). */
+export function focusPoints({ finished, picked, focusPercent, bonus = 0, items = finished }) {
+  return Math.round((finished * 10 + bonus * BONUS_POINTS) * focusMultiplier(focusPercent ?? 100) + (picked && items >= picked ? 20 : 0));
 }
 // Points for finishing something arrive when it's checked off (with its reflection), not when it's ticked in the
 // session: until then it waits in the session's `pendingIds`. "I didn't finish it" and "didn't do it" take it out
 // for good; unchecking puts it back to waiting. Same as FocusSession.move on the Mac and iPhone.
 /** What a session's finished things (and its challenge) are worth. Time points are separate. */
+/** Different things in a list of finished ids ("task|round#3" is one of "task|round"'s times). */
+const baseId = id => id.split('#')[0];
+/** How many of a session's finished things are finished for good: a task done several times isn't while some are left. */
+export function finishedItems(s, isBonusId = () => false) {
+  const items = new Set((s.finishedIds || []).filter(id => !isBonusId(id)).map(baseId)), open = new Set(s.partialIds || []);
+  return [...items].filter(x => !open.has(x)).length;
+}
 export function finishScore(s, isBonusId = () => false) {
-  const done = (s.finishedIds || []).filter(id => !isBonusId(id)).length;
+  const list = (s.finishedIds || []).filter(id => !isBonusId(id)), done = list.length;
   const bonus = (s.bonusIds || []).length + (s.finishedIds || []).length - done;
   const picked = s.mode === 'work' && s.occurrenceID && isBonusId(s.occurrenceID) ? 0 : s.picked || 0;
-  return focusPoints({ finished: done, picked, focusPercent: s.focusPercent, bonus }) + challengePoints(s);
+  return focusPoints({ finished: done, picked, focusPercent: s.focusPercent, bonus, items: finishedItems(s, isBonusId) }) + challengePoints(s);
 }
-/** The session with one thing moved: to 'finished' (checked off, under `as` if its key changed), 'pending' or 'dropped'. */
-export function focusMove(s, id, to, { as = id, title = '', isBonusId = () => false } = {}) {
+/** The session with one thing moved: to 'finished' (checked off, under `as` if its key changed; several ids for a task
+ *  done several times, with `partial` while some of them are left), 'pending' (under `as`) or 'dropped'. */
+export function focusMove(s, id, to, { as = id, title = '', isBonusId = () => false, partial = false } = {}) {
+  const names = [].concat(as);
   const without = (list, x) => { const a = [...(list || [])], i = a.indexOf(x); if (i >= 0) a.splice(i, 1); return a; };
   const n = { ...s, pendingIds: without(s.pendingIds, id), finishedIds: [...(s.finishedIds || [])], finishedTitles: [...(s.finishedTitles || [])],
     bonusIds: [...(s.bonusIds || [])], bonusTitles: [...(s.bonusTitles || [])] };
-  const main = s.mode === 'work' && s.occurrenceID === id;
+  const bonus = isBonusId(id), main = s.mode === 'work' && s.occurrenceID === id;
   if (n.finishedIds.includes(id)) { n.finishedIds = without(n.finishedIds, id); n.finishedTitles = without(n.finishedTitles, title); }
   if (n.bonusIds.includes(id)) { n.bonusIds = without(n.bonusIds, id); n.bonusTitles = without(n.bonusTitles, title); }
+  const open = new Set(n.partialIds || []);
   if (to === 'finished') {
-    if (main || !isBonusId(id)) { n.finishedIds.push(as); if (title) n.finishedTitles.push(title); }
-    else { n.bonusIds.push(as); if (title) n.bonusTitles.push(title); }
-    if (main) n.occurrenceID = as;
-  } else if (to === 'pending') n.pendingIds.push(id);
-  n.finished = n.finishedIds.length;
+    for (const x of names) {
+      if (main || !bonus) { n.finishedIds.push(x); if (title) n.finishedTitles.push(title); }
+      else { n.bonusIds.push(x); if (title) n.bonusTitles.push(title); }
+      if (partial) open.add(baseId(x)); else open.delete(baseId(x));
+    }
+  } else if (to === 'pending' && !n.pendingIds.includes(names[0])) n.pendingIds.push(names[0]);
+  // One of a task's several times taken back: the rest of them still count.
+  if (to !== 'finished' && !bonus && id.includes('#')) { if (n.finishedIds.some(x => baseId(x) === baseId(id))) open.add(baseId(id)); else open.delete(baseId(id)); }
+  if (main && to !== 'dropped' && names.length === 1) n.occurrenceID = names[0];
+  if (open.size) n.partialIds = [...open]; else delete n.partialIds;
+  n.finished = finishedItems(n);
   if (n.bonusIds.length) n.bonus = n.bonusIds.length; else { delete n.bonus; delete n.bonusIds; delete n.bonusTitles; }
   if (!n.pendingIds.length) delete n.pendingIds;
   n.points = Math.max(0, (s.points || 0) + finishScore(n, isBonusId) - finishScore(s, isBonusId));
   return n;
 }
+
+// Quick focus: a session with no tasks in it, for work away from the keyboard. Only its time is scored, like study
+// sessions. Same as FocusMedium on the Mac.
+export const MEDIUMS = {
+  paper: { title: 'On paper', detail: 'For writing or reading on paper. The clock stays on the screen. Being idle does not pause the session, and time in other tabs or apps is counted as away.' },
+  offscreen: { title: 'Off screen', detail: 'For anything away from the screen. The page goes black. Using the computer is counted as away, except for the first 10 seconds each time.' },
+};
+/** "Essay outline (on paper)", or "On paper". */
+export const quickTitle = s => { const m = MEDIUMS[s.medium]?.title ?? 'Quick focus'; return s.title ? `${s.title} (${m.toLowerCase()})` : m; };
+/** Work and quick sessions score the time spent; sprints score what they finish. */
+export const scoresTime = s => s.mode === 'work' || s.mode === 'quick';
 
 // Challenges (optional): a rule picked before a session starts, worth extra points if it's kept. Work-only ones need
 // a single task. Same list as FocusChallenge on the Mac.

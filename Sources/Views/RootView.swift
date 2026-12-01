@@ -69,8 +69,8 @@ struct RootView: View {
         }
         .sheet(item: $model.reflectionTarget) { occ in
             ReflectionForm(occurrence: occ, minWords: store.settings.minReflectionWords, missed: model.reflectionMissed,
-                           initialMinutes: model.reflectionMinutes) { text, minutes in
-                if model.reflectionMissed { store.miss(occ, reflection: text) } else { store.complete(occ, reflection: text, minutes: minutes) }
+                           initialMinutes: model.reflectionMinutes) { texts, minutes in
+                if model.reflectionMissed { store.miss(occ, reflection: texts[0]) } else { store.completeSome(occ, reflections: texts, minutes: minutes) }
                 model.reflectionTarget = nil
             } onCancel: {
                 model.reflectionTarget = nil
@@ -103,7 +103,7 @@ struct RootView: View {
         switch s {
         case .today: return store.remainingToday
         case .projects: return store.projectToday().filter { $0.item?.isDone == false }.count
-        case .habits: return store.countedToday().filter { $0.isHabit && !$0.isUntilDone && !$0.isResolved }.count
+        case .habits: return store.countedToday().filter { $0.isHabit && !$0.isOngoing && !$0.isResolved }.count
         case .reflections: return store.reflections.count
         case .flashcards: return store.dueCardCount
         default: return 0

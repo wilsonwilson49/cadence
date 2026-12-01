@@ -129,8 +129,8 @@ struct WallView: View {
                             Text(list.count > 1 ? "REFLECT BEFORE YOU MOVE ON · \(list.count) LEFT" : "REFLECT BEFORE YOU MOVE ON")
                                 .font(.app(.caption).weight(.bold)).tracking(1.4).foregroundStyle(.secondary)
                             ReflectionForm(occurrence: occ, minWords: store.settings.minReflectionWords, initialMinutes: minutes,
-                                           cancelTitle: "I didn't finish it") { text, taken in
-                                store.complete(occ, reflection: text, minutes: taken)
+                                           cancelTitle: "I didn't finish it") { texts, taken in
+                                store.completeSome(occ, reflections: texts, minutes: taken)
                                 walls.finishedReflection(occ)
                             } onCancel: {
                                 // "I didn't finish it": no points for it.

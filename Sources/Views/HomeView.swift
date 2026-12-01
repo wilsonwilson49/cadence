@@ -15,14 +15,15 @@ struct HomeView: View {
         let open = items.filter { !$0.isResolved }
         let proj = store.projectToday()
         let projOpen = proj.filter { $0.item?.isDone == false }.count
-        let done = items.count - open.count + (proj.count - projOpen)
+        let n = DayCount(items)
+        let done = n.done + (proj.count - projOpen), total = n.total + proj.count
         let overdue = store.overdue().count
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                header(now: now, open: open.count + projOpen, total: items.count + proj.count)
+                header(now: now, open: n.left + projOpen, total: total)
                 if !sync.isSignedIn { syncPrompt }
                 HStack(alignment: .top, spacing: 14) {
-                    todayCard(items: items, open: open, done: done, total: items.count + proj.count, overdue: overdue)
+                    todayCard(items: items, open: open, done: done, total: total, overdue: overdue)
                         .frame(maxWidth: .infinity)
                     VStack(alignment: .leading, spacing: 14) {
                         upNextCard(now: now)
@@ -104,8 +105,8 @@ struct HomeView: View {
                             Circle().fill(o.task.color.color).frame(width: 7, height: 7)
                             Text(o.task.title).lineLimit(1)
                             Spacer()
-                            Text(o.start.map(timeString) ?? (o.isOverdue ? "overdue" : "any time"))
-                                .font(.app(.caption)).foregroundStyle(o.isOverdue ? .red : .secondary)
+                            Text(o.task.isPastDue ? "past due" : o.start.map(timeString) ?? (o.isOverdue ? "overdue" : "any time"))
+                                .font(.app(.caption)).foregroundStyle(o.isOverdue || o.task.isPastDue ? .red : .secondary)
                         }
                         .font(.app(.callout))
                     }

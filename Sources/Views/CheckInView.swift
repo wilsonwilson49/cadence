@@ -13,8 +13,8 @@ struct CheckInView: View {
     var body: some View {
         Group {
             if let occ = reflecting {
-                ReflectionForm(occurrence: occ, minWords: store.settings.minReflectionWords, missed: reflectingMissed) { text, minutes in
-                    if reflectingMissed { store.miss(occ, reflection: text) } else { store.complete(occ, reflection: text, minutes: minutes) }
+                ReflectionForm(occurrence: occ, minWords: store.settings.minReflectionWords, missed: reflectingMissed) { texts, minutes in
+                    if reflectingMissed { store.miss(occ, reflection: texts[0]) } else { store.completeSome(occ, reflections: texts, minutes: minutes) }
                     withAnimation { reflecting = nil }
                 } onCancel: {
                     withAnimation { reflecting = nil }
@@ -29,8 +29,7 @@ struct CheckInView: View {
 
     private var checklist: some View {
         let items = store.countedToday()
-        let done = items.filter(\.isDone).count
-        let left = items.filter { !$0.isResolved }.count
+        let n = DayCount(items), done = n.done, left = n.left
         let upcoming = schedule(on: Date(), store: store, google: google).filter { ($0.end ?? .distantPast) > Date() && $0.start != nil }
         return VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 14) {
@@ -42,11 +41,11 @@ struct CheckInView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(reason).font(.app(.title2).bold())
                     Text(Date().formatted(.dateTime.weekday(.wide).month(.wide).day()) + " · "
-                         + (items.isEmpty ? "nothing scheduled" : done == items.count ? "all done" : left == 0 ? "all settled" : "\(left) left"))
+                         + (items.isEmpty ? "nothing scheduled" : done == n.total ? "all done" : left == 0 ? "all settled" : "\(left) left"))
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                ProgressRing(done: done, total: items.count, size: 54, lineWidth: 6, showsLeft: store.settings.ringShowsLeft)
+                ProgressRing(done: done, total: n.total, size: 54, lineWidth: 6, showsLeft: store.settings.ringShowsLeft)
             }
             .padding(.top, 20)
 
@@ -56,16 +55,16 @@ struct CheckInView: View {
                         .foregroundStyle(.secondary)
                 }
             } else {
-                if done == items.count {
+                if done == n.total {
                     Label("Everything is checked off.", systemImage: "checkmark.seal.fill")
                         .foregroundStyle(.green)
                 }
                 ScrollView {
                     VStack(spacing: 0) {
                         // Tasks first, then habits, then tasks kept until done, each with a small heading.
-                        let tasksNow = items.filter { !$0.isHabit && !$0.isUntilDone }
+                        let tasksNow = items.filter { !$0.isHabit && !$0.isOngoing }
                         let habitsNow = items.filter(\.isHabit)
-                        let ongoingNow = items.filter { !$0.isHabit && $0.isUntilDone }
+                        let ongoingNow = items.filter { !$0.isHabit && $0.isOngoing }
                         let ordered = tasksNow + habitsNow + ongoingNow
                         let firstHabit = habitsNow.isEmpty ? nil : tasksNow.count
                         let firstOngoing = ongoingNow.isEmpty ? nil : tasksNow.count + habitsNow.count

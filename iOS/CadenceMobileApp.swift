@@ -154,6 +154,7 @@ final class MobileModel: ObservableObject {
     func newTask(on day: Date = Date()) {
         var t = PlanTask(title: "", startDate: day.startOfDay, channels: store.settings.defaultChannels)
         t.kind = "task"; t.busy = false
+        t.applyDefaults(store.settings)
         editing = t
     }
 
@@ -192,7 +193,9 @@ final class MobileModel: ObservableObject {
         var requests: [UNNotificationRequest] = []
         for offset in 0...2 {
             let day = now.startOfDay.adding(days: offset)
-            for occ in store.occurrences(on: day) where !occ.isResolved && !occ.task.isSilent {
+            // (An ordinary task that isn't done by then is still on the list on the next days.)
+            let carried = offset == 0 ? [] : store.tasks.filter { $0.isDayTask && $0.startDate.startOfDay < day && $0.untilDoneActive(on: day) }.map { Occurrence(task: $0, day: day) }
+            for occ in store.occurrences(on: day) + carried where !occ.isResolved && !occ.task.isSilent {
                 let base = occ.start ?? dayAt(day, minutes: s.untimedReminderMinutes)
                 for off in occ.task.reminderOffsets.sorted() {
                     let fire = base.adding(minutes: -off)

@@ -52,6 +52,7 @@ struct SettingsView: View {
             wallsSection
             aiSection
             checkInSection
+            newTaskSection
             reflectionSection
             startupSection
             googleSection
@@ -418,6 +419,16 @@ struct SettingsView: View {
             }
         } header: {
             Text("Check-in when you open your computer")
+        }
+    }
+
+    private var newTaskSection: some View {
+        Section {
+            Toggle("Keep new tasks on my list until they are done", isOn: $store.settings.defaultUntilDone)
+            Text("A new task is due on its day. If it is not done by then, it stays on your list every day, marked “Past due”, until you check it off or mark it “didn't do it”. You can change this for each task when you make it. Tasks you already have are not changed.")
+                .font(.app(.caption)).foregroundStyle(.secondary)
+        } header: {
+            Text("New tasks")
         }
     }
 

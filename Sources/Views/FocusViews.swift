@@ -12,6 +12,9 @@ struct FocusView: View {
     /// "work" (one task, until it's done) or "sprint" (race the clock through a list).
     @AppStorage("focusMode") private var modeRaw = "work"
     @State private var newWork = ""
+    @State private var quickTitle = ""
+    /// The length picked for quick sessions (0 = no limit).
+    @AppStorage("quickMinutes") private var quickMinutes = 0
     /// Session or Progress (the game: FocusGameViews).
     @State private var onProgress = LaunchOptions.has("-focusProgress")
     @State private var revealed: Set<UUID> = []
@@ -21,12 +24,14 @@ struct FocusView: View {
         let points = FocusGame.totalPoints(sessions)
         let lv = Focus.level(points: points)
         VStack(spacing: 0) {
-            ScreenHeader(title: "Focus", subtitle: (modeRaw == "work" && !focus.running) || focus.isWorking
+            ScreenHeader(title: "Focus", subtitle: focus.isQuick || (modeRaw == "quick" && !focus.running)
+                         ? "Start a session without choosing tasks, for work on paper or away from the screen."
+                         : (modeRaw == "work" && !focus.running) || focus.isWorking
                          ? "Pick one task. It stays at the top of the page, with distractions blocked, until you complete it."
                          : "Set a length of time and pick tasks from your list. The session ends when the time runs out or every task is done.") { EmptyView() }
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    if focus.isWorking { working } else {
+                    if focus.isWorking { working } else if focus.isQuick { quickRunning } else {
                         if !focus.running {
                             Picker("", selection: $onProgress) {
                                 Label("Session", systemImage: "scope").tag(false)
@@ -42,11 +47,13 @@ struct FocusView: View {
                             Picker("", selection: $modeRaw) {
                                 Label("Work on one task", systemImage: "scope").tag("work")
                                 Label("Sprint through a list", systemImage: "timer").tag("sprint")
+                                Label("Quick focus", systemImage: "bolt").tag("quick")
                             }
-                            .pickerStyle(.segmented).labelsHidden().frame(maxWidth: 420)
+                            .pickerStyle(.segmented).labelsHidden().frame(maxWidth: 560)
+                            if modeRaw == "quick" { quickSetup }
                             GamePickers(work: modeRaw == "work") { onProgress = true }
                             FocusSoundCard()
-                            if modeRaw == "work" { workSetup } else { setup }
+                            if modeRaw == "work" { workSetup } else if modeRaw == "sprint" { setup }
                         }
                     }
                     if !sessions.isEmpty && (focus.running || !onProgress) { history(sessions) }
@@ -100,7 +107,7 @@ struct FocusView: View {
                     if focus.isPaused {
                         Label("\(focus.isAutoPaused ? "Away" : "Paused") \(focus.pauseClock)", systemImage: "pause.fill").font(.app(.caption).weight(.semibold)).foregroundStyle(.orange)
                     }
-                    Text("\(focus.finished.count) of \(occs.count) done").font(.app(.caption)).foregroundStyle(.secondary)
+                    Text("\(focus.doneIDs.count) of \(occs.count) done").font(.app(.caption)).foregroundStyle(.secondary)
                     let extra = focus.bonusTicks.count + focus.bonusCredited.count
                     if extra > 0 { Label("\(extra) bonus", systemImage: "star.fill").font(.app(.caption)).foregroundStyle(.yellow) }
                     if focus.distractingSeconds + focus.awaySeconds > 0 {
@@ -118,11 +125,15 @@ struct FocusView: View {
                 Card {
                     VStack(spacing: 0) {
                         ForEach(occs) { o in
-                            let on = focus.finished.contains(o.id)
+                            let on = focus.doneIDs.contains(o.id)
                             HStack(spacing: 10) {
                                 CheckButton(done: on, color: o.task.color.color) { focus.toggleFinished(o.id) }
                                 Text(o.task.title).strikethrough(on).foregroundStyle(on ? .secondary : .primary)
                                 Spacer()
+                                if o.times > 1 {
+                                    TimesTag(occ: o).font(.app(.caption))
+                                    if !o.isDone { Button("Check one off…") { model.beginReflection(o) }.controlSize(.small).help("Write its reflection now. The clock keeps running.") }
+                                }
                                 Text(o.isHabit ? "Habit" : "Task").font(.app(.caption)).foregroundStyle(.secondary)
                             }
                             .padding(.vertical, 6)
@@ -248,6 +259,7 @@ struct FocusView: View {
         var t = PlanTask(title: title, startDate: Date().startOfDay)
         t.kind = "task"
         t.channels = []
+        t.applyDefaults(store.settings)
         store.upsert(t)
         newWork = ""
         focus.startWork(Occurrence(task: t, day: Date().startOfDay))
@@ -257,7 +269,9 @@ struct FocusView: View {
     @ViewBuilder private var working: some View {
         if let o = focus.workOccurrence {
             let t = o.task
-            let target = t.typicalMinutes ?? (t.timeMinutes != nil ? t.durationMinutes : nil)
+            // (Done several times: what it usually takes is for one, so this is for the ones that were left at the start.)
+            let several = o.times > 1 ? max(1, o.unitsLeft + focus.units.count) : 1
+            let target = t.typicalMinutes.map { $0 * several } ?? (t.timeMinutes != nil ? t.durationMinutes : nil)
             VStack(alignment: .leading, spacing: 16) {
                 Text("NOW WORKING ON").font(.app(.caption).weight(.bold)).tracking(1.2).foregroundStyle(.secondary)
                 Text(t.title)
@@ -273,7 +287,8 @@ struct FocusView: View {
                     if let h = t.hardnessLevel {
                         HStack(spacing: 5) { HardnessMeter(level: h, height: 11); Text(Hardness.title(h)) }
                     }
-                    if let m = t.typicalMinutes { Label("usually \(TaskStats.format(m))", systemImage: "stopwatch") }
+                    if o.times > 1 { TimesTag(occ: o) }
+                    if let m = t.typicalMinutes { Label("usually \(TaskStats.format(m))\(o.times > 1 ? " each" : "")", systemImage: "stopwatch") }
                     if o.isOverdue { Text("Overdue").foregroundStyle(.red) }
                     if t.isPastDue { Text("Past due").foregroundStyle(.red) }
                 }
@@ -324,10 +339,14 @@ struct FocusView: View {
                 FocusSoundCard(compact: true)
 
                 HStack(spacing: 10) {
-                    Button { focus.completeWork() } label: { Label("Complete", systemImage: "checkmark").padding(.horizontal, 8) }
+                    Button { focus.completeWork() } label: { Label(o.times > 1 ? "Finish" : "Complete", systemImage: "checkmark").padding(.horizontal, 8) }
                         .buttonStyle(.borderedProminent).controlSize(.large).tint(.green)
                         .keyboardShortcut(.return, modifiers: .command)
-                        .help("Check it off (⌘↩). The reflection opens with the time already filled in.")
+                        .help(o.times > 1 ? "End the session and check off what you finished (⌘↩). The reflection opens with the time already filled in." : "Check it off (⌘↩). The reflection opens with the time already filled in.")
+                    if o.times > 1 && !o.isDone {
+                        Button("Check one off… (\(o.unitsDone) of \(o.times))") { model.beginReflection(o, minutes: focus.unitMinutes) }.controlSize(.large)
+                            .help("Write its reflection now. The clock keeps running.")
+                    }
                     pauseButton.controlSize(.large)
                     let others = workChoices.filter { $0.id != o.id }
                     let otherBonus = store.openBonusTasks().filter { $0.task.id != t.id }
@@ -377,7 +396,7 @@ struct FocusView: View {
                                 })) {
                                     HStack {
                                         Text(o.task.title).lineLimit(1)
-                                        Text(o.isHabit ? "habit" : o.isUntilDone ? "until done" : "today").font(.app(.caption2)).foregroundStyle(.secondary)
+                                        Text((o.times > 1 ? "\(o.unitsDone) of \(o.times) · " : "") + (o.isHabit ? "habit" : o.isOngoing ? "until done" : "today")).font(.app(.caption2)).foregroundStyle(.secondary)
                                     }
                                 }
                                 .toggleStyle(.checkbox)
@@ -435,9 +454,10 @@ struct FocusView: View {
         let r = store.focusSessions.first { $0.id == r.id } ?? r
         let waiting = (r.pendingIds ?? []).count
         return HStack(alignment: .top, spacing: 16) {
-            Text("\(r.finished)").font(.system(size: 44, weight: .heavy).monospacedDigit()).foregroundStyle(Theme.accent)
+            Text(r.isQuick ? Focus.label(max(1, r.actualMinutes)) : "\(max(r.finished, units(r)))").font(.system(size: 44, weight: .heavy).monospacedDigit()).foregroundStyle(Theme.accent)
             VStack(alignment: .leading, spacing: 4) {
-                Text(r.isWork ? "\(r.finished > 0 ? "Done" : "Stopped"): \(r.title ?? "work") after \(Focus.label(max(1, r.actualMinutes)))"
+                Text(r.isQuick ? "\(r.quickTitle) for \(Focus.label(max(1, r.actualMinutes)))"
+                     : r.isWork ? "\(r.finished > 0 ? "Done" : units(r) > 0 ? "\(units(r)) done, some left" : "Stopped"): \(r.title ?? "work") after \(Focus.label(max(1, r.actualMinutes)))"
                               : "Session over: \(r.finished) of \(r.picked) done in \(r.actualMinutes) min").font(.app(.headline))
                 Text("\(r.focusPercent)% focused (\(durationString(seconds: r.distractingSeconds + r.awaySeconds)) away or distracted) · ×\(String(format: "%g", Focus.multiplier(r.focusPercent))) · +\(r.points) points")
                     .font(.app(.caption)).foregroundStyle(.secondary)
@@ -462,6 +482,86 @@ struct FocusView: View {
         .overlay(RoundedRectangle(cornerRadius: Theme.radius).strokeBorder(Theme.accent.opacity(0.3)))
     }
 
+    /// How many of a task's several times a session finished (0 for other tasks).
+    private func units(_ s: FocusSession) -> Int {
+        s.finishedIds.filter { id in
+            id.contains("#") && (id.split(separator: "|").first.flatMap { UUID(uuidString: String($0)) }.flatMap(store.task)?.timesCount ?? 1) > 1
+        }.count
+    }
+
+    // MARK: Quick focus
+
+    /// One click starts it.
+    private var quickSetup: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if let r = focus.result { result(r) }
+            Card {
+                VStack(alignment: .leading, spacing: 14) {
+                    SectionTitle(text: "How long?", symbol: "timer")
+                    HStack(spacing: 8) {
+                        Button("No limit") { quickMinutes = 0 }.buttonStyle(.bordered).tint(quickMinutes == 0 ? .accentColor : nil)
+                        ForEach(store.settings.focusLengths, id: \.self) { m in
+                            Button(Focus.label(m)) { quickMinutes = m }.buttonStyle(.bordered).tint(quickMinutes == m ? .accentColor : nil)
+                        }
+                    }
+                    TextField("What is it? (optional)", text: $quickTitle).textFieldStyle(.roundedBorder).frame(maxWidth: 420)
+                    HStack(alignment: .top, spacing: 12) {
+                        QuickCard(medium: .paper, detail: "For writing or reading on paper. The clock stays on the screen, and the display is kept on. Being idle does not pause the session. Time in distracting apps lowers your focus score.") { startQuick(.paper) }
+                        QuickCard(medium: .offscreen, detail: "For anything away from the screen. The display turns off after 4 seconds. Using the Mac is counted as away, except for the first 10 seconds each time. A sound plays when the time is up.") { startQuick(.offscreen) }
+                    }
+                    Toggle("Block distracting apps and websites during it", isOn: $focus.workBlocks)
+                    Text("No tasks are attached. Every 5 minutes gives 2 points, and paused time is not counted. Staying 90% focused multiplies the points by 1.5 (75% by 1.25).")
+                        .font(.app(.caption)).foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+    private func startQuick(_ m: FocusMedium) {
+        focus.startQuick(m, title: quickTitle, minutes: quickMinutes > 0 ? quickMinutes : nil)
+        quickTitle = ""
+    }
+
+    private var quickRunning: some View {
+        let dark = focus.medium == .offscreen
+        return VStack(alignment: .leading, spacing: 14) {
+            Label((focus.medium?.title ?? "Quick focus").uppercased(), systemImage: focus.medium?.symbol ?? "bolt")
+                .font(.app(.caption).weight(.bold)).tracking(1.2).foregroundStyle(.secondary)
+            if !focus.quickTitle.isEmpty {
+                Text(focus.quickTitle).font(Theme.heading(34, .bold)).fixedSize(horizontal: false, vertical: true)
+            }
+            RunningGameLine()
+            Text(focus.clock).font(.system(size: 120, weight: .bold).monospacedDigit()).minimumScaleFactor(0.5).lineLimit(1)
+                .foregroundStyle(focus.isPaused ? Color.secondary : .primary)
+            if focus.isPaused {
+                Label("Paused for \(focus.pauseClock)", systemImage: "pause.fill").font(.app(.callout).weight(.semibold)).foregroundStyle(.orange)
+            } else {
+                Text("\(focus.noLimit ? "No limit" : "\(Focus.label(focus.minutes)) session") · \(focus.focusPercent)% focused"
+                     + (focus.awaySeconds + focus.distractingSeconds > 0 ? " · \(durationString(seconds: focus.awaySeconds + focus.distractingSeconds)) \(dark ? "on the Mac" : "in distracting apps")" : ""))
+                    .font(.app(.callout)).foregroundStyle(.secondary)
+                Text("+\(focus.timePointsSoFar) points for time so far").font(.app(.caption).monospacedDigit()).foregroundStyle(.green)
+            }
+            HStack(spacing: 10) {
+                pauseButton.controlSize(.large)
+                if !focus.noLimit { Button { focus.addFiveMinutes() } label: { Label("5 minutes", systemImage: "plus") }.controlSize(.large) }
+                if dark && !focus.isPaused { Button { focus.turnDisplayOff() } label: { Label("Turn the display off", systemImage: "moon") }.controlSize(.large) }
+                Toggle("Block distractions", isOn: $focus.workBlocks).toggleStyle(.checkbox)
+                Spacer()
+                Button("End", role: .destructive) { focus.end(quiet: true) }.controlSize(.large)
+            }
+            Label(dark ? "Using the Mac is counted as away, except for the first 10 seconds each time. Locking it or letting it sleep is not."
+                  : "Being idle does not pause the session, and the display is kept on. Time in distracting apps lowers your focus score.",
+                  systemImage: dark ? "moon" : "pencil.and.scribble")
+                .font(.app(.caption)).foregroundStyle(.secondary)
+            Divider()
+            FocusSoundCard(compact: true)
+        }
+        .padding(26)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: Theme.radius).fill(Color(nsColor: .controlBackgroundColor)))
+        .overlay(alignment: .leading) { Rectangle().fill(Theme.accent).frame(width: 4) }
+        .clipShape(RoundedRectangle(cornerRadius: Theme.radius))
+    }
+
     private func history(_ sessions: [FocusSession]) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             SectionTitle(text: "Recent sessions", symbol: "clock")
@@ -475,7 +575,8 @@ struct FocusView: View {
                             }
                             .frame(width: 64, alignment: .leading)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text((s.isWork ? "\(s.finished > 0 ? "Finished" : "Worked on") “\(s.title ?? "a task")” for \(Focus.label(max(1, s.actualMinutes)))"
+                                Text((s.isQuick ? "\(s.quickTitle) for \(Focus.label(max(1, s.actualMinutes)))"
+                                      : s.isWork ? "\(s.finished > 0 ? "Finished" : units(s) > 0 ? "Finished \(units(s)) of" : "Worked on") “\(s.title ?? "a task")” for \(Focus.label(max(1, s.actualMinutes)))"
                                               : "\(s.finished) of \(s.picked) done in \(s.actualMinutes) min")
                                      + (s.bonusCount > 0 ? " · \(s.bonusCount) bonus" : "")).lineLimit(1)
                                 Text("\(s.focusPercent)% focused\(s.distractingSeconds > 0 ? " · \(durationString(seconds: s.distractingSeconds)) in distracting apps" : "") · \(s.device == "mac" ? "Mac" : "Web")")
@@ -738,6 +839,35 @@ struct FocusLengthPicker: View {
     }
 }
 
+/// A way to start a quick session: one click and it's on.
+struct QuickCard: View {
+    let medium: FocusMedium
+    let detail: String
+    let start: () -> Void
+    @State private var hovering = false
+    var body: some View {
+        Button(action: start) {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: medium.symbol).font(.system(size: 18, weight: .semibold)).foregroundStyle(Theme.accent)
+                    .frame(width: 38, height: 38)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(Theme.accent.opacity(0.14)))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Start: \(medium.title.lowercased())").fontWeight(.semibold)
+                    Text(detail).font(.app(.caption)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            .background(RoundedRectangle(cornerRadius: Theme.radius).fill(hovering ? Theme.accent.opacity(0.08) : .clear))
+            .overlay(RoundedRectangle(cornerRadius: Theme.radius).strokeBorder(hovering ? Theme.accent : Color.primary.opacity(0.14)))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+    }
+}
+
 /// A task you can start working on (Focus › Work): one click and it's on.
 struct WorkPickRow: View {
     let occ: Occurrence
@@ -754,8 +884,9 @@ struct WorkPickRow: View {
                         if t.isBonus { Label("+\(Bonus.points) · \(t.bonusSummary)", systemImage: "star.fill").foregroundStyle(.yellow) }
                         if let p = t.priorityLevel { Label(p.title, systemImage: p.symbol).foregroundStyle(p.color) }
                         if let h = t.hardnessLevel { HardnessMeter(level: h, height: 9) }
-                        if let m = t.typicalMinutes { Label("usually \(TaskStats.format(m))", systemImage: "stopwatch") }
-                        if occ.isOverdue { Text("Overdue").foregroundStyle(.red) }
+                        if occ.times > 1 { TimesTag(occ: occ) }
+                        if let m = t.typicalMinutes { Label("usually \(TaskStats.format(m))\(occ.times > 1 ? " each" : "")", systemImage: "stopwatch") }
+                        if occ.isOverdue { Text("Overdue").foregroundStyle(.red) } else if t.isPastDue { Text("Past due").foregroundStyle(.red) }
                         if let s = occ.start { Label(timeString(s), systemImage: "clock") }
                     }
                     .font(.app(.caption)).foregroundStyle(.secondary).labelStyle(CompactLabelStyle())

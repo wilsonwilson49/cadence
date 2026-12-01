@@ -72,6 +72,8 @@ final class NagEngine: ObservableObject {
             blocker.reason = "until you finish “\(st.task.title)”"
         } else if model.focus.isWorking, model.focus.workBlocks, !model.focus.isPaused, let o = model.focus.workOccurrence {
             blocker.reason = "while you work on “\(o.task.title)”"
+        } else if model.focus.isQuick, model.focus.workBlocks, !model.focus.isPaused {
+            blocker.reason = "during your quick session"
         } else if s.blockDuringFocus && model.focus.running && !model.focus.isPaused {
             blocker.reason = "during your focus session"
         } else if s.blockDuringFocus, let r = model.study.run, !r.paused {

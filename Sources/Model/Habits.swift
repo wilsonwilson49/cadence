@@ -169,6 +169,9 @@ struct FocusSession: Codable, Identifiable, Hashable {
     var title: String?
     var occurrenceID: String?
     var isWork: Bool { mode == "work" }
+    /// "quick": no tasks in it, for work on paper or off screen (Focus › Quick focus). Only its time is scored.
+    var isQuick: Bool { mode == "quick" }
+    var medium: String?
     /// Bonus tasks finished during the session (each one is extra points), and which check-offs they were
     /// ("taskID|yyyy-MM-dd#n"). nil = none (and sessions from before bonus tasks).
     var bonus: Int?
@@ -180,6 +183,8 @@ struct FocusSession: Codable, Identifiable, Hashable {
     var pauses: [FocusPause]?
     /// Ticked as finished but not checked off yet: their points come with the check-off (see FocusCredit).
     var pendingIds: [String]?
+    /// Tasks done several times that still had some left ("taskID|round"): not part of a cleared list.
+    var partialIds: [String]?
     /// Picked before it started: the goal it's for (a FocusGoal's id), a challenge (FocusChallenge), and for the
     /// Estimate challenge the guess in minutes. `hard`: the task was high priority or rated Hard.
     var goal: String?
@@ -205,7 +210,7 @@ struct FocusSession: Codable, Identifiable, Hashable {
         mode = c.value(.mode, nil); title = c.value(.title, nil); occurrenceID = c.value(.occurrenceID, nil)
         bonus = c.value(.bonus, nil); bonusTitles = c.value(.bonusTitles, nil); bonusIds = c.value(.bonusIds, nil)
         pausedSeconds = c.value(.pausedSeconds, nil); pauses = c.value(.pauses, nil)
-        pendingIds = c.value(.pendingIds, nil); goal = c.value(.goal, nil); challenge = c.value(.challenge, nil)
+        pendingIds = c.value(.pendingIds, nil); partialIds = c.value(.partialIds, nil); medium = c.value(.medium, nil); goal = c.value(.goal, nil); challenge = c.value(.challenge, nil)
         guess = c.value(.guess, nil); hard = c.value(.hard, nil)
     }
 
@@ -245,8 +250,9 @@ enum Focus {
     /// 10 points per task finished in time and 15 per bonus task, ×1.5 at 90% focused (×1.25 at 75%),
     /// +20 for clearing the list (bonus tasks aren't part of the list). Same as focusPoints() on the web.
     static func multiplier(_ percent: Int) -> Double { percent >= 90 ? 1.5 : percent >= 75 ? 1.25 : 1 }
-    static func points(finished: Int, picked: Int, focusPercent: Int, bonus: Int = 0) -> Int {
-        Int((Double(finished * 10 + bonus * Bonus.points) * multiplier(focusPercent)).rounded()) + (picked > 0 && finished >= picked ? 20 : 0)
+    /// `items`: how many different things those are (a task done several times gives 10 points each time, but is one of the list).
+    static func points(finished: Int, picked: Int, focusPercent: Int, bonus: Int = 0, items: Int? = nil) -> Int {
+        Int((Double(finished * 10 + bonus * Bonus.points) * multiplier(focusPercent)).rounded()) + (picked > 0 && (items ?? finished) >= picked ? 20 : 0)
     }
     static func levelStart(_ l: Int) -> Int { 50 * (l - 1) * l }
     static func level(points: Int) -> (level: Int, into: Int, span: Int) {

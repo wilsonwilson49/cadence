@@ -1,4 +1,5 @@
 import AppKit
+import IOKit.pwr_mgt
 import SwiftUI
 
 /// Screen time, measured on this Mac: which app is in front while you're actually using the computer (not
@@ -176,8 +177,9 @@ final class FocusEngine: ObservableObject {
     /// The stretches of this session spent focusing so far (for the calendar).
     var liveSegments: [(start: Date, end: Date)] { FocusPause.segments(from: startedAt, to: pausedAt ?? now, pauses: pauses) }
 
-    enum Mode: String { case sprint, work }
+    enum Mode: String { case sprint, work, quick }
     /// Sprint: race the clock through a list. Work: one task, a clock counting up, until you complete it.
+    /// Quick: no tasks, for work on paper or off screen.
     @Published private(set) var mode: Mode = .sprint
     /// Work mode: the occurrence you're on ("taskID|yyyy-MM-dd").
     @Published private(set) var workID: String?
@@ -199,6 +201,32 @@ final class FocusEngine: ObservableObject {
     }
 
     var isWorking: Bool { running && mode == .work }
+
+    // Quick focus (FocusMedium).
+    var isQuick: Bool { running && mode == .quick }
+    @Published private(set) var medium: FocusMedium?
+    @Published private(set) var quickTitle = ""
+    /// No limit: the clock counts up until you end it.
+    @Published private(set) var noLimit = false
+    var isOffScreen: Bool { isQuick && medium == .offscreen }
+    /// Leaving the Mac (or its sleeping) doesn't pause it.
+    var keepsRunning: Bool { isQuick || isOffComputer }
+    /// Off screen: seconds of using the Mac since a minute without it (the first 10 aren't counted), and the last use.
+    private var useStreak = 0
+    private var lastUse = Date.distantPast
+    private var lastUseNudge = Date.distantPast
+    /// Keeps the display on (on paper) or the Mac awake (off screen, so the end can be heard).
+    private var awake: NSObjectProtocol?
+
+    /// Tasks done several times: the ones checked off during this session ("task|round#3"), and when the last one was.
+    @Published private(set) var units: [String] = []
+    private var unitMark = 0
+    /// Minutes on the current one: since the last one was checked off (or the start).
+    var unitMinutes: Int { max(1, Int((Double(max(0, elapsedSeconds - unitMark)) / 60).rounded())) }
+    /// The picked things that are done: ticked, or (done several times) all of them checked off.
+    var doneIDs: [String] {
+        picked.filter { id in finished.contains(id) || occurrence(id).map { $0.times > 1 && $0.isDone } == true }
+    }
     var workOccurrence: Occurrence? { workID.flatMap(occurrence) }
     /// Time spent so far, not counting pauses.
     var elapsedSeconds: Int { max(0, Int((pausedAt ?? now).timeIntervalSince(startedAt)) - pausedSeconds) }
@@ -246,6 +274,7 @@ final class FocusEngine: ObservableObject {
         pausedAt = from; now = t; distractingStreak = 0; lastPauseNudge = t
         pauseReason = reason; autoResume = reason != nil
         NoisePlayer.shared.session(on: false)
+        stayAwake(false)
     }
 
     /// Back to it: the break is left out of the time, and a sprint gets its paused minutes back.
@@ -256,13 +285,15 @@ final class FocusEngine: ObservableObject {
         endsAt = endsAt.addingTimeInterval(d)
         if d >= 1 { pauses.append(FocusPause(start: p, end: t, reason: pauseReason)) }
         pausedAt = nil; now = t; pauseReason = nil; autoResume = false; awaySinceInput = 0
+        useStreak = 0; lastUse = t
         NoisePlayer.shared.session(on: true)
+        if isQuick { stayAwake(true) }
     }
 
     /// The Mac is going to sleep: paused from your last input (moments ago if you closed the lid).
     private func willSleep() {
         sleeping = true
-        guard running, pausedAt == nil, !isOffComputer else { return }
+        guard running, pausedAt == nil, !keepsRunning else { return }
         pause(at: Date().addingTimeInterval(-min(Self.idle, Self.awayAfter)), reason: "sleep")
     }
 
@@ -273,7 +304,7 @@ final class FocusEngine: ObservableObject {
         guard autoResume, !sleeping, let p = pausedAt, Self.idle < 2, !engine.screenLocked, !engine.displayAsleep else { return }
         let away = Int(now.timeIntervalSince(p))
         let gone = away < 60 ? "less than a minute" : durationString(seconds: away)
-        let what = mode == .work ? "“\(workOccurrence?.task.title ?? "your task")”" : "your focus sprint"
+        let what = mode == .work ? "“\(workOccurrence?.task.title ?? "your task")”" : mode == .quick ? "your quick session" : "your focus sprint"
         if Double(away) <= Self.autoResumeLimit {
             resume(); autoResumedAt = now
             model.notifier.deliver(AlertContent(kind: .nudge, title: "Welcome back: \(what) is running again",
@@ -291,8 +322,8 @@ final class FocusEngine: ObservableObject {
         if isPaused { resume() } else if Date().timeIntervalSince(autoResumedAt) > 3 { pause() }
     }
     var clock: String {
-        if mode == .work {
-            let s = elapsedSeconds
+        if mode == .work || mode == .quick {
+            let s = mode == .work || noLimit ? elapsedSeconds : secondsLeft
             return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60) : String(format: "%d:%02d", s / 60, s % 60)
         }
         return String(format: "%d:%02d", secondsLeft / 60, secondsLeft % 60)
@@ -306,11 +337,71 @@ final class FocusEngine: ObservableObject {
         start(minutes: Focus.maxMinutes, picked: [occ.id], mode: .work)
     }
 
+    /// Quick focus: starts at once, with no tasks. `minutes` nil = no limit.
+    func startQuick(_ medium: FocusMedium, title: String = "", minutes: Int?) {
+        if running { end(quiet: true) }
+        result = nil
+        self.medium = medium; quickTitle = title.trimmingCharacters(in: .whitespacesAndNewlines); noLimit = minutes == nil
+        start(minutes: minutes ?? Focus.maxMinutes, picked: [], mode: .quick)
+        useStreak = 0; lastUse = Date(); lastUseNudge = .distantPast
+        stayAwake(true)
+        if medium == .offscreen { turnDisplayOff(after: 4) }
+    }
+
+    private func stayAwake(_ on: Bool) {
+        if let awake { ProcessInfo.processInfo.endActivity(awake); self.awake = nil }
+        guard on, let medium else { return }
+        awake = ProcessInfo.processInfo.beginActivity(options: medium == .paper ? [.idleDisplaySleepDisabled, .idleSystemSleepDisabled] : [.idleSystemSleepDisabled],
+                                                      reason: "Cadence quick focus")
+    }
+    /// (Never in a test copy.)
+    func turnDisplayOff(after seconds: Double = 0) {
+        guard !LaunchOptions.has("-dataDir") else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
+            guard let self, self.isOffScreen, !self.isPaused else { return }
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
+            p.arguments = ["displaysleepnow"]
+            try? p.run()
+        }
+    }
+    private func wakeDisplay() {
+        guard !LaunchOptions.has("-dataDir") else { return }
+        var id = IOPMAssertionID(0)
+        IOPMAssertionDeclareUserActivity("Cadence quick focus is over" as CFString, kIOPMUserActiveLocal, &id)
+    }
+
+    /// Off screen, using the Mac counts as away, except the first 10 seconds each time (to look at the clock, or stop).
+    /// A new time starts after a minute without it.
+    private func noteUse() {
+        guard Self.idle < 2 else { if now.timeIntervalSince(lastUse) > 60 { useStreak = 0 }; return }
+        useStreak += 1; lastUse = now
+        guard useStreak > 10 else { return }
+        awaySeconds += 1
+        if awaySeconds >= 20, now.timeIntervalSince(lastUseNudge) > 120 {
+            lastUseNudge = now
+            model.notifier.deliver(AlertContent(kind: .nudge, title: "This session is off screen", body: "The Mac is in use, and that time is counted as away. Pause or end the session if you need the Mac.",
+                                                symbol: "moon", tint: .pink), channels: [.banner])
+        }
+    }
+
+    // Tasks done several times: one checked off while a session on it runs counts for that session.
+    func noteUnits(_ t: PlanTask, ids: [String]) {
+        let tag = t.id.uuidString + "|"
+        guard running, picked.contains(where: { $0.hasPrefix(tag) }) else { return }
+        units += ids.filter { id in !model.store.focusSessions.contains { $0.finishedIds.contains(id) } }
+        unitMark = elapsedSeconds
+        finished.removeAll { $0.hasPrefix(tag) }
+        guard let id = picked.first(where: { $0.hasPrefix(tag) }), occurrence(id)?.isDone == true, isWorking || doneIDs.count >= picked.count else { return }
+        DispatchQueue.main.async { [weak self] in self?.end(quiet: true) }
+    }
+    func noteUnitBack(_ id: String) { if running { units.removeAll { $0 == id } } }
+
     /// Work mode's Complete: ends the session and opens the check-off, with the time already filled in.
     func completeWork() {
         guard isWorking, let id = workID else { return }
         let occ = workOccurrence
-        let taken = max(1, Int((Double(elapsedSeconds) / 60).rounded()))
+        let taken = unitMinutes   // (of a task done several times, the time since the last one was checked off)
         finished = [id]
         end(quiet: true)
         // The reflection comes up right away, over everything, until it's written.
@@ -319,7 +410,9 @@ final class FocusEngine: ObservableObject {
 
     func start(minutes: Int, picked: [String], mode: Mode = .sprint) {
         self.mode = mode
-        if mode == .sprint { workID = nil }
+        if mode != .work { workID = nil }
+        if mode != .quick { medium = nil; quickTitle = ""; noLimit = false }
+        units = []; unitMark = 0
         self.minutes = minutes; self.picked = picked; finished = []
         bonusTicks = []; bonusCredited = []
         pausedAt = nil; pausedSeconds = 0; pauses = []; pauseReason = nil; autoResume = false; awaySinceInput = 0
@@ -329,7 +422,7 @@ final class FocusEngine: ObservableObject {
         let settings = model.store.settings, task = mode == .work ? workOccurrence?.task : nil
         goal = settings.driveOn(.meaning) && !settings.focusGoal.isEmpty ? settings.focusGoal : nil
         challenge = settings.driveOn(.creativity) ? nextChallenge.flatMap { mode == .work || !$0.workOnly ? $0 : nil } : nil
-        guess = challenge == .estimate ? max(1, nextGuess ?? task?.typicalMinutes ?? 30) : nil
+        guess = challenge == .estimate ? max(1, nextGuess ?? (task?.typicalMinutes ?? 30) * max(1, workOccurrence?.unitsLeft ?? 1)) : nil
         hardTask = task.map { $0.priorityLevel == .high || ($0.hardnessLevel ?? 0) >= 4 } ?? false
         nextChallenge = nil; nextGuess = nil
         startedAt = Date(); endsAt = startedAt.addingTimeInterval(Double(minutes * 60)); now = startedAt
@@ -343,7 +436,7 @@ final class FocusEngine: ObservableObject {
 
     func toggleFinished(_ id: String) {
         if let i = finished.firstIndex(of: id) { finished.remove(at: i) } else { finished.append(id) }
-        if !picked.isEmpty && finished.count == picked.count { end() }   // cleared the list: stop the clock
+        if !picked.isEmpty && doneIDs.count >= picked.count { end() }   // cleared the list: stop the clock
     }
 
     func addFiveMinutes() { endsAt = endsAt.addingTimeInterval(300); minutes += 5 }
@@ -396,7 +489,7 @@ final class FocusEngine: ObservableObject {
         let previous = lastTickAt
         lastTickAt = now
         // The timer doesn't run while the Mac sleeps: a long gap is a sleep we didn't hear about.
-        if pausedAt == nil, !isOffComputer, now.timeIntervalSince(previous) > 60 { pause(at: previous, reason: "sleep") }
+        if pausedAt == nil, !keepsRunning, now.timeIntervalSince(previous) > 60 { pause(at: previous, reason: "sleep") }
         if let p = pausedAt {
             if autoResume { checkBack(); return }
             // On a break: nothing counts. A reminder every 10 minutes, in case it's turned into something else.
@@ -412,7 +505,7 @@ final class FocusEngine: ObservableObject {
         if now >= endsAt { end(); return }
         let engine = model.engine
         let away = engine.screenLocked || engine.displayAsleep
-        if !isOffComputer {
+        if !keepsRunning {
             // Left the computer: 5 minutes with no input pauses it, from the last input.
             let idle = Self.idle
             if idle < 2 && !away { awaySinceInput = 0 }
@@ -420,18 +513,19 @@ final class FocusEngine: ObservableObject {
         }
         if away {
             // Off the computer, a locked screen is just where it's meant to be.
-            if !isOffComputer { awaySeconds += 1; awaySinceInput += 1 }
+            if !keepsRunning { awaySeconds += 1; awaySinceInput += 1 }
             return
         }
+        if isOffScreen { noteUse(); return }
         let app = NSWorkspace.shared.frontmostApplication?.localizedName
         if model.screenTime.isDistracting(app) {
             distractingSeconds += 1; distractingStreak += 1
             // A nudge after 20 seconds in a distracting app, at most once a minute.
             if distractingStreak >= 20 && now.timeIntervalSince(lastNudge) > 60 {
                 lastNudge = now
-                let title = mode == .work ? "Back to “\(workOccurrence?.task.title ?? "your task")”" : "Back to focus: \(clock) left"
-                let body = mode == .work ? "\(clock) in. \(app ?? "This app") is on your distracting list."
-                                         : "\(finished.count) of \(picked.count) done. \(app ?? "This app") is on your distracting list."
+                let title = mode == .work ? "Back to “\(workOccurrence?.task.title ?? "your task")”" : mode == .quick ? "Back to \(FocusSession.quickTitle(quickTitle, medium?.rawValue))" : "Back to focus: \(clock) left"
+                let body = mode != .sprint ? "\(app ?? "This app") is on your distracting list."
+                                         : "\(doneIDs.count) of \(picked.count) done. \(app ?? "This app") is on your distracting list."
                 model.notifier.deliver(AlertContent(kind: .nudge, title: title, body: body, symbol: "scope", tint: .pink), channels: [.banner])
             }
         } else {
@@ -445,6 +539,7 @@ final class FocusEngine: ObservableObject {
         timer?.invalidate(); timer = nil
         running = false
         NoisePlayer.shared.session(on: false)
+        stayAwake(false)
         // Ended while paused: it ended when the break began.
         let end = min(pausedAt ?? Date(), endsAt)
         let elapsed = max(1, Int(end.timeIntervalSince(startedAt)) - pausedSeconds)
@@ -456,11 +551,22 @@ final class FocusEngine: ObservableObject {
         let actual = Int((Double(elapsed) / 60).rounded())
         // What's already checked off counts now; the rest waits for its check-off (see FocusCredit).
         let claimed = finished.compactMap(occurrence) + ticked
-        let standing = model.store.focusStanding(finished)
+        // (Of a task done several times, the ones checked off during the session count, and what's left is open.)
+        let unitTasks = Set(units.compactMap { $0.split(separator: "|").first.map(String.init) })
+        var standing = model.store.focusStanding(finished)
+        standing.done = standing.done.filter { !unitTasks.contains($0.split(separator: "|").first.map(String.init) ?? "") } + units
+        let partial = Set(units.filter { id in
+            let tag = id.split(separator: "|").first.map { "\($0)|" } ?? ""
+            return picked.first { $0.hasPrefix(tag) }.flatMap(occurrence)?.isDone != true
+        }.compactMap { $0.split(separator: "#").first.map(String.init) })
         var s = FocusSession(id: sessionID, startedAt: startedAt, endedAt: end, plannedMinutes: minutes,
                              actualMinutes: actual, picked: picked.count, finished: standing.done.count, points: 0)
         s.finishedIds = standing.done
-        s.finishedTitles = standing.done.compactMap { occurrence($0)?.task.title }
+        s.finishedTitles = standing.done.compactMap { id in id.split(separator: "|").first.flatMap { UUID(uuidString: String($0)) }.flatMap(model.store.task)?.title }
+        if !partial.isEmpty { s.partialIds = partial.sorted() }
+        s.finished = s.finishedItems()
+        let hadUnits = !units.isEmpty
+        units = []
         let pending = standing.pending + ticked.map(\.id)
         if !pending.isEmpty { s.pendingIds = pending }
         if !bonusCredited.isEmpty {
@@ -475,16 +581,29 @@ final class FocusEngine: ObservableObject {
             s.mode = "work"; s.occurrenceID = workID; s.title = workOccurrence?.task.title
             workID = nil
         }
+        if mode == .quick {
+            s.mode = "quick"; s.medium = medium?.rawValue; s.title = quickTitle.isEmpty ? nil : quickTitle
+        }
         s.goal = goal; s.challenge = challenge?.rawValue; s.guess = guess
         if challenge != nil, hardTask { s.hard = true }
         goal = nil; challenge = nil; guess = nil; hardTask = false
-        // Work sessions also score the time spent, like study sessions; sprints score what they finish.
-        s.points = (mode == .work ? Focus.studyPoints(minutes: actual, focusPercent: percent) : 0) + s.finishScore(model.store.isBonusOccurrence)
+        // Work and quick sessions also score the time spent, like study sessions; sprints score what they finish.
+        s.points = (s.scoresTime ? Focus.studyPoints(minutes: actual, focusPercent: percent) : 0) + s.finishScore(model.store.isBonusOccurrence)
         // Under a minute of work (picked by mistake, switched straight away) isn't worth a record.
-        if mode == .work && elapsed < 60 && finished.isEmpty && extras.isEmpty { mode = .sprint; return }
+        if s.scoresTime && elapsed < 60 && finished.isEmpty && !hadUnits && extras.isEmpty { mode = .sprint; medium = nil; return }
         model.store.saveFocusSession(s)
         result = s
+        let quick = mode == .quick, dark = medium == .offscreen
+        if quick { mode = .sprint; medium = nil }
         if quiet { return }
+        if quick {
+            // Nobody is looking at the screen: it makes a sound, and the display comes on.
+            if dark { wakeDisplay() }
+            model.notifier.deliver(AlertContent(kind: .nudge, title: "Time is up: \(s.quickTitle)", body: "\(actual) min · \(percent)% focused · +\(s.points) points.", symbol: "scope", tint: .pink),
+                                   channels: model.store.settings.defaultChannels.union([.notification, .sound]))
+            model.screen = .focus
+            return
+        }
         // Time's up: the reflections for what you finished come up right away, over everything, until they're written.
         model.walls.reflect(on: claimed)
         model.notifier.deliver(AlertContent(kind: .nudge, title: "Focus session over: \(finished.count) ticked\(extras.isEmpty ? "" : " + \(extras.count) bonus")",

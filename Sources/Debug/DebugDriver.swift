@@ -15,6 +15,37 @@ import SwiftUI
 /// The app writes "<title> <windowNumber>" lines to <dataDir>/windows.txt for `screencapture -l`.
 @MainActor
 enum DebugDriver {
+    private static func timesTest(_ model: AppModel) {
+        var lastInput = Date()
+        FocusEngine.idleOverride = { Date().timeIntervalSince(lastInput) }
+        let f = model.focus, st = model.store, text = (0..<20).map { "word\($0)" }.joined(separator: " ")
+        func say(_ s: String) { print(s); fflush(stdout) }
+        func at(_ s: Double, _ step: @escaping () -> Void) { DispatchQueue.main.asyncAfter(deadline: .now() + s, execute: step) }
+        var t = PlanTask(title: "Problems", startDate: Date().startOfDay, channels: []).withDefaults(st.settings)
+        t.times = 3
+        func occ() -> Occurrence { Occurrence(task: st.task(t.id)!, day: Date().startOfDay) }
+        at(1) { st.upsert(t); f.startWork(occ()); say("work: \(f.isWorking)") }
+        at(3) { st.completeSome(occ(), reflections: [text]); say("one: \(occ().unitsDone) of 3, units \(f.units.count), still working \(f.isWorking)") }
+        at(4) { st.takeBack(occ()); say("taken back: units \(f.units.count)"); st.completeSome(occ(), reflections: [text, text]); say("two: \(occ().unitsDone) of 3, units \(f.units.count)") }
+        at(5) { f.end(quiet: true); let r = f.result!; say("stopped: finished \(r.finished), ids \(r.finishedIds.count), partial \(r.partialIds?.count ?? 0), points \(r.points) (expect 0, 2, 1, 30)") }
+        at(6) { f.startWork(occ()) }
+        at(8) { st.completeSome(occ(), reflections: [text]) }
+        at(9) { let r = f.result!; say("last one: running \(f.running), finished \(r.finished), points \(r.points) (expect false, 1, 35)") }
+        at(10) { f.startQuick(.paper, title: "Essay", minutes: nil); lastInput = Date().addingTimeInterval(-600); say("paper: quick \(f.isQuick), clock \(f.clock)") }
+        at(13) { say("paper, 10 min without input: paused \(f.isPaused), away \(f.awaySeconds) (expect false, 0)"); f.end(quiet: true); say("under a minute: saved \(st.focusSessions.contains { $0.isQuick }) (expect false)") }
+        at(14) { f.startQuick(.offscreen, minutes: 1); say("off screen \(f.isOffScreen), clock \(f.clock)") }
+        let use = Timer(timeInterval: 0.5, repeats: true) { _ in lastInput = Date() }
+        at(15) { RunLoop.main.add(use, forMode: .common) }
+        at(22) { say("7 s of use: away \(f.awaySeconds) (expect 0)") }
+        at(31) { use.invalidate(); lastInput = Date().addingTimeInterval(-5); say("16 s of use: away \(f.awaySeconds) (expect about 6)") }
+        at(40) { say("9 s later: away \(f.awaySeconds) (no more), paused \(f.isPaused)") }
+        at(76) {
+            let r = f.result
+            say("time up: running \(f.running), mode \(r?.mode ?? "-"), medium \(r?.medium ?? "-"), \(r?.focusPercent ?? -1)%, title \(r?.quickTitle ?? "-"), saved \(st.focusSessions.contains { $0.isQuick })")
+            exit(0)
+        }
+    }
+
     private static func awayTest(_ model: AppModel) {
         var lastInput = Date()
         FocusEngine.idleOverride = { Date().timeIntervalSince(lastInput) }
@@ -192,6 +223,44 @@ enum DebugDriver {
                 if LaunchOptions.has("-pauseDemo") { DispatchQueue.main.asyncAfter(deadline: .now() + 4) { model.focus.pause() } }
             }
         }
+        // -timesDemo [today|reflect|edit|work|quick|paper]: a task done 5 times (2 done), an ordinary one and one carried
+        // over, then that screen.
+        if let mode = LaunchOptions.value("-timesDemo") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                let today = Date().startOfDay
+                if !model.store.tasks.contains(where: { $0.title == "Geometry problems" }) {
+                    var g = PlanTask(title: "Geometry problems", startDate: today, channels: []).withDefaults(model.store.settings)
+                    g.times = 5
+                    model.store.tasks += [g, PlanTask(title: "Email the coach", startDate: today, channels: []).withDefaults(model.store.settings),
+                                          PlanTask(title: "Return the library book", startDate: today.adding(days: -2), channels: []).withDefaults(model.store.settings)]
+                    let text = "The angle chase took a while, but drawing the circle through the three points made the last step easy to see today."
+                    model.store.completeSome(Occurrence(task: g, day: today), reflections: [text, text], minutes: 24)
+                }
+                guard let t = model.store.tasks.first(where: { $0.title == "Geometry problems" }) else { return }
+                let o = Occurrence(task: t, day: today)
+                switch mode {
+                case "reflect": model.screen = .today; model.beginReflection(o)
+                case "edit": model.newTask()
+                case "form", "editor":
+                    // (In a window of its own: a sheet can't be captured.)
+                    let view = mode == "form" ? AnyView(ReflectionForm(occurrence: o, minWords: 20, initialMinutes: 45, onSubmit: { _, _ in }, onCancel: {}))
+                        : AnyView(TaskEditor(task: { var n = PlanTask(title: "Geometry problems", startDate: today, channels: model.store.settings.defaultChannels).withDefaults(model.store.settings); n.times = 5; return n }(), isNew: true))
+                    let host = NSHostingController(rootView: view.environmentObject(model).environmentObject(model.store).environmentObject(model.google).environmentObject(model.sync))
+                    host.sizingOptions = .preferredContentSize
+                    let w = NSPanel(contentViewController: host)
+                    w.styleMask = [.titled, .nonactivatingPanel]
+                    w.setFrameOrigin(NSPoint(x: 60, y: 100))
+                    w.orderFrontRegardless()
+                    menuWindow = w
+                case "work": model.screen = .focus; model.focus.startWork(o)
+                case "quick": model.screen = .focus   // (with -focusMode quick)
+                case "paper": model.screen = .focus; model.focus.startQuick(.paper, title: "Essay outline", minutes: 25)
+                default: model.screen = .today
+                }
+            }
+        }
+        // -timesTest: units checked off during work, and what counts as away in quick sessions (prints and quits).
+        if LaunchOptions.has("-timesTest") { timesTest(model) }
         // -bonusDemo [edit|sprint|work]: adds bonus tasks (once; every day up to twice, done once today; back two weeks
         // after it's done, 4 times), then shows
         // Today, a new bonus task in the editor, a sprint with the push-ups ticked twice, or work mode on one.

@@ -51,17 +51,25 @@ extension FocusSession {
     var challengeMet: Bool { challengeKind?.met(self) ?? false }
     var challengePoints: Int { challengeMet ? challengeKind?.points ?? 0 : 0 }
 
+    private static func base(_ id: String) -> String { id.split(separator: "#", maxSplits: 1).first.map(String.init) ?? id }
+    /// How many of its finished things are finished for good: a task done several times isn't while some are left.
+    func finishedItems(_ isBonus: (String) -> Bool = { _ in false }) -> Int {
+        let open = Set(partialIds ?? [])
+        return Set(finishedIds.filter { !isBonus($0) }.map(Self.base)).filter { !open.contains($0) }.count
+    }
+
     /// What a session's finished things (and its challenge) are worth. Time points are separate.
     func finishScore(_ isBonus: (String) -> Bool) -> Int {
         let done = finishedIds.filter { !isBonus($0) }.count
         let bonus = (bonusIds ?? []).count + finishedIds.count - done
         let pickedCount = isWork && occurrenceID.map(isBonus) == true ? 0 : picked
-        return Focus.points(finished: done, picked: pickedCount, focusPercent: focusPercent, bonus: bonus) + challengePoints
+        return Focus.points(finished: done, picked: pickedCount, focusPercent: focusPercent, bonus: bonus, items: finishedItems(isBonus)) + challengePoints
     }
 
-    /// One thing moved: to finished (checked off, under `as` if its key changed), pending or dropped.
-    func moving(_ id: String, to standing: Standing, as newID: String? = nil, title: String? = nil, isBonus: (String) -> Bool) -> FocusSession {
-        let newID = newID ?? id, main = isWork && occurrenceID == id
+    /// One thing moved: to finished (checked off, under `as` if its key changed; several ids for a task done several
+    /// times, with `partial` while some of them are left), pending (under `as`) or dropped.
+    func moving(_ id: String, to standing: Standing, as newIDs: [String]? = nil, title: String? = nil, partial: Bool = false, isBonus: (String) -> Bool) -> FocusSession {
+        let names = newIDs ?? [id], main = isWork && occurrenceID == id, bonusThing = isBonus(id)
         func without(_ list: [String], _ x: String?) -> [String] {
             var l = list
             if let x, let i = l.firstIndex(of: x) { l.remove(at: i) }
@@ -71,15 +79,27 @@ extension FocusSession {
         var pending = without(pendingIds ?? [], id), bonusList = bonusIds ?? [], bonusNames = bonusTitles ?? []
         if n.finishedIds.contains(id) { n.finishedIds = without(n.finishedIds, id); n.finishedTitles = without(n.finishedTitles, title) }
         if bonusList.contains(id) { bonusList = without(bonusList, id); bonusNames = without(bonusNames, title) }
+        var open = partialIds ?? []
+        func setOpen(_ x: String, _ on: Bool) {
+            if on { if !open.contains(x) { open.append(x) } } else { open.removeAll { $0 == x } }
+        }
         switch standing {
         case .finished:
-            if main || !isBonus(id) { n.finishedIds.append(newID); if let title { n.finishedTitles.append(title) } }
-            else { bonusList.append(newID); if let title { bonusNames.append(title) } }
-            if main { n.occurrenceID = newID }
-        case .pending: pending.append(id)
+            for x in names {
+                if main || !bonusThing { n.finishedIds.append(x); if let title { n.finishedTitles.append(title) } }
+                else { bonusList.append(x); if let title { bonusNames.append(title) } }
+                setOpen(Self.base(x), partial)
+            }
+        case .pending: if !pending.contains(names[0]) { pending.append(names[0]) }
         case .dropped: break
         }
-        n.finished = n.finishedIds.count
+        // One of a task's several times taken back: the rest of them still count.
+        if standing != .finished, !bonusThing, id.contains("#") {
+            setOpen(Self.base(id), n.finishedIds.contains { Self.base($0) == Self.base(id) })
+        }
+        if main, standing != .dropped, names.count == 1 { n.occurrenceID = names[0] }
+        n.partialIds = open.isEmpty ? nil : open
+        n.finished = n.finishedItems()
         n.bonusIds = bonusList.isEmpty ? nil : bonusList
         n.bonusTitles = bonusList.isEmpty ? nil : bonusNames
         n.bonus = bonusList.isEmpty ? nil : bonusList.count
@@ -89,23 +109,70 @@ extension FocusSession {
     }
 }
 
+/// Quick focus: a session with no tasks in it, for work away from the keyboard. Same as MEDIUMS on the web.
+enum FocusMedium: String, CaseIterable, Identifiable {
+    case paper, offscreen
+    var id: String { rawValue }
+    var title: String { self == .paper ? "On paper" : "Off screen" }
+    var symbol: String { self == .paper ? "pencil.and.scribble" : "moon" }
+}
+
+extension FocusSession {
+    /// "Essay outline (on paper)", or "On paper".
+    static func quickTitle(_ title: String?, _ medium: String?) -> String {
+        let m = medium.flatMap(FocusMedium.init(rawValue:))?.title ?? "Quick focus"
+        guard let title, !title.isEmpty else { return m }
+        return "\(title) (\(m.lowercased()))"
+    }
+    var quickTitle: String { Self.quickTitle(title, medium) }
+    /// Work and quick sessions score the time spent; sprints score what they finish.
+    var scoresTime: Bool { isWork || isQuick }
+}
+
 extension Store {
     func isBonusOccurrence(_ id: String) -> Bool {
         id.split(separator: "|").first.flatMap { UUID(uuidString: String($0)) }.flatMap(task)?.isBonus == true
     }
 
     /// Something from a focus session was checked off (finished), unchecked (pending) or not finished after all
-    /// (dropped): its session's points follow.
-    func focusMove(_ id: String, to standing: FocusSession.Standing, as newID: String? = nil) {
+    /// (dropped): its session's points follow. One check-off is credited once, to the newest session that's waiting for
+    /// it; `as` lists the ids of a task's several times, and with more sessions waiting each gets one. `settled`:
+    /// nothing is left of it, so no session waits for it any more.
+    func focusMove(_ id: String, to standing: FocusSession.Standing, as newIDs: [String]? = nil, settled: Bool = true) {
         let title = id.split(separator: "|").first.flatMap { UUID(uuidString: String($0)) }.flatMap(task)?.title
-        for s in focusSessions {
+        func move(_ s: FocusSession, _ to: FocusSession.Standing, _ ids: [String]?, partial: Bool = false) {
+            saveFocusSession(s.moving(id, to: to, as: ids, title: title, partial: partial, isBonus: isBonusOccurrence))
+        }
+        let list = sortedFocusSessions.filter { s in
             let credited = s.finishedIds.contains(id) || (s.bonusIds ?? []).contains(id), waiting = (s.pendingIds ?? []).contains(id)
             switch standing {
-            case .finished: if !waiting { continue }
-            case .pending: if !credited { continue }
-            case .dropped: if !credited && !waiting { continue }
+            case .finished: return waiting
+            case .pending: return credited
+            case .dropped: return credited || waiting
             }
-            saveFocusSession(s.moving(id, to: standing, as: newID, title: title, isBonus: isBonusOccurrence))
+        }
+        switch standing {
+        case .dropped: for s in list { move(s, .dropped, nil) }
+        case .pending: if let s = list.first { move(s, .pending, newIDs) }
+        case .finished:
+            let ids = newIDs ?? [id], got = min(list.count, ids.count)
+            for (i, s) in list.enumerated() {
+                if i < got { move(s, .finished, i == 0 ? Array(ids[(got - 1)...]) : [ids[i - 1]], partial: i > 0 || !settled) }
+                else if settled { move(s, .dropped, nil) }
+            }
+        }
+    }
+
+    /// Before November 29, 2026 a session gave its points as soon as something was ticked. Whatever was ticked then and
+    /// never checked off loses them, as it does now. (Nothing is left to change after the first time.)
+    func correctEarlySessions() {
+        guard let since = DateKey.date("2026-11-29") else { return }
+        for s in focusSessions where s.startedAt < since {
+            for id in s.finishedIds {
+                let parts = id.split(separator: "|").map(String.init)
+                guard parts.count == 2, let uuid = UUID(uuidString: parts[0]), let t = task(uuid), t.completions[parts[1]] == nil else { continue }
+                focusMove(id, to: .dropped)
+            }
         }
     }
 
@@ -130,7 +197,10 @@ extension Store {
         for id in ids {
             let parts = id.split(separator: "|").map(String.init)
             guard parts.count == 2, let uuid = UUID(uuidString: parts[0]), let t = task(uuid) else { continue }
-            if t.completions[parts[1]] != nil { done.append(id) } else if t.missed?[parts[1]] == nil { pending.append(id) }
+            if t.completions[parts[1]] != nil {
+                // (Done several times: what it was ticked for is its last time.)
+                done.append(t.timesCount > 1 ? DateKey.date(parts[1]).map { t.unitID(on: $0, t.timesCount) } ?? id : id)
+            } else if t.missed?[parts[1]] == nil { pending.append(id) }
         }
         return (done, pending)
     }

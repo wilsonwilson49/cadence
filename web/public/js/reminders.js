@@ -188,7 +188,8 @@ function reminderContent(occ, offset) {
     body = offset >= 1440 ? `Coming up ${M.fmtDay(occ.day, { weekday: 'long' })}` : "On today's checklist";
   }
   // Long-term and until-done tasks say where they stand, since they come back every day.
-  const plan = M.isUntilDone(occ.task) || M.isLongTerm(occ.task) ? ` · ${M.planSummary(occ.task)}` : '';
+  const plan = M.isDayTask(occ.task) ? (M.isOngoing(occ) ? ` · ${M.carryLabel(occ.task, occ.day)}` : '')
+    : M.isUntilDone(occ.task) || M.isLongTerm(occ.task) ? ` · ${M.planSummary(occ.task)}` : '';
   return { kind: 'task', title: occ.task.title, body: `${body}${plan}. Check it off with a reflection when you're done.`,
     tint: M.COLORS[occ.task.color] || '#0a84ff', occurrence: occ, tag: occ.id };
 }

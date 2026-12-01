@@ -18,9 +18,8 @@ struct TodayView: View {
         // Project subtasks on today's list count in the ring too (see the "On today" setting).
         let proj = store.projectToday()
         let projDone = proj.filter { $0.item?.isDone == true }.count
-        let done = all.filter(\.isDone).count + projDone
-        let settled = all.filter(\.isResolved).count + projDone
-        let total = all.count + proj.count
+        let n = DayCount(all)
+        let done = n.done + projDone, settled = n.settled + projDone, total = n.total + proj.count
         let events = schedule(on: today, store: store, google: google)
 
         ScrollView {
@@ -63,9 +62,9 @@ struct TodayView: View {
 
                 // Tasks that stay on until you do them get their own section, apart from what's on for today.
                 let shown = counted.filter { o in !overdue.contains { $0.id == o.id } }
-                let habits = shown.filter { $0.isHabit && !$0.isUntilDone }
-                let daily = shown.filter { !$0.isHabit && !$0.isUntilDone }
-                let ongoing = shown.filter(\.isUntilDone)
+                let habits = shown.filter { $0.isHabit && !$0.isOngoing }
+                let daily = shown.filter { !$0.isHabit && !$0.isOngoing }
+                let ongoing = shown.filter(\.isOngoing)
                 VStack(alignment: .leading, spacing: 6) {
                     SectionTitle(text: "Today's checklist", symbol: "checklist", count: daily.count)
                     Card {
@@ -236,7 +235,7 @@ struct TodayView: View {
     private func addQuick() {
         let title = quickAdd.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { return }
-        store.upsert(PlanTask(title: title, startDate: Date().startOfDay, channels: store.settings.defaultChannels))
+        store.upsert(PlanTask(title: title, startDate: Date().startOfDay, channels: store.settings.defaultChannels).withDefaults(store.settings))
         quickAdd = ""
     }
 }
