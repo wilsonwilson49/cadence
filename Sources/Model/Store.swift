@@ -454,7 +454,7 @@ final class Store: ObservableObject {
     /// One-off tasks from earlier days that were never checked off.
     func overdue(today: Date = Date()) -> [Occurrence] {
         let t = today.startOfDay
-        return tasks.filter { $0.archived != true && !$0.isEvent && !$0.isBonus && !$0.isUntilDone && !$0.recurrence.isRepeating && $0.startDate.startOfDay < t && !$0.hasHistory && !$0.isWaiting }
+        return tasks.filter { $0.archived != true && !$0.isEvent && !$0.isBonus && !$0.isOptional && !$0.isUntilDone && !$0.recurrence.isRepeating && $0.startDate.startOfDay < t && !$0.hasHistory && !$0.isWaiting }
             .map { Occurrence(task: $0, day: $0.startDate.startOfDay) }
             .sorted { $0.day < $1.day }
     }
@@ -474,9 +474,10 @@ final class Store: ObservableObject {
     func countedToday(_ items: [Occurrence]? = nil, today: Date = Date()) -> [Occurrence] {
         (items ?? todayChecklist()).filter { $0.countsToday(window: settings.projectTodayDays, today: today) }
     }
-    /// Until-done items on the list that aren't due yet: shown apart, not counted.
+    /// Until-done items on the list that aren't due yet: shown apart, not counted. (Optional items and ones with no
+    /// deadline have their own lists, see Deadlines.swift.)
     func dueLater(_ items: [Occurrence]? = nil, today: Date = Date()) -> [Occurrence] {
-        (items ?? todayChecklist()).filter { !$0.countsToday(window: settings.projectTodayDays, today: today) }
+        (items ?? todayChecklist()).filter { !$0.countsToday(window: settings.projectTodayDays, today: today) && !$0.task.isOptional && !$0.task.isNoDeadline }
             .sorted { ($0.deadline ?? .distantFuture) < ($1.deadline ?? .distantFuture) }
     }
     func setUrgent(_ taskID: UUID, _ on: Bool) {

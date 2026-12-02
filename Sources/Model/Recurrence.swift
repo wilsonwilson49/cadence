@@ -141,7 +141,8 @@ extension PlanTask {
         let key = DateKey.string(d), from = DateKey.string(rep)
         if settledKeys.contains(where: { $0 >= from && $0 < key }) { return false }
         let today = Date().startOfDay
-        if d < today { return completions[key] != nil || missed?[key] != nil }
+        // An optional task leaves the list after its due date.
+        if d < today || optionalLapsed(on: d) { return completions[key] != nil || missed?[key] != nil }
         // An ordinary task is ahead only on its own day: it isn't on the days after until it's actually carried over.
         if d > today, isDayTask, d != startDate.startOfDay { return false }
         return true
@@ -222,6 +223,7 @@ extension PlanTask {
         guard archived != true, let rep = repStart(on: day) else { return false }
         if let raw = repStart(on: day, ignoringSkips: true), raw != rep { return false }
         let key = DateKey.string(day.startOfDay), from = DateKey.string(rep)
+        if optionalLapsed(on: day) { return completions[key] != nil || missed?[key] != nil }
         return !settledKeys.contains { $0 >= from && $0 < key }
     }
 

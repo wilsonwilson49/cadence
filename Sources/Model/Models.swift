@@ -238,6 +238,8 @@ struct PlanTask: Codable, Identifiable, Hashable {
     var place: String?
     /// Labels for grouping and finding tasks: lowercase, without "#". Same on the web.
     var tags: [String]?
+    /// Optional: on its day's list but never counted, overdue or past due (see Deadlines.swift). Same on the web.
+    var optional: Bool?
     /// Habit steps (subtasks): a small checklist that starts fresh each time the habit comes around.
     var steps: [HabitStep]?
     /// Occurrence key → the steps checked off that time.
@@ -267,7 +269,7 @@ struct PlanTask: Codable, Identifiable, Hashable {
     var finishedKey: String? { finish()?.key }
     /// An until-done task past its due date that still isn't finished.
     var isPastDue: Bool {
-        guard isUntilDone, !isCycle, !recurrence.isRepeating, let due = dueDate, finish() == nil else { return false }
+        guard isUntilDone, !isCycle, !isOptional, !recurrence.isRepeating, let due = dueDate, finish() == nil else { return false }
         return due.startOfDay < Date().startOfDay
     }
 
@@ -283,6 +285,7 @@ struct PlanTask: Codable, Identifiable, Hashable {
             return "Until done, back \(gap) later · round \(st.round) of \(st.times)"
         }
         if isDayTask { return finish().map { "Until done · \($0.missed ? "not done" : "finished")" } ?? "Until done" }
+        if isNoDeadline { return finish().map { "No deadline · \($0.missed ? "not done" : "finished")" } ?? "No deadline" }
         if isUntilDone {
             var base = "Every day until done"
             if recurrence.isRepeating {
@@ -327,9 +330,10 @@ struct Occurrence: Identifiable, Hashable {
     var isDone: Bool { !task.isEvent && task.completions[key] != nil }
     /// An until-done item's deadline for this day (see untilDoneDeadline).
     var deadline: Date? { task.untilDoneDeadline(on: day) }
-    /// On today's list and in its progress ring: everything, except an until-done item that isn't due within
-    /// `window` days (0 = due by tonight) and isn't urgent. Settled ones stay counted so the ring fills up.
+    /// On today's list and in its progress ring: everything, except optional items and an until-done item that isn't
+    /// due within `window` days (0 = due by tonight) and isn't urgent. Settled ones stay counted so the ring fills up.
     func countsToday(window: Int, today: Date = Date()) -> Bool {
+        if task.isOptional { return false }
         guard task.isUntilDone, !isEvent, !task.isUrgent, !isResolved, !isOverdue else { return true }
         guard window >= 0, let d = deadline else { return false }
         return d <= today.startOfDay.adding(days: window + 1)
@@ -349,7 +353,7 @@ struct Occurrence: Identifiable, Hashable {
         if day.isSameDay(home) { return true }
         return day.isToday && home < day.startOfDay
     }
-    var isOverdue: Bool { !task.isEvent && !isResolved && day < Date().startOfDay }
+    var isOverdue: Bool { !task.isEvent && !task.isOptional && !isResolved && day < Date().startOfDay }
 }
 
 // MARK: - Reflections

@@ -1,7 +1,8 @@
 import Foundation
 
-// Quick add: "Essay outline tomorrow 3pm for 45m !high x3 #school". The date, time, length, priority, number of times
-// and tags are taken out of what was typed; the rest is the title. English only. Same rules as parseQuickAdd in model.js.
+// Quick add: "Essay outline tomorrow 3pm for 45m !high x3 #school". The date, time, length, priority, number of times,
+// tags, "optional" and "someday" (no deadline) are taken out of what was typed; the rest is the title. English only.
+// Same rules as parseQuickAdd in model.js.
 
 struct QuickAdd {
     var title = ""
@@ -11,6 +12,8 @@ struct QuickAdd {
     var priority: String?
     var times: Int?
     var tags: [String] = []
+    var optional = false
+    var noDeadline = false
 
     private static let weekdays = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"]
     private static let months = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
@@ -55,6 +58,8 @@ struct QuickAdd {
                 : bangs == 3 ? "high" : bangs == 2 ? "medium" : "low"
             return true
         }
+        take(" \\(?optional\\)?(?= )") { _ in optional = true; return true }
+        take(" (?:someday|no deadline|no due date)(?= )") { _ in noDeadline = true; return true }
         take(" (?:[x×](\\d{1,2})|(\\d{1,2})[x×])(?= )") { g in
             let v = n(g[1] ?? g[2]); guard v >= 2 else { return false }; times = v; return true
         }
@@ -116,6 +121,8 @@ struct QuickAdd {
         if let durationMinutes { parts.append(TaskStats.format(durationMinutes)) }
         if let priority { parts.append("\(priority.prefix(1).uppercased())\(priority.dropFirst()) priority") }
         if let times { parts.append("\(times) times") }
+        if noDeadline { parts.append("No deadline") }
+        if optional { parts.append("Optional") }
         parts += tags.map { "#\($0)" }
         return parts.joined(separator: " · ")
     }
@@ -130,6 +137,8 @@ struct QuickAdd {
         t.times = times
         t.tags = tags.isEmpty ? nil : tags
         t.applyDefaults(settings)
+        if noDeadline { t.mode = "untilDone"; t.dueDate = nil }
+        if optional { t.optional = true }
         return t
     }
 }

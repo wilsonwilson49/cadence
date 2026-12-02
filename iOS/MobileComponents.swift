@@ -24,6 +24,8 @@ struct MobileRow: View {
             if t.isBonus {
                 Image(systemName: "star.fill").font(.system(size: 13)).foregroundStyle(.yellow).frame(width: 20, height: 20)
                     .accessibilityLabel("Bonus task")
+            } else if t.isOptional && !occ.isMissed {
+                Color.clear.frame(width: 20, height: 20)
             } else {
             Button { model.toggleMissed(occ) } label: {
                 RoundedRectangle(cornerRadius: 5)
@@ -52,6 +54,7 @@ struct MobileRow: View {
                         Label("Bonus · \(t.bonusSummary(on: occ.day))\(today > 0 && !occ.isDone && today != t.bonusRoundKeys(on: occ.day).count ? " · \(today)× today" : "")", systemImage: "star").lineLimit(1)
                     }
                     if let s = occ.start { Label(timeString(s), systemImage: "clock") }
+                    if t.isOptional { Label("Optional", systemImage: "circle.dashed") }
                     if occ.times > 1 { Text("\(occ.unitsDone) of \(occ.times)").monospacedDigit().fontWeight(.semibold).foregroundStyle(occ.unitsDone > 0 ? Theme.accent : .secondary) }
                     if occ.isOngoing && !occ.isResolved { Label(t.carryLabel(on: occ.day), systemImage: "flame").lineLimit(1) }
                     else if let p = t.isBonus ? t.bonusRepeatSummary : t.isDayTask ? nil : t.planSummary { Label(p, systemImage: "repeat").lineLimit(1) }
@@ -84,7 +87,7 @@ struct MobileRow: View {
             Button("Delete", role: .destructive) { confirmDelete = true }
             if occ.times > 1 && occ.unitsDone > 0 && !occ.isDone { Button("Undo one") { model.store.takeBack(occ) }.tint(.gray) }
             if t.canMove && !occ.isResolved { Button("Tomorrow") { model.store.move(occ, to: Date().startOfDay.adding(days: 1)) }.tint(.indigo) }
-            if t.isUntilDone && !occ.isResolved {
+            if t.isUntilDone && !occ.isResolved && !t.isOptional {
                 Button(t.isUrgent ? "Not urgent" : "Urgent") { model.store.setUrgent(t.id, !t.isUrgent) }.tint(.orange)
             }
             Button("Edit") { model.editing = model.store.task(t.id) ?? t }.tint(.blue)
@@ -457,20 +460,42 @@ struct EditorSheet: View {
                         }
                     }
                 }
+                if !task.isEvent && !task.isBonus && !task.isHabit {
+                    Section {
+                        Toggle(isOn: Binding(get: { task.optional == true }, set: { task.optional = $0 ? true : nil })) {
+                            Label("Optional", systemImage: "circle.dashed")
+                        }
+                    } footer: {
+                        Text(task.optional == true
+                             ? "It is listed under Optional and never counts in today's progress. If it is not done by its due date, it leaves your list and nothing is marked as missed."
+                             : "Turn this on for something worth doing that is not required.")
+                    }
+                }
                 if !task.isEvent && !task.isBonus && !task.isLongTerm && !task.isCycle {
                     Section {
                         Toggle(isOn: Binding(get: { task.isUntilDone }, set: { task.mode = $0 ? "untilDone" : nil })) {
                             Label("Keep it on my list until it's done", systemImage: "flame")
                         }
-                        if task.isUntilDone && !task.recurrence.isRepeating {
-                            Toggle("Has a due date", isOn: $hasDue)
-                            if hasDue { DatePicker("Due by", selection: $due, in: task.startDate..., displayedComponents: .date) }
+                        if task.isUntilDone && !task.recurrence.isRepeating && task.after == nil {
+                            Picker("Deadline", selection: Binding(get: { !hasDue ? 2 : due.isSameDay(task.startDate) ? 0 : 1 }, set: { v in
+                                hasDue = v != 2
+                                if v == 0 { due = task.startDate.startOfDay }
+                                if v == 1 && due.startOfDay <= task.startDate.startOfDay { due = task.startDate.adding(days: 7).startOfDay }
+                            })) {
+                                Text("Its day").tag(0)
+                                Text("Later").tag(1)
+                                Text("None").tag(2)
+                            }
+                            .pickerStyle(.segmented)
+                            if hasDue && !due.isSameDay(task.startDate) { DatePicker("Due by", selection: $due, in: task.startDate..., displayedComponents: .date) }
                         }
                     } footer: {
                         if task.isUntilDone {
                             Text(task.recurrence.isRepeating ? "Each one stays on your list until you finish it, or until the next one replaces it."
-                                 : hasDue && due.isSameDay(task.startDate) ? "It is due on its day. If it is not done by then, it stays on your list every day, marked “Past due”, until you check it off or mark it “didn't do it”."
-                                 : "It appears every day until you check it off or mark it “didn't do it”.")
+                                 : !hasDue ? "It has no deadline. It stays on your list from its date until you check it off or mark it “didn't do it”, and it is not counted in today's progress unless you mark it urgent."
+                                 : task.optional == true ? "It is on your list until its due date. If it is not done by then, it leaves the list."
+                                 : due.isSameDay(task.startDate) ? "It is due on its day. If it is not done by then, it stays on your list every day, marked “Past due”, until you check it off or mark it “didn't do it”."
+                                 : "It appears every day until you check it off or mark it “didn't do it”. It keeps going past the due date, marked “Past due”.")
                         }
                     }
                 }
@@ -487,7 +512,7 @@ struct EditorSheet: View {
                     }
                 }
                 }
-                if !task.isEvent && !task.isBonus {
+                if !task.isEvent && !task.isBonus && task.optional != true {
                     Section {
                         Picker("Keep after me", selection: Binding(get: { task.nagLevel }, set: { task.nag = $0 == .normal ? nil : $0.rawValue })) {
                             ForEach(NagLevel.allCases) { Text($0.title).tag($0) }
@@ -678,6 +703,8 @@ struct EditorSheet: View {
             }
             t.habit = h
         } else { t.habit = nil }
+        if t.optional == true && !t.isOptional { t.optional = nil }
+        if t.isOptional { t.nag = nil; t.nagEvery = nil }
         if t.isBonus {
             t.timeMinutes = nil; t.mode = nil; t.dueDate = nil; t.urgent = nil
             if t.cycleGapDays != nil && t.bonusMax != nil { t.recurrence = Recurrence(); t.cycleTimes = t.cycleTimes ?? 3 }

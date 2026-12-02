@@ -32,7 +32,8 @@ enum NagLevel: String, CaseIterable, Identifiable {
 }
 
 extension PlanTask {
-    var nagLevel: NagLevel { NagLevel(rawValue: nag ?? "") ?? .normal }
+    /// An optional task never keeps after you.
+    var nagLevel: NagLevel { isOptional ? .normal : NagLevel(rawValue: nag ?? "") ?? .normal }
     var nagMinutes: Int { max(1, nagEvery ?? 10) }
 }
 

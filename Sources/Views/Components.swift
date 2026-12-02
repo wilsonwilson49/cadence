@@ -199,6 +199,9 @@ struct ChecklistRow: View {
                 // Optional: there's nothing to miss, so no X box.
                 Image(systemName: "star.fill").font(.system(size: 11)).foregroundStyle(.yellow).frame(width: 18)
                     .help("Bonus task. It is optional, and finishing it during a focus session gives +\(Bonus.points) points.")
+            } else if occ.task.isOptional && !occ.isMissed {
+                // Optional: not doing it is fine, so there's no X box.
+                Color.clear.frame(width: 17, height: 17)
             } else {
                 MissButton(missed: occ.isMissed, dimmed: occ.isDone) {
                     if let onMiss { onMiss(occ) } else { model.toggleMissed(occ) }
@@ -234,6 +237,7 @@ struct ChecklistRow: View {
                         Label("Any time", systemImage: "sun.horizon")
                     }
                     if occ.times > 1 { TimesTag(occ: occ) }
+                    if occ.task.isOptional && !compact { Label("Optional", systemImage: "circle.dashed").help("Not counted in today's progress, and nothing is recorded if it isn't done.") }
                     // (An ordinary task on its own day needs no label; from the next day it says since when it's been on the list.)
                     if occ.isOngoing && !compact && !occ.isResolved {
                         Label(occ.task.carryLabel(on: occ.day), systemImage: "flame").lineLimit(1)
@@ -343,7 +347,7 @@ struct OccurrenceMenu: View {
     let occ: Occurrence
 
     var body: some View {
-        if occ.isUntilDone {
+        if occ.isUntilDone && !occ.task.isOptional {
             Button(occ.task.isUrgent ? "Not urgent (back to due later)" : "Mark urgent (on today's list)") { store.setUrgent(occ.task.id, !occ.task.isUrgent) }
             Divider()
         }
@@ -370,8 +374,11 @@ struct OccurrenceMenu: View {
             }
         } else if occ.isMissed {
             Button("Undo “didn't do it”") { store.unmiss(occ) }
-        } else if !occ.isDone {
+        } else if !occ.isDone && !occ.task.isOptional {
             Button("Didn't do it… (reflect on why)") { model.beginReflection(occ, missed: true) }
+        }
+        if !occ.isEvent && !occ.task.isBonus && !occ.task.isHabit {
+            Button(occ.task.isOptional ? "Make it required" : "Make it optional") { store.setOptional(occ.task.id, !occ.task.isOptional) }
         }
         Button("Edit task…") { model.edit(occ.task) }
         if occ.task.recurrence.isRepeating && !occ.task.isUntilDone && !occ.task.isBonus {

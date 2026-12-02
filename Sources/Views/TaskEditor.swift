@@ -146,6 +146,18 @@ struct TaskEditor: View {
                         .pickerStyle(.segmented)
                         LabeledContent("Hardness") { HardnessPicker(value: $task.hardness) }
                     }
+                    if !task.isBonus && !task.isHabit {
+                        Section {
+                            Toggle(isOn: Binding(get: { task.optional == true }, set: { task.optional = $0 ? true : nil })) {
+                                Label("Optional", systemImage: "circle.dashed")
+                            }
+                        } footer: {
+                            Text(task.optional == true
+                                 ? "It is listed under Optional and never counts in today's progress. If it is not done by its due date, it leaves your list and nothing is marked as missed."
+                                 : "Turn this on for something worth doing that is not required.")
+                                .font(.app(.caption)).foregroundStyle(.secondary)
+                        }
+                    }
                     Section {
                         Picker("Where it is done", selection: Binding(get: { task.workPlace?.rawValue ?? "" }, set: { task.setWorkPlace(FocusMedium(rawValue: $0)) })) {
                             Text("At the computer").tag("")
@@ -281,15 +293,23 @@ struct TaskEditor: View {
                         if task.isUntilDone {
                             Text(task.recurrence.isRepeating
                                  ? "Each one appears and reminds you every day until you check it off or mark it “didn't do it”, or until the next one replaces it."
-                                 : hasDue && dueDate.isSameDay(task.startDate)
+                                 : !hasDue
+                                 ? "It has no deadline. It stays on your list from its date until you check it off or mark it “didn't do it”, and it is not counted in today's progress unless you mark it urgent."
+                                 : task.optional == true
+                                 ? "It is on your list until its due date. If it is not done by then, it leaves the list."
+                                 : dueDate.isSameDay(task.startDate)
                                  ? "It is due on its day. If it is not done by then, it stays on your list every day, marked “Past due”, until you check it off or mark it “didn't do it”."
-                                 : "It appears and reminds you every day until you check it off or mark it “didn't do it”, and then it leaves the list.")
+                                 : "It appears and reminds you every day until you check it off or mark it “didn't do it”. It keeps going past the due date, marked “Past due”.")
                                 .font(.app(.caption)).foregroundStyle(.secondary)
                             if !task.recurrence.isRepeating {
-                                Toggle("Has a due date", isOn: $hasDue)
-                                if hasDue {
+                                Picker("Deadline", selection: deadlineChoice) {
+                                    Text("Its day").tag(0)
+                                    Text("A later day").tag(1)
+                                    Text("No deadline").tag(2)
+                                }
+                                .pickerStyle(.segmented)
+                                if hasDue && !dueDate.isSameDay(task.startDate) {
                                     DatePicker("Due by", selection: $dueDate, in: task.startDate..., displayedComponents: .date)
-                                    Text("It keeps going past the due date, marked “Past due”.").font(.app(.caption)).foregroundStyle(.secondary)
                                 }
                             }
                         }
@@ -337,7 +357,7 @@ struct TaskEditor: View {
 
                 }
 
-                if !task.isEvent && !task.isBonus {
+                if !task.isEvent && !task.isBonus && task.optional != true {
                     Section {
                         Picker("Keep after me", selection: Binding(get: { task.nagLevel }, set: { task.nag = $0 == .normal ? nil : $0.rawValue })) {
                             ForEach(NagLevel.allCases) { l in Label(l.title, systemImage: l.symbol).tag(l) }
@@ -845,6 +865,15 @@ struct TaskEditor: View {
         presetSaved = nil
     }
 
+    /// The Deadline choice of a one-off until-done task: 0 its day, 1 a later day, 2 no deadline.
+    private var deadlineChoice: Binding<Int> {
+        Binding(get: { !hasDue ? 2 : dueDate.isSameDay(task.startDate) ? 0 : 1 }, set: { v in
+            hasDue = v != 2
+            if v == 0 { dueDate = task.startDate.startOfDay }
+            if v == 1 && dueDate.startOfDay <= task.startDate.startOfDay { dueDate = task.startDate.adding(days: 7).startOfDay }
+        })
+    }
+
     /// The Repeats menu: a frequency, or one of the "keep reminding me" types.
     private var repeatChoice: Binding<String> {
         Binding(get: { task.isLongTerm ? "longTerm" : task.isCycle ? "cycle" : task.recurrence.frequency.rawValue }, set: { v in
@@ -914,6 +943,8 @@ struct TaskEditor: View {
             if h.style != "break" { h.app = nil; h.limitMinutes = nil }
             t.habit = h
         } else { t.habit = nil }
+        if t.optional == true && !t.isOptional { t.optional = nil }
+        if t.isOptional { t.nag = nil; t.nagEvery = nil }
         if t.isBonus {
             t.timeMinutes = nil; t.mode = nil; t.dueDate = nil; t.urgent = nil
             if task.cycleGapDays != nil && t.bonusMax != nil {

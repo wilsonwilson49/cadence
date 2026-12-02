@@ -167,6 +167,24 @@ export const untilDoneFrom = day => ({ mode: 'untilDone', dueDate: iso(startOfDa
 /** An until-done item listed apart from the day's own: everything but an ordinary task on its own day. */
 export const isOngoing = o => isUntilDone(o.task) && !(isDayTask(o.task) && o.day <= startOfDay(o.task.startDate));
 
+// Optional tasks and tasks with no deadline. Same rules as Deadlines.swift.
+// Optional: worth doing, but not required. It is on its day's list in a section of its own and never counts in today's
+// progress. It is never overdue or past due, it has no "didn't do it" box, and it doesn't keep after you. If it isn't
+// done by its due date (its own day, for most), it leaves the list and nothing is recorded against you.
+// No deadline: an until-done task without a due date. It stays on the list from the day it starts until it is checked
+// off, and it isn't counted in today's progress unless you mark it urgent.
+/** Only tasks can be optional (events, habits and bonus tasks have their own rules). */
+export const isOptional = t => t?.optional === true && !isEvent(t) && !isBonus(t) && !isHabit(t);
+/** A one-off until-done task with no due date (a follow-up gets its due date when it is set off). */
+export const isNoDeadline = t => isUntilDone(t) && !isCycle(t) && (t.recurrence?.frequency || 'none') === 'none' && !t.dueDate && !t.after;
+/** An optional task after its due date: it is no longer on the list. */
+export function optionalLapsed(t, day) {
+  if (!isOptional(t)) return false;
+  const d = startOfDay(day);
+  if (t.dueDate) return d > dayOf(t.dueDate);
+  return !isUntilDone(t) && d > dayOf(t.startDate);
+}
+
 /** "After it's done, with a break": an until-done task with no dates. When a round is settled it takes a break of
  *  cycleGapDays, then comes back, for cycleTimes rounds in total. */
 export const isCycle = task => isUntilDone(task) && task.cycleGapDays != null;
@@ -251,10 +269,11 @@ export function untilDoneDeadline(task, day, now = new Date()) {
   return task.dueDate ? addDays(startOfDay(new Date(task.dueDate)), 1) : null;
 }
 /**
- * On today's list and in its progress ring: everything, except an until-done item that isn't due within `window`
- * days (0 = due by tonight) and isn't urgent. Settled ones stay counted so the ring fills up.
+ * On today's list and in its progress ring: everything, except optional items and an until-done item that isn't due
+ * within `window` days (0 = due by tonight) and isn't urgent. Settled ones stay counted so the ring fills up.
  */
 export function countsToday(o, window = 0, today = new Date()) {
+  if (isOptional(o.task)) return false;
   if (!isUntilDone(o.task) || o.event || o.task.urgent || o.resolved || o.overdue) return true;
   const d = untilDoneDeadline(o.task, o.day, today);
   return window >= 0 && d != null && d <= addDays(startOfDay(today), window + 1);
@@ -323,6 +342,7 @@ export function untilDoneActive(task, day) {
   const rep = repStartOn(task, d);
   if (!rep || roundDeleted(task, d, rep)) return false;
   const key = dateKey(d), from = dateKey(rep);
+  if (optionalLapsed(task, d)) return Boolean(task.completions?.[key] || task.missed?.[key]);
   return ![...Object.keys(task.completions || {}), ...Object.keys(task.missed || {})].some(k => k >= from && k < key);
 }
 /** Where an until-done task appears on a month grid: the day one starts, the day it's settled, and today. */
@@ -358,7 +378,8 @@ export function occurs(task, day) {
   const settled = [...Object.keys(task.completions || {}), ...Object.keys(task.missed || {})].some(k => k >= from && k < key);
   if (settled) return false;
   const today = startOfDay(new Date());
-  if (d < today) return Boolean((task.completions && task.completions[key]) || (task.missed && task.missed[key]));
+  // An optional task leaves the list after its due date.
+  if (d < today || optionalLapsed(task, d)) return Boolean((task.completions && task.completions[key]) || (task.missed && task.missed[key]));
   // An ordinary task is ahead only on its own day: it isn't on the days after until it's actually carried over.
   if (d > today && isDayTask(task) && !sameDay(d, task.startDate)) return false;
   return true;
@@ -400,6 +421,7 @@ export function planSummary(task) {
   if (isUntilDone(task)) {
     const repeats = task.recurrence.frequency !== 'none';
     if (isDayTask(task)) { const f = finishOf(task); return f ? `Until done · ${f.missed ? 'not done' : 'finished'}` : 'Until done'; }
+    if (isNoDeadline(task)) { const f = finishOf(task); return f ? `No deadline · ${f.missed ? 'not done' : 'finished'}` : 'No deadline'; }
     const base = repeats ? `Until done · a new one ${recurrenceSummary(task.recurrence, task.startDate).replace(/^Every /, 'every ').replace(/^(Daily|Weekly|Monthly|Yearly)/, m => m.toLowerCase())}` : 'Every day until done';
     const f = finishOf(task);
     if (f) return `${base} · ${f.missed ? 'not done' : 'finished'}`;
@@ -417,7 +439,7 @@ export function planSummary(task) {
 }
 
 /** An until-done task past its due date that still isn't finished. */
-export const pastDue = task => isUntilDone(task) && !isCycle(task) && task.recurrence.frequency === 'none' && task.dueDate && !finishOf(task) && startOfDay(task.dueDate) < startOfDay(new Date());
+export const pastDue = task => isUntilDone(task) && !isCycle(task) && !isOptional(task) && task.recurrence.frequency === 'none' && task.dueDate && !finishOf(task) && startOfDay(task.dueDate) < startOfDay(new Date());
 
 export function recurrenceSummary(rec, start) {
   const n = Math.max(1, rec.interval || 1);
@@ -475,7 +497,7 @@ function clockMinutes(h, m, ap) {
   return h * 60 + m;
 }
 export function parseQuickAdd(text, now = new Date()) {
-  const today = startOfDay(now), out = { title: '', day: null, timeMinutes: null, durationMinutes: null, priority: null, times: null, tags: [], parts: [] };
+  const today = startOfDay(now), out = { title: '', day: null, timeMinutes: null, durationMinutes: null, priority: null, times: null, tags: [], optional: false, noDeadline: false, parts: [] };
   let s = ` ${String(text).replace(/\s+/g, ' ')} `;
   const take = (re, fn) => { s = s.replace(re, (...m) => (fn(...m) === false ? m[0] : ' ')); };
   take(/ #([\p{L}\p{N}_-]+)(?= )/gu, (_, t) => { if (!out.tags.includes(t.toLowerCase())) out.tags.push(t.toLowerCase()); });
@@ -484,6 +506,8 @@ export function parseQuickAdd(text, now = new Date()) {
     out.priority = k === 'high' || k === '1' ? 'high' : k === 'medium' || k === 'med' || k === '2' ? 'medium' : k === 'low' || k === '3' ? 'low'
       : bangs.length === 3 ? 'high' : bangs.length === 2 ? 'medium' : 'low';
   });
+  take(/ \(?optional\)?(?= )/i, () => { out.optional = true; });
+  take(/ (?:someday|no deadline|no due date)(?= )/i, () => { out.noDeadline = true; });
   take(/ (?:[x×](\d{1,2})|(\d{1,2})[x×])(?= )/i, (_, a, b) => { const n = Number(a || b); if (n < 2) return false; out.times = n; });
   take(/ for (\d+(?:\.\d+)?) ?(h|hr|hrs|hour|hours|m|min|mins|minute|minutes)(?: ?(\d+) ?(m|min|mins|minutes))?(?= )/i, (_, n, u, n2) => {
     const m = Math.round(Number(n) * (u[0].toLowerCase() === 'h' ? 60 : 1) + Number(n2 || 0));
@@ -517,6 +541,8 @@ export function parseQuickAdd(text, now = new Date()) {
   if (out.durationMinutes) out.parts.push(fmtMinutes(out.durationMinutes));
   if (out.priority) out.parts.push(`${out.priority[0].toUpperCase()}${out.priority.slice(1)} priority`);
   if (out.times) out.parts.push(`${out.times} times`);
+  if (out.noDeadline) out.parts.push('No deadline');
+  if (out.optional) out.parts.push('Optional');
   for (const t of out.tags) out.parts.push(`#${t}`);
   return out;
 }
@@ -525,7 +551,7 @@ export function quickAddFields(p) {
   return {
     ...(p.day ? { startDate: iso(p.day) } : {}), ...(p.timeMinutes != null ? { timeMinutes: p.timeMinutes } : {}),
     ...(p.durationMinutes ? { durationMinutes: p.durationMinutes } : {}), ...(p.priority ? { priority: p.priority } : {}),
-    ...(p.times ? { times: p.times } : {}), ...(p.tags.length ? { tags: p.tags } : {}),
+    ...(p.times ? { times: p.times } : {}), ...(p.tags.length ? { tags: p.tags } : {}), ...(p.optional ? { optional: true } : {}),
   };
 }
 
@@ -601,7 +627,7 @@ export function makeOccurrence(task, day, fixedKey = null) {
     held: Boolean(held),
     bonus,
     done, missed, resolved: done || missed,
-    overdue: !bonus && !event && !done && !missed && d < startOfDay(new Date()),
+    overdue: !bonus && !event && !done && !missed && !isOptional(task) && d < startOfDay(new Date()),
     times: timesOf(task), unitsDone: unitsDoneOf(task, d, done),
   };
 }
@@ -1463,7 +1489,8 @@ export const NAG_LEVELS = [
   ['strict', 'Strict', 'A window covers the screen and asks for a reason when you put it off, and the Mac app blocks your distracting apps and sites until the task is done.'],
 ];
 export const NAG_EVERY = [3, 5, 10, 15, 20, 30, 60];
-export const nagLevel = t => (['persistent', 'pushy', 'strict'].includes(t?.nag) ? t.nag : 'normal');
+/** An optional task never keeps after you. */
+export const nagLevel = t => (!isOptional(t) && ['persistent', 'pushy', 'strict'].includes(t?.nag) ? t.nag : 'normal');
 export const nagMinutes = t => Math.max(1, Number(t?.nagEvery) || 10);
 /** When a task starts keeping after you: its time on its day, or the untimed reminder time. Overdue ones already have. */
 export function nagStart(o, untimedMinutes = 540, now = new Date()) {

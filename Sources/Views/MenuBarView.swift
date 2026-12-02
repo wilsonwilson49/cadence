@@ -46,8 +46,11 @@ struct MenuBarView: View {
         let laterCount = later.count + projLater.count
         // Bonus tasks: optional, not counted, listed last.
         let bonus = store.openBonusTasks()
-        let entries = (grouped ? groupedEntries(open, projOpen, later, projLater) : flatEntries(open, projOpen, later, projLater))
-            + (bonus.isEmpty ? [] : [Entry.header("Bonus", bonus.count, "optional")] + bonus.map { Entry.occ($0, later: true) })
+        // Tasks with no deadline and optional ones: not counted, listed after the rest.
+        let noDeadline = store.noDeadlineToday()
+        let optional = store.optionalToday().filter { !$0.isResolved }
+        let main: [Entry] = grouped ? groupedEntries(open, projOpen, later, projLater) : flatEntries(open, projOpen, later, projLater)
+        let entries: [Entry] = main + extra("No deadline", noDeadline, "not counted") + extra("Optional", optional, "not counted") + extra("Bonus", bonus, "optional")
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .center) {
                 VStack(alignment: .leading, spacing: 1) {
@@ -101,6 +104,11 @@ struct MenuBarView: View {
     }
 
     /// Headings by kind, with "Due later" (not counted) last.
+    /// A header and its rows, listed after the rest (nothing if it's empty).
+    private func extra(_ title: String, _ occs: [Occurrence], _ note: String) -> [Entry] {
+        occs.isEmpty ? [] : [Entry.header(title, occs.count, note)] + occs.map { Entry.occ($0, later: true) }
+    }
+
     private func groupedEntries(_ open: [Occurrence], _ projOpen: [ProjectDeadline], _ later: [Occurrence], _ projLater: [ProjectDeadline]) -> [Entry] {
         var out: [Entry] = []
         func add(_ title: String, _ occs: [Occurrence], _ projs: [ProjectDeadline] = [], note: String? = nil, later: Bool = false) {
@@ -237,7 +245,7 @@ private struct MenuRow: View {
             Spacer(minLength: 6)
             if occ.task.isBonus {
                 Image(systemName: "star").font(.system(size: 10)).foregroundStyle(.yellow).help("Bonus: optional, +\(Bonus.points) points when done in a focus session")
-            } else if later && hovering {
+            } else if later && hovering && !occ.task.isOptional {
                 Button("Urgent") { store.setUrgent(occ.task.id, true) }
                     .buttonStyle(.borderless).font(.app(.caption).weight(.semibold)).foregroundStyle(.red)
                     .help("Put it on today's list and in today's progress")

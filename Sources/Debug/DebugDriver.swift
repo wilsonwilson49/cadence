@@ -273,6 +273,36 @@ enum DebugDriver {
                 }
             }
         }
+        // -optionalDemo [today|editor]: an optional task, one with no deadline, and an optional one from yesterday (which
+        // should be gone), then Today or the editor of a new optional task in a window of its own.
+        if let mode = LaunchOptions.value("-optionalDemo") ?? (LaunchOptions.has("-optionalDemo") ? "today" : nil) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                let today = Date().startOfDay, s = model.store.settings
+                if !model.store.tasks.contains(where: { $0.title == "Stretch for 10 minutes" }) {
+                    var stretch = PlanTask(title: "Stretch for 10 minutes", startDate: today, channels: [], color: .green).withDefaults(s)
+                    stretch.optional = true
+                    var dune = PlanTask(title: "Read Dune", startDate: today.adding(days: -3), channels: [], color: .purple).withDefaults(s)
+                    dune.dueDate = nil
+                    var old = PlanTask(title: "Optional from yesterday", startDate: today.adding(days: -1), channels: []).withDefaults(s)
+                    old.optional = true
+                    model.store.tasks += [stretch, dune, old]
+                }
+                switch mode {
+                case "editor":
+                    var n = PlanTask(title: "Stretch for 10 minutes", startDate: today, channels: s.defaultChannels).withDefaults(s)
+                    n.optional = true
+                    let host = NSHostingController(rootView: TaskEditor(task: n, isNew: true).environmentObject(model).environmentObject(model.store)
+                        .environmentObject(model.google).environmentObject(model.sync))
+                    host.sizingOptions = .preferredContentSize
+                    let w = NSPanel(contentViewController: host)
+                    w.styleMask = [.titled, .nonactivatingPanel]
+                    w.setFrameOrigin(NSPoint(x: 60, y: 100))
+                    w.orderFrontRegardless()
+                    menuWindow = w
+                default: model.screen = .today
+                }
+            }
+        }
         // -timesTest: units checked off during work, and what counts as away in quick sessions (prints and quits).
         if LaunchOptions.has("-timesTest") { timesTest(model) }
         // -bonusDemo [edit|sprint|work]: adds bonus tasks (once; every day up to twice, done once today; back two weeks

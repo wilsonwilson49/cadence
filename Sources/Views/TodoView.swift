@@ -237,6 +237,7 @@ private struct TaskDefinitionRow: View {
                     } else {
                     Label(task.planSummary ?? "Once", systemImage: "repeat")
                     Label(task.timeMinutes.map { timeString(minutes: $0) } ?? "Any time", systemImage: "clock")
+                    if task.isOptional { Label("Optional", systemImage: "circle.dashed") }
                     }
                     if task.isBonus {
                     } else if task.isCycle {
@@ -253,6 +254,8 @@ private struct TaskDefinitionRow: View {
                             Label("\(f.missed ? "Not done" : "Done") \(d.formatted(.dateTime.month(.abbreviated).day()))",
                                   systemImage: f.missed ? "xmark.circle" : "checkmark.circle")
                                 .foregroundStyle(f.missed ? Color.red : Color.green)
+                        } else if task.optionalLapsed(on: Date()) {
+                            Label("Not done, no longer listed", systemImage: "circle.dashed")
                         } else if task.isPastDue {
                             Label("Past due", systemImage: "exclamationmark.circle").foregroundStyle(.red)
                         } else if task.isDayTask, task.startDate.startOfDay > Date().startOfDay {

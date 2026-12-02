@@ -558,7 +558,7 @@ class Store {
   overdue() {
     const today = M.startOfDay(new Date());
     return [...this.tasks.values()]
-      .filter(t => !t.archived && !M.isEvent(t) && !M.isBonus(t) && !M.isWaiting(t) && !M.isUntilDone(t) && t.recurrence.frequency === 'none' && M.startOfDay(t.startDate) < today && !M.hasHistory(t))
+      .filter(t => !t.archived && !M.isEvent(t) && !M.isBonus(t) && !M.isOptional(t) && !M.isWaiting(t) && !M.isUntilDone(t) && t.recurrence.frequency === 'none' && M.startOfDay(t.startDate) < today && !M.hasHistory(t))
       .map(t => M.makeOccurrence(t, t.startDate))
       .sort((a, b) => a.day - b.day);
   }
@@ -582,9 +582,24 @@ class Store {
   remainingToday() { const n = M.dayCount(this.countedToday()); return n.total - n.settled + this.projectToday().filter(d => d.item && !M.itemDone(d.item)).length; }
   /** Today's list as it counts in the ring: until-done items not due yet are left out ("Due later") unless urgent. */
   countedToday(items = this.todayChecklist()) { return items.filter(o => M.countsToday(o, this.settings.projectTodayDays ?? 0)); }
+  /** Until-done items not due yet (optional ones and ones with no deadline have their own lists below). */
   dueLater(items = this.todayChecklist()) {
-    return items.filter(o => !M.countsToday(o, this.settings.projectTodayDays ?? 0))
+    return items.filter(o => !M.countsToday(o, this.settings.projectTodayDays ?? 0) && !M.isOptional(o.task) && !M.isNoDeadline(o.task))
       .sort((a, b) => (M.untilDoneDeadline(a.task, a.day) ?? Infinity) - (M.untilDoneDeadline(b.task, b.day) ?? Infinity));
+  }
+  /** Optional items on today's list: never counted in its progress. */
+  optionalToday(items = this.todayChecklist()) { return items.filter(o => M.isOptional(o.task)); }
+  /** Tasks with no deadline on today's list that aren't counted (not urgent, not settled today). */
+  noDeadlineToday(items = this.todayChecklist()) {
+    return items.filter(o => M.isNoDeadline(o.task) && !M.isOptional(o.task) && !M.countsToday(o, this.settings.projectTodayDays ?? 0))
+      .sort((a, b) => M.dayOf(a.task.startDate) - M.dayOf(b.task.startDate));
+  }
+  setOptional(taskId, on) {
+    const t = this.tasks.get(taskId);
+    if (!t) return;
+    const next = { ...t };
+    if (on) { next.optional = true; delete next.nag; delete next.nagEvery; delete next.urgent; } else delete next.optional;
+    this.upsertTask(next);
   }
   setUrgent(taskId, on) {
     const t = this.tasks.get(taskId);

@@ -480,7 +480,7 @@ check(gtask.id === await stableUUID('gtasks:abc') && gtask.kind === 'task' && is
 {
   const M4 = await import('../public/js/model.js');
   const now = new Date(2026, 11, 1, 10, 0);   // Tuesday, December 1, 2026
-  const q = t => { const p = M4.parseQuickAdd(t, now); return [p.title, p.day && M4.dateKey(p.day), p.timeMinutes, p.durationMinutes, p.priority, p.times, p.tags.join(',')].join('|'); };
+  const q = t => { const p = M4.parseQuickAdd(t, now); return [p.title, p.day && M4.dateKey(p.day), p.timeMinutes, p.durationMinutes, p.priority, p.times, p.tags.join(','), ...(p.optional ? ['opt'] : []), ...(p.noDeadline ? ['nd'] : [])].join('|'); };
   const cases = [
     ['Essay outline tomorrow 3pm for 45m !high x3 #school', 'Essay outline|2026-12-02|900|45|high|3|school'],
     ['Call mom at 5', 'Call mom||1020||||'],
@@ -496,6 +496,8 @@ check(gtask.id === await stableUUID('gtasks:abc') && gtask.kind === 'task' && is
     ['Do 5x5 squats', 'Do 5x5 squats||||||'],
     ['Submit by 3 dec', 'Submit|2026-12-03|||||'],
     ['Fix bug #42', 'Fix bug||||||42'],
+    ['Read Dune someday optional', 'Read Dune|||||||opt|nd'], ['Stretch tomorrow (optional)', 'Stretch|2026-12-02||||||opt'],
+    ['Clean garage no deadline #home', 'Clean garage||||||home|nd'],
   ];
   for (const [t, want] of cases) check(q(t) === want, `quick add: ${t} → ${q(t)}`);
   check(M4.parseQuickAdd('Essay tomorrow 3pm !high x3 #school', now).parts.join(' · ') === 'Wed, Dec 2 · 3:00 PM · High priority · 3 times · #school', 'quick add: what it understood');
@@ -503,6 +505,22 @@ check(gtask.id === await stableUUID('gtasks:abc') && gtask.kind === 'task' && is
   const day = M4.newTask({ title: 'x', ...M4.untilDoneFrom(now), startDate: M4.iso(M4.startOfDay(now)) }), moved = M4.moveTask(day, M4.addDays(now, 1));
   check(M4.isDayTask(moved) && M4.dateKey(moved.startDate) === '2026-12-02' && M4.dateKey(moved.dueDate) === '2026-12-02' && M4.canMove(day) && !M4.canMove({ ...day, kind: 'habit', recurrence: { frequency: 'daily' } }), 'move: an ordinary task and its due date');
   check(M4.dateKey(M4.nextWeekStart(now)) === '2026-12-07' && M4.dateKey(M4.nextWeekStart(new Date(2026, 11, 7))) === '2026-12-14', 'move: next week starts on Monday');
+
+  // Optional tasks and tasks with no deadline (same cases as the Swift test).
+  const t0 = M4.startOfDay(new Date()), on = (d, f) => M4.newTask({ title: 'x', startDate: M4.iso(M4.addDays(t0, d)), ...f });
+  const op = on(0, { mode: 'untilDone', dueDate: M4.iso(t0), optional: true, nag: 'strict' });
+  check(M4.isOptional(op) && !M4.countsToday(M4.makeOccurrence(op, t0), 0) && M4.nagLevel(op) === 'normal', 'optional: not counted, never nags');
+  const opOld = on(-1, { mode: 'untilDone', dueDate: M4.iso(M4.addDays(t0, -1)), optional: true });
+  check(!M4.occurs(opOld, t0) && !M4.pastDue(opOld) && !M4.makeOccurrence(opOld, M4.addDays(t0, -1)).overdue && !M4.untilDoneActive(opOld, t0), 'optional: leaves the list after its day');
+  const opLater = on(-1, { mode: 'untilDone', dueDate: M4.iso(M4.addDays(t0, 2)), optional: true });
+  check(M4.occurs(opLater, t0) && M4.occurs(opLater, M4.addDays(t0, 2)) && !M4.occurs(opLater, M4.addDays(t0, 3)), 'optional: until its due date');
+  check(!M4.isOptional(on(0, { kind: 'habit', recurrence: { frequency: 'daily', interval: 1, weekdays: [], end: { never: {} } }, optional: true })), 'habits aren’t optional');
+  const nd = on(-3, { mode: 'untilDone' });
+  check(M4.isNoDeadline(nd) && M4.occurs(nd, t0) && !M4.countsToday(M4.makeOccurrence(nd, t0), 0) && M4.countsToday(M4.makeOccurrence({ ...nd, urgent: true }, t0), 0), 'no deadline: on the list, counted only if urgent');
+  check(M4.planSummary(nd) === 'No deadline' && !M4.pastDue(nd) && !M4.isDayTask(nd), 'no deadline: summary');
+  const ndDone = { ...nd, completions: { [M4.dateKey(t0)]: new Date().toISOString() } };
+  check(M4.planSummary(ndDone) === 'No deadline · finished' && !M4.occurs(ndDone, M4.addDays(t0, 1)), 'no deadline: done');
+  check(M4.parseQuickAdd('Read Dune someday', now).parts.join(' · ') === 'No deadline' && M4.quickAddFields(M4.parseQuickAdd('Stretch optional', now)).optional === true, 'quick add: optional and someday');
 }
 console.log(fail ? `${fail} failed` : 'all passed');
 process.exit(fail ? 1 : 0);

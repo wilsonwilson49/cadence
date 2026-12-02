@@ -338,6 +338,7 @@ function crow(o, { compact = false, showDate = false, ctx = '' } = {}) {
   } else meta.push(o.start ? `<span>${ic('clock')}${M.fmtTime(o.start)}</span>` : compact ? '' : `<span>${ic('sun')}Any time</span>`);
   if (o.times > 1) meta.push(`<span class="times-tag ${o.unitsDone ? 'on' : ''}" title="Done ${o.unitsDone} of ${o.times} times">${o.unitsDone} of ${o.times}</span>`);
   // (An ordinary task on its own day needs no label; from the next day it says since when it's been on the list.)
+  if (M.isOptional(t) && !compact) meta.push(`<span title="Not counted in today’s progress, and nothing is recorded if it isn’t done">${ic('circle-dashed')}Optional</span>`);
   if (M.isOngoing(o) && !compact && !o.resolved) meta.push(`<span>${ic('flame')}${esc(M.carryLabel(t, o.day))}</span>`);
   const plan = o.bonus || M.isDayTask(t) ? null : M.planSummary(t);
   if (plan && !compact) meta.push(`<span>${ic(M.isUntilDone(t) ? 'flame' : 'repeat')}${esc(plan)}</span>`);
@@ -370,6 +371,7 @@ function crow(o, { compact = false, showDate = false, ctx = '' } = {}) {
     <button class="checkbtn" style="${o.done ? `color:${color(t.color)}` : ''}" data-act="toggle" data-occ="${esc(o.id)}" data-ctx="${ctx}"
       title="${o.done ? (o.times > 1 ? 'Take back the last time' : 'Mark as not done') : o.times > 1 ? `Check off ${o.unitsDone ? 'the next one' : 'one'} (you write a short reflection first)` : 'Check it off (you write a short reflection first)'}">${ic(o.done ? 'checked' : 'circle')}</button>
     ${o.bonus ? `<span class="bonus-star" title="Bonus task. It is optional, and finishing it during a focus session gives +${M.BONUS_POINTS} points.">${ic('star-fill')}</span>`
+      : M.isOptional(t) && !o.missed ? '<span class="optional-mark" aria-hidden="true"></span>'
       : `<button class="missbtn ${o.missed ? 'on' : ''}" data-act="miss" data-occ="${esc(o.id)}" data-ctx="${ctx}"
       title="${o.missed ? 'Undo “didn’t do it”' : 'Mark it as not done (you write a short reflection on why)'}">${ic('x')}</button>`}
     ${compact ? '' : `<span class="bar" style="background:${color(t.color)}"></span>`}
@@ -499,6 +501,8 @@ function todayView() {
   const today = new Date();
   // Until-done items that aren't due yet go under "Due later" and stay out of the ring (unless urgent).
   const later = store.dueLater([...store.overdue(), ...store.tasksOn(today)]);
+  // Tasks with no deadline and optional ones have sections of their own and aren't counted either.
+  const noDeadline = store.noDeadlineToday([...store.overdue(), ...store.tasksOn(today)]), optional = store.optionalToday(store.tasksOn(today));
   const items = store.countedToday(store.tasksOn(today)), overdue = store.overdue(), all = [...overdue, ...items];
   // Tasks, habits, and tasks that stay on until you do them each get their own section.
   const habits = items.filter(o => M.isHabit(o.task) && !M.isOngoing(o));
@@ -521,7 +525,7 @@ function todayView() {
       <div class="grow"><b>Turn on notifications</b><div class="small muted">Without them, reminders only appear while this tab is in front.</div></div>
       <button class="btn primary" data-act="ask-notify">Allow</button></div>` : ''}
     <div><form class="quickadd" data-form="quick">${ic('plus')}<input id="quickAdd" placeholder="Add a task, e.g. Essay outline tomorrow 3pm !high #school" autocomplete="off"></form>
-      <div class="small muted quick-hint" id="quickHint">Type a day (tomorrow, friday, dec 5), a time (3pm), a length (for 45m), a priority (!high), how many times (x3) or tags (#school), and they are filled in.</div></div>
+      <div class="small muted quick-hint" id="quickHint">Type a day (tomorrow, friday, dec 5), a time (3pm), a length (for 45m), a priority (!high), how many times (x3), tags (#school), “optional” or “someday” (no deadline), and they are filled in.</div></div>
     ${overdue.length ? `<div><div class="section-title">${ic('alert')}Overdue <span class="count">${overdue.length}</span></div>
       <div class="card">${overdue.map(o => crow(o)).join('')}</div></div>` : ''}
     <div><div class="section-title">${ic('list')}Today’s checklist <span class="count">${daily.length}</span><span class="grow"></span>
@@ -536,6 +540,12 @@ function todayView() {
         <span class="small muted" style="font-weight:400">stays on your list until you check it off or mark it “didn’t do it”</span></div>
       <div class="card">${ongoing.map(o => crow(o)).join('')}</div>
       <div class="small muted" style="margin-top:6px">Checking an item off asks for a reflection of at least ${s.minReflectionWords} words, which is saved under Reflections.</div></div>` : ''}
+    ${noDeadline.length ? `<div><div class="section-title">${ic('infinity')}No deadline <span class="count">${noDeadline.length}</span>
+        <span class="small muted" style="font-weight:400">not counted in today’s progress · stays until you check it off</span></div>
+      <div class="card">${noDeadline.map(o => crow(o)).join('')}</div></div>` : ''}
+    ${optional.length ? `<div><div class="section-title">${ic('circle-dashed')}Optional <span class="count">${optional.filter(o => !o.resolved).length}</span>
+        <span class="small muted" style="font-weight:400">not counted in today’s progress · leaves the list after its due date if it isn’t done</span></div>
+      <div class="card">${optional.map(o => crow(o)).join('')}</div></div>` : ''}
     ${(() => { const bonus = store.bonusTasks(); return bonus.length ? `<div><div class="section-title">${ic('star')}Bonus <span class="count">${bonus.filter(o => !o.done).length}</span>
         <span class="small muted" style="font-weight:400">optional · not counted in today’s progress · +${M.BONUS_POINTS} each in a focus session</span></div>
       <div class="card">${bonus.map(o => crow(o)).join('')}</div></div>` : ''; })()}
@@ -2715,7 +2725,9 @@ function editorDialog(m) {
         <span class="small muted">${M.hardnessOf(d) ? `${M.hardnessOf(d)} · ${M.HARDNESS[M.hardnessOf(d) - 1]}` : 'Not rated'}</span></div></div>
       <div class="fieldset"><div class="legend">Where it is done</div>
         <div class="seg wide" role="group" aria-label="Where it is done">${M.PLACES.map(([k, l]) => `<button type="button" class="${M.placeOf(d) === k ? 'on' : ''}" data-act="edit-place" data-v="${k ?? ''}">${l}</button>`).join('')}</div>
-        <div class="small muted" style="margin-top:4px">${M.PLACES.find(x => x[0] === M.placeOf(d))[2]}</div></div>`}
+        <div class="small muted" style="margin-top:4px">${M.PLACES.find(x => x[0] === M.placeOf(d))[2]}</div></div>
+      ${bonus || isHab ? '' : `<div class="fieldset"><label class="check"><input type="checkbox" data-edit="optional" data-rerender ${d.optional ? 'checked' : ''}>${ic('circle-dashed')} Optional</label>
+        <div class="small muted">${d.optional ? 'It is listed under Optional and never counts in today’s progress. If it is not done by its due date, it leaves your list and nothing is marked as missed.' : 'Turn this on for something worth doing that is not required.'}</div></div>`}`}
     ${bonus ? bonusFieldset(m) : `<div class="fieldset"><div class="legend">When</div>
       ${M.isEvent(d) || isHab ? '' : `<div class="seg wide" role="group" aria-label="Starts"><button type="button" class="${d.after ? '' : 'on'}" data-act="edit-starts" data-v="">On a date</button><button type="button" class="${d.after ? 'on' : ''}" data-act="edit-starts" data-v="1">${ic('right')} After another task</button></div>`}
       ${d.after ? followUpControls(d) : ''}
@@ -2757,11 +2769,15 @@ function editorDialog(m) {
         <div class="small muted">${esc(M.recurrenceSummary(preview, M.parseKey(m.date)))}</div>` : ''}
       ${M.isEvent(d) || lt || cyc ? '' : `<label class="check" style="margin-top:4px"><input type="checkbox" data-edit="persist" data-rerender ${persist ? 'checked' : ''}>${ic('flame')} Keep it on my list every day until it’s done</label>
         ${persist ? `<div class="small muted" style="margin-top:-4px">${r.frequency === 'none'
-          ? (m.hasDue && m.dueDate === m.date ? 'It is due on its day. If it is not done by then, it stays on your list every day, marked “Past due”, until you check it off or mark it “didn’t do it”.'
-            : 'It appears and reminds you every day until you check it off or mark it “didn’t do it”, and then it leaves the list.')
+          ? (!m.hasDue ? 'It has no deadline. It stays on your list from its date until you check it off or mark it “didn’t do it”, and it is not counted in today’s progress unless you mark it urgent.'
+            : d.optional ? 'It is on your list until its due date. If it is not done by then, it leaves the list.'
+            : m.dueDate === m.date ? 'It is due on its day. If it is not done by then, it stays on your list every day, marked “Past due”, until you check it off or mark it “didn’t do it”.'
+            : 'It appears and reminds you every day until you check it off or mark it “didn’t do it”. It keeps going past the due date, marked “Past due”.')
           : 'Each one appears and reminds you every day until you check it off or mark it “didn’t do it”, or until the next one replaces it.'}</div>
-          ${r.frequency === 'none' ? `<div class="row" style="flex-wrap:wrap"><label class="check"><input type="checkbox" data-edit="hasDue" data-rerender ${m.hasDue ? 'checked' : ''}>Has a due date</label>
-            ${m.hasDue ? `<input class="input" style="width:auto" type="date" data-edit="dueDate" data-rerender value="${m.dueDate}" min="${m.date}"><span class="small muted">It keeps going past the due date, marked “Past due”.</span>` : ''}</div>` : ''}` : ''}`}
+          ${r.frequency === 'none' ? (() => { const dl = !m.hasDue ? 'none' : m.dueDate === m.date ? 'day' : 'later';
+            return `<div class="row" style="flex-wrap:wrap"><span class="small" style="font-weight:600">Deadline</span>
+            <div class="seg" role="group" aria-label="Deadline">${[['day', 'Its day'], ['later', 'A later day'], ['none', 'No deadline']].map(([k, l]) => `<button type="button" class="${dl === k ? 'on' : ''}" data-act="edit-deadline" data-v="${k}">${l}</button>`).join('')}</div>
+            ${dl === 'later' ? `<input class="input" style="width:auto" type="date" data-edit="dueDate" data-rerender value="${m.dueDate}" min="${m.date}">` : ''}</div>`; })() : ''}` : ''}`}
     </div>
     `}`}
     ${isHab ? stepFields(m) : ''}
@@ -2776,7 +2792,7 @@ function editorDialog(m) {
       ${!m.hasTime ? `<div class="small muted">Tasks without a time remind at ${M.fmtTimeMinutes(store.settings.untimedReminderMinutes)} on the day.</div>` : ''}` : ''}
       ${d.source ? `<div class="small muted">Imported from ${d.source === 'calendly' ? 'Calendly' : 'Google Calendar'}. Its title and time update on each import.</div>` : ''}
     </div>`}
-    ${M.isEvent(d) || bonus ? '' : `<div class="fieldset"><div class="legend">For things you’d rather put off</div>
+    ${M.isEvent(d) || bonus || M.isOptional(d) ? '' : `<div class="fieldset"><div class="legend">For things you’d rather put off</div>
       <div class="seg wide">${M.NAG_LEVELS.map(([k, l]) => `<button type="button" class="${M.nagLevel(d) === k ? 'on' : ''}" data-act="edit-nag" data-nag="${k}">${l}</button>`).join('')}</div>
       <div class="small muted">${esc(M.NAG_LEVELS.find(x => x[0] === M.nagLevel(d))[2])}</div>
       ${M.nagLevel(d) !== 'normal' ? `<label class="field"><span>Comes back every</span><select class="input" data-edit="nagEvery" style="width:auto">${M.NAG_EVERY.map(x => `<option value="${x}" ${M.nagMinutes(d) === x ? 'selected' : ''}>${x === 60 ? 'hour' : `${x} min`}</option>`).join('')}</select></label>` : ''}</div>`}
@@ -2854,6 +2870,7 @@ function readEditorInputs() {
   if (val('after')) m.draft.after = val('after').value;
   if (val('afterMinutes')) { const v = Number(val('afterMinutes').value); if (v) m.draft.afterMinutes = v; else delete m.draft.afterMinutes; }
   if (val('hasDue')) m.hasDue = val('hasDue').checked;
+  if (val('optional')) { if (val('optional').checked) m.draft.optional = true; else delete m.draft.optional; }
   if (val('times')) { const n = Math.min(M.MAX_TIMES, Math.max(1, Math.round(Number(val('times').value)) || 1)); if (n > 1) m.draft.times = n; else delete m.draft.times; }
   if (val('bonusLimit')) {
     const v = Number(val('bonusLimit').value);
@@ -2957,6 +2974,8 @@ async function saveEditor() {
     t.recurrence = { frequency: 'none', interval: 1, weekdays: [], end: { never: {} } };
   } else if (!M.isBonus(t)) { delete t.cycleGapDays; delete t.cycleTimes; }
   if (t.mode === 'untilDone' && !M.isCycle(t) && t.recurrence.frequency === 'none' && m.hasDue) t.dueDate = M.iso(M.parseKey(m.dueDate)); else delete t.dueDate;
+  if (t.optional && !M.isOptional(t)) delete t.optional;
+  if (M.isOptional(t)) { delete t.nag; delete t.nagEvery; }
   if (t.after) {
     // A follow-up keeps the date and time it was set off at (or none yet); it has no schedule of its own.
     t.startDate = m.draft.startDate;
@@ -3189,7 +3208,9 @@ const moveRestList = () => [...store.overdue(), ...store.countedToday(store.task
 /** A task from a quick add: what was typed in it (a day, time, length, priority, times, tags) is filled in. */
 function quickTask(text, extra = {}) {
   const p = M.parseQuickAdd(text), f = M.quickAddFields(p), day = p.day ?? new Date();
-  return M.newTask({ title: p.title || text, ...taskDefaults(day), channels: [...store.settings.defaultChannels], ...f, ...extra });
+  const t = M.newTask({ title: p.title || text, ...taskDefaults(day), channels: [...store.settings.defaultChannels], ...f, ...extra });
+  if (p.noDeadline) { t.mode = 'untilDone'; delete t.dueDate; }
+  return t;
 }
 /** Under the quick-add box: what it understood so far. */
 function quickHint() {
@@ -3197,7 +3218,7 @@ function quickHint() {
   if (!el) return;
   const p = v ? M.parseQuickAdd(v) : null;
   el.innerHTML = p?.parts.length ? `${ic('check')} ${esc(p.title || v)} · ${esc(p.parts.join(' · '))}`
-    : 'Type a day (tomorrow, friday, dec 5), a time (3pm), a length (for 45m), a priority (!high), how many times (x3) or tags (#school), and they are filled in.';
+    : 'Type a day (tomorrow, friday, dec 5), a time (3pm), a length (for 45m), a priority (!high), how many times (x3), tags (#school), “optional” or “someday” (no deadline), and they are filled in.';
 }
 /** A new task for `day` stays on the list until it's done, unless that's turned off in Settings. */
 const taskDefaults = (day = new Date()) => (store.settings.defaultUntilDone === false ? {} : M.untilDoneFrom(day));
@@ -4602,6 +4623,13 @@ const actions = {
     renderModal();
   },
   // (offComputer too, so older copies of the app keep a session on it running.)
+  'edit-deadline': el => {
+    readEditorInputs(); const m = ui.modal, v = el.dataset.v;
+    m.hasDue = v !== 'none';
+    if (v === 'day') m.dueDate = m.date;
+    if (v === 'later' && m.dueDate <= m.date) m.dueDate = M.dateKey(M.addDays(M.parseKey(m.date), 7));
+    renderModal();
+  },
   'edit-place': el => { readEditorInputs(); const d = ui.modal.draft; if (el.dataset.v) { d.place = el.dataset.v; d.offComputer = true; } else { delete d.place; delete d.offComputer; } renderModal(); },
   'edit-priority': el => { readEditorInputs(); const d = ui.modal.draft; if (el.dataset.v) d.priority = el.dataset.v; else delete d.priority; renderModal(); },
   'edit-hardness': el => { readEditorInputs(); const d = ui.modal.draft, v = Number(el.dataset.v); if (M.hardnessOf(d) === v) delete d.hardness; else d.hardness = v; renderModal(); },

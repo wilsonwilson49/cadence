@@ -14,6 +14,8 @@ struct TodayView: View {
         // Until-done items that aren't due yet sit under "Due later" and stay out of the ring (unless urgent).
         let counted = store.countedToday(overdue + items)
         let later = store.dueLater(overdue + items)
+        let optional = store.optionalToday(items)
+        let noDeadline = store.noDeadlineToday(overdue + items)
         let all = counted
         // Project subtasks on today's list count in the ring too (see the "On today" setting).
         let proj = store.projectToday()
@@ -54,7 +56,7 @@ struct TodayView: View {
                 .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.primary.opacity(0.08)))
                 let parsed = QuickAdd(quickAdd)
                 Text(quickAdd.isEmpty || parsed.summary.isEmpty
-                     ? "Type a day (tomorrow, friday, dec 5), a time (3pm), a length (for 45m), a priority (!high), how many times (x3) or tags (#school), and they are filled in."
+                     ? "Type a day (tomorrow, friday, dec 5), a time (3pm), a length (for 45m), a priority (!high), how many times (x3), tags (#school), “optional” or “someday” (no deadline), and they are filled in."
                      : "\(parsed.title.isEmpty ? quickAdd : parsed.title) · \(parsed.summary)")
                     .font(.app(.caption)).foregroundStyle(.secondary).padding(.top, -14)
 
@@ -116,6 +118,24 @@ struct TodayView: View {
                             Text("stays on your list until you check it off or mark it “didn't do it”").font(.app(.caption)).foregroundStyle(.secondary)
                         }
                         Card { VStack(spacing: 0) { rows(ongoing) } }
+                    }
+                }
+                if !noDeadline.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(alignment: .firstTextBaseline) {
+                            SectionTitle(text: "No deadline", symbol: "infinity", count: noDeadline.count)
+                            Text("not counted in today's progress · stays until you check it off").font(.app(.caption)).foregroundStyle(.secondary)
+                        }
+                        Card { VStack(spacing: 0) { rows(noDeadline) } }
+                    }
+                }
+                if !optional.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(alignment: .firstTextBaseline) {
+                            SectionTitle(text: "Optional", symbol: "circle.dashed", count: optional.filter { !$0.isResolved }.count)
+                            Text("not counted in today's progress · leaves the list after its due date if it isn't done").font(.app(.caption)).foregroundStyle(.secondary)
+                        }
+                        Card { VStack(spacing: 0) { rows(optional) } }
                     }
                 }
                 let bonus = store.bonusTasks()

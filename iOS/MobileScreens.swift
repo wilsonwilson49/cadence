@@ -94,6 +94,18 @@ struct TodayScreen: View {
                         Text("These stay on your list until you check them off or mark them “didn't do it”.")
                     }
                 }
+                let noDeadline = store.noDeadlineToday(store.overdue() + store.checklist(on: Date()))
+                if !noDeadline.isEmpty {
+                    Section { ForEach(noDeadline) { MobileRow(occ: $0) } } header: { Text("No deadline") } footer: {
+                        Text("Not counted in today's progress. Each one stays until you check it off.")
+                    }
+                }
+                let optional = store.optionalToday(store.checklist(on: Date()))
+                if !optional.isEmpty {
+                    Section { ForEach(optional) { MobileRow(occ: $0) } } header: { Text("Optional") } footer: {
+                        Text("Not counted in today's progress. If one is not done by its due date, it leaves the list and nothing is marked as missed.")
+                    }
+                }
                 let bonus = store.bonusTasks()
                 if !bonus.isEmpty {
                     Section { ForEach(bonus) { MobileRow(occ: $0) } } header: { Text("Bonus") } footer: {

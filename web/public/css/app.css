@@ -198,6 +198,7 @@ main { overflow: auto; min-width: 0; }
 .fc-time.paused, .work-clock.paused { opacity: .45; }
 .paused-tag { color: var(--orange); font-weight: 600; display: inline-flex; align-items: center; gap: 4px; }
 .bonus-star { flex: none; width: 19px; height: 19px; margin-left: -4px; display: inline-flex; align-items: center; justify-content: center; color: var(--orange); font-size: 15px; }
+.optional-mark { flex: none; width: 19px; height: 19px; margin-left: -4px; display: inline-flex; align-items: center; justify-content: center; color: var(--muted); font-size: 15px; }
 .bonus-pts { color: var(--orange); font-weight: 600; }
 .checkbtn.bonus-btn { color: var(--faint); }
 .checkbtn.bonus-btn.on { color: var(--orange); }
