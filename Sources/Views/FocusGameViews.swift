@@ -202,33 +202,6 @@ struct TermCard: View {
     }
 }
 
-/// The eight drives as a shape: the drives on top are about reward, the ones at the bottom about urgency.
-struct OctagonChart: View {
-    let levels: [Double]
-    let off: Set<FocusGame.Drive>
-    /// Octalysis order, clockwise from the top.
-    static let ring: [FocusGame.Drive] = [.meaning, .creativity, .social, .curiosity, .avoidance, .scarcity, .ownership, .accomplishment]
-    var body: some View {
-        GeometryReader { g in
-            let c = CGPoint(x: g.size.width / 2, y: g.size.height / 2), R = min(g.size.width / 2 - 92, g.size.height / 2 - 26)
-            let pt = { (i: Int, r: Double) -> CGPoint in let a = -Double.pi / 2 + Double(i) * .pi / 4; return CGPoint(x: c.x + r * cos(a), y: c.y + r * sin(a)) }
-            let poly = { (r: (Int) -> Double) -> Path in Path { p in for i in 0..<8 { i == 0 ? p.move(to: pt(i, r(i))) : p.addLine(to: pt(i, r(i))) }; p.closeSubpath() } }
-            let shape = poly { i in let d = Self.ring[i]; return off.contains(d) ? 0 : max(4, R * levels[FocusGame.Drive.allCases.firstIndex(of: d)!]) }
-            ForEach([1.0, 0.66, 0.33], id: \.self) { k in poly { _ in R * k }.stroke(Color.primary.opacity(0.15)) }
-            Path { p in for i in 0..<8 { p.move(to: c); p.addLine(to: pt(i, R)) } }.stroke(Color.primary.opacity(0.12))
-            shape.fill(Theme.accent.opacity(0.28)); shape.stroke(Theme.accent, style: StrokeStyle(lineWidth: 2, lineJoin: .round))
-            ForEach(0..<8, id: \.self) { i in
-                let p = pt(i, R + 14), w = 84.0
-                Text(Self.ring[i].title).font(.app(.caption2)).foregroundStyle(off.contains(Self.ring[i]) ? .tertiary : .primary)
-                    .frame(width: w, alignment: abs(p.x - c.x) < 8 ? .center : p.x < c.x ? .trailing : .leading)
-                    .position(x: abs(p.x - c.x) < 8 ? p.x : p.x < c.x ? p.x - w / 2 : p.x + w / 2, y: p.y)
-            }
-        }
-        .accessibilityElement()
-        .accessibilityLabel(Self.ring.map { "\($0.title) \(Int(levels[FocusGame.Drive.allCases.firstIndex(of: $0)!] * 100)) percent" }.joined(separator: ", "))
-    }
-}
-
 /// Plays the piece: one soft triangle wave per note.
 @MainActor
 final class PiecePlayer: ObservableObject {
@@ -313,7 +286,7 @@ struct StaffView: View {
     }
 }
 
-/// Focus › Progress: the octagon and one section per drive.
+/// Focus › Progress: one section for each part of the game.
 struct FocusProgressView: View {
     @EnvironmentObject private var store: Store
     @StateObject private var player = PiecePlayer()
@@ -321,35 +294,29 @@ struct FocusProgressView: View {
     @State private var copied = false
 
     var body: some View {
-        let all = store.focusSessions, levels = FocusGame.levels(all), s = store.settings
-        let off = Set(FocusGame.Drive.allCases.filter { !s.driveOn($0) })
+        let all = store.focusSessions, s = store.settings
+        let off = FocusGame.Drive.allCases.filter { !s.driveOn($0) }
         VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 20) {
-                OctagonChart(levels: levels, off: off).frame(width: 380, height: 270)
-                VStack(alignment: .leading, spacing: 8) {
-                    Label("Eight drives", systemImage: "octagon").font(.app(.headline))
-                    Text("The game follows the Octalysis framework by Yu-kai Chou, which sorts what keeps people going into eight drives. Each drive here has one feature, and the shape shows how much each has been in use over the last 30 days. The upper ones work by reward and the lower ones by urgency, so a shape that leans to the top is the one to aim for.")
-                    Text("Everything is worked out from your sessions. Any part can be hidden.")
-                    if !off.isEmpty {
-                        HStack { ForEach(FocusGame.Drive.allCases.filter(off.contains)) { d in Button("Show \(d.thing.lowercased())") { toggle(d) }.controlSize(.small) } }
-                    }
-                }
-                .font(.app(.callout)).foregroundStyle(.secondary)
-            }
-            .padding(14).frame(maxWidth: .infinity).background(RoundedRectangle(cornerRadius: Theme.radius).fill(Color(nsColor: .controlBackgroundColor)))
-            section(.meaning, levels) { goals(all) }
-            section(.accomplishment, levels) { badges(all) }
-            section(.creativity, levels) {
+            section(.meaning) { goals(all) }
+            section(.accomplishment) { badges(all) }
+            section(.creativity) {
                 ForEach(FocusChallenge.allCases) { c in
                     let tried = all.filter { $0.challenge == c.rawValue }
                     HStack { Label(c.title, systemImage: c.symbol).bold(); Text(c.detail).foregroundStyle(.secondary); Spacer(); Text("+\(c.points) · kept \(tried.filter(\.challengeMet).count) of \(tried.count)") }.font(.app(.callout))
                 }
             }
-            section(.ownership, levels) { ownership(all) }
-            section(.social, levels) { pace(all) }
-            section(.scarcity, levels) { questWeek(all) }
-            section(.curiosity, levels) { finds(all) }
-            section(.avoidance, levels) { streak(all) }
+            section(.ownership) { ownership(all) }
+            section(.social) { pace(all) }
+            section(.scarcity) { questWeek(all) }
+            section(.curiosity) { finds(all) }
+            section(.avoidance) { streak(all) }
+            if !off.isEmpty {
+                HStack {
+                    Text("Hidden:").foregroundStyle(.secondary)
+                    ForEach(off) { d in Button("Show \(d.thing.lowercased())") { toggle(d) }.controlSize(.small) }
+                }
+                .font(.app(.callout))
+            }
         }
         .onDisappear { player.stop() }
     }
@@ -358,14 +325,13 @@ struct FocusProgressView: View {
         if let i = store.settings.focusDrivesOff.firstIndex(of: d.rawValue) { store.settings.focusDrivesOff.remove(at: i) } else { store.settings.focusDrivesOff.append(d.rawValue) }
     }
 
-    @ViewBuilder private func section<C: View>(_ d: FocusGame.Drive, _ levels: [Double], @ViewBuilder _ content: () -> C) -> some View {
+    @ViewBuilder private func section<C: View>(_ d: FocusGame.Drive, @ViewBuilder _ content: () -> C) -> some View {
         if store.settings.driveOn(d) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .firstTextBaseline) {
                     Label(d.thing, systemImage: d.symbol).font(.app(.headline))
-                    Text("\(d.sub) · \(Int((levels[FocusGame.Drive.allCases.firstIndex(of: d)!] * 100).rounded()))%").font(.app(.caption)).foregroundStyle(.secondary)
                     Spacer()
-                    Button("Hide") { toggle(d) }.buttonStyle(.link).font(.app(.caption)).help("Hide this part of the game")
+                    Button("Hide") { toggle(d) }.buttonStyle(.link).font(.app(.caption)).help("Hide this part")
                 }
                 Text(d.text).font(.app(.caption)).foregroundStyle(.secondary)
                 content()

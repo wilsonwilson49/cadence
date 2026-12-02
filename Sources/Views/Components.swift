@@ -272,6 +272,7 @@ struct ChecklistRow: View {
                     }
                     if occ.task.isPastDue { Text("Past due").foregroundStyle(.red).fontWeight(.medium) }
                     if occ.isOverdue { Text("Overdue").foregroundStyle(.red).fontWeight(.medium) }
+                    if !compact { ForEach(occ.task.tagList, id: \.self) { TagChip(tag: $0) } }
                     if occ.task.source == "calendly" { Label("Calendly", systemImage: "person.2") }
                     if occ.task.source == "google" { Label("Google", systemImage: "calendar") }
                     if occ.task.isSilent && !occ.task.isBonus { Image(systemName: "bell.slash").help("No notifications") }
@@ -354,6 +355,10 @@ struct OccurrenceMenu: View {
         } else {
             Button(occ.times > 1 ? "Check off one with a reflection…" : "Complete with reflection…") { model.beginReflection(occ) }
             if occ.times > 1 && occ.unitsDone > 0 { Button("Take back the last one") { store.takeBack(occ) } }
+            if !occ.isResolved && occ.task.canMove {
+                Button("Move to tomorrow") { store.move(occ, to: Date().startOfDay.adding(days: 1)) }
+                Button("Move to next week") { store.move(occ, to: PlanTask.nextWeekStart()) }
+            }
             if !occ.isResolved && !occ.isEvent {
                 Button("Work on this now") { model.workOn(occ) }
                 Button("Add a task that follows this one…") {
@@ -405,6 +410,20 @@ struct DeleteMenu: View {
 }
 
 // MARK: - Reflection form
+
+/// "#school": opens the To-Do list on that tag.
+struct TagChip: View {
+    @EnvironmentObject private var model: AppModel
+    let tag: String
+    var body: some View {
+        Button { model.todoTag = tag; model.screen = .todo } label: {
+            Text("#\(tag)").foregroundStyle(Color.accentColor)
+                .padding(.horizontal, 6).padding(.vertical, 1)
+                .background(Capsule().fill(Color.accentColor.opacity(0.12)))
+        }
+        .buttonStyle(.plain).help("Tasks tagged #\(tag)")
+    }
+}
 
 /// "3 of 5": how many of a task's several times are done.
 struct TimesTag: View {

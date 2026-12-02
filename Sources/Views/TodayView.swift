@@ -41,7 +41,7 @@ struct TodayView: View {
 
                 HStack(spacing: 8) {
                     Image(systemName: "plus.circle.fill").foregroundStyle(Color.accentColor).font(.app(.title3))
-                    TextField("Add to today, then press Return", text: $quickAdd)
+                    TextField("Add a task, e.g. Essay outline tomorrow 3pm !high #school", text: $quickAdd)
                         .textFieldStyle(.plain)
                         .font(.app(.body))
                         .onSubmit(addQuick)
@@ -52,6 +52,11 @@ struct TodayView: View {
                 .padding(10)
                 .background(RoundedRectangle(cornerRadius: 10).fill(Color(nsColor: .controlBackgroundColor)))
                 .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.primary.opacity(0.08)))
+                let parsed = QuickAdd(quickAdd)
+                Text(quickAdd.isEmpty || parsed.summary.isEmpty
+                     ? "Type a day (tomorrow, friday, dec 5), a time (3pm), a length (for 45m), a priority (!high), how many times (x3) or tags (#school), and they are filled in."
+                     : "\(parsed.title.isEmpty ? quickAdd : parsed.title) · \(parsed.summary)")
+                    .font(.app(.caption)).foregroundStyle(.secondary).padding(.top, -14)
 
                 if !overdue.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
@@ -66,7 +71,18 @@ struct TodayView: View {
                 let daily = shown.filter { !$0.isHabit && !$0.isOngoing }
                 let ongoing = shown.filter(\.isOngoing)
                 VStack(alignment: .leading, spacing: 6) {
-                    SectionTitle(text: "Today's checklist", symbol: "checklist", count: daily.count)
+                    HStack {
+                        SectionTitle(text: "Today's checklist", symbol: "checklist", count: daily.count)
+                        Spacer()
+                        let rest = moveRestList(overdue + counted)
+                        if !rest.isEmpty {
+                            Button { for o in rest { store.move(o, to: Date().startOfDay.adding(days: 1)) } } label: {
+                                Label("Move what's left to tomorrow", systemImage: "arrow.right")
+                            }
+                            .controlSize(.small)
+                            .help("Everything still open that is only on today (not habits or repeats) moves to tomorrow.")
+                        }
+                    }
                     Card {
                         if daily.isEmpty {
                             HStack(spacing: 10) {
@@ -232,10 +248,16 @@ struct TodayView: View {
         return "\(total - settled) of \(total) left to check off."
     }
 
+    /// Today's open tasks that are only on today (and older one-offs).
+    private func moveRestList(_ items: [Occurrence]) -> [Occurrence] {
+        var seen = Set<UUID>()
+        return items.filter { !$0.isResolved && !$0.isEvent && $0.task.canMove && seen.insert($0.task.id).inserted }
+    }
+
     private func addQuick() {
-        let title = quickAdd.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !title.isEmpty else { return }
-        store.upsert(PlanTask(title: title, startDate: Date().startOfDay, channels: store.settings.defaultChannels).withDefaults(store.settings))
+        let text = quickAdd.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        store.upsert(QuickAdd(text).task(fallback: text, settings: store.settings))
         quickAdd = ""
     }
 }

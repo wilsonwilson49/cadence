@@ -43,6 +43,21 @@ struct TodoView: View {
             }
             .padding(.horizontal, 22)
             .padding(.bottom, 10)
+            let tags = store.allTags
+            if !tags.isEmpty && mode != .events {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "number").foregroundStyle(.secondary)
+                        ForEach(tags, id: \.self) { g in
+                            Button("#\(g)") { model.todoTag = model.todoTag == g ? "" : g }
+                                .buttonStyle(.bordered).controlSize(.small).tint(model.todoTag == g ? .accentColor : nil)
+                        }
+                        if !model.todoTag.isEmpty { Button("Show all") { model.todoTag = "" }.buttonStyle(.link).controlSize(.small) }
+                    }
+                    .padding(.horizontal, 22)
+                }
+                .padding(.bottom, 8)
+            }
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
@@ -62,11 +77,17 @@ struct TodoView: View {
     private func matches(_ title: String) -> Bool {
         search.isEmpty || title.localizedCaseInsensitiveContains(search)
     }
+    /// The search in its title or tags, and the picked tag if there is one.
+    private func matches(_ t: PlanTask) -> Bool {
+        let q = search.hasPrefix("#") ? String(search.dropFirst()) : search
+        return (q.isEmpty || t.title.localizedCaseInsensitiveContains(q) || t.tagList.contains { $0.localizedCaseInsensitiveContains(q) })
+            && (model.todoTag.isEmpty || t.tagList.contains(model.todoTag))
+    }
 
     // MARK: Checklist by day
 
     @ViewBuilder private var checklist: some View {
-        let overdue = store.overdue().filter { matches($0.task.title) }
+        let overdue = store.overdue().filter { matches($0.task) }
         if !overdue.isEmpty {
             group(title: "Overdue", symbol: "exclamationmark.circle", items: overdue, showDate: true)
         }
@@ -74,13 +95,13 @@ struct TodoView: View {
         let days = (0..<range.rawValue).map { today.adding(days: $0) }
         // Until-done tasks are listed once (in their own group), not again on every day they carry over to;
         // a repeating one still shows on the day its next one starts.
-        let ongoing = store.checklist(on: today).filter { !$0.isHabit && $0.isOngoing && matches($0.task.title) && (showCompleted || !$0.isResolved) }
+        let ongoing = store.checklist(on: today).filter { !$0.isHabit && $0.isOngoing && matches($0.task) && (showCompleted || !$0.isResolved) }
         if !ongoing.isEmpty {
             group(title: "Until done", symbol: "flame", items: ongoing, showDate: false)
         }
         let groups = days.map { day in
             (day, store.checklist(on: day).filter { o in
-                !o.isHabit && matches(o.task.title) && (showCompleted || !o.isResolved)
+                !o.isHabit && matches(o.task) && (showCompleted || !o.isResolved)
                     && (!o.isUntilDone || (o.task.isDayTask && !o.isOngoing) || (!day.isToday && o.task.repStart(on: day).map { $0.isSameDay(day) } == true))
             })
         }.filter { !$0.1.isEmpty }
@@ -118,7 +139,7 @@ struct TodoView: View {
     // MARK: Task definitions
 
     @ViewBuilder private var taskList: some View {
-        let tasks = store.tasks.filter { $0.archived != true && !$0.isEvent && !$0.isHabit && matches($0.title) }
+        let tasks = store.tasks.filter { $0.archived != true && !$0.isEvent && !$0.isHabit && matches($0) }
         let untilDone = tasks.filter { $0.isUntilDone && !$0.isDayTask }.sorted { $0.startDate > $1.startDate }
         let repeating = tasks.filter { !$0.isUntilDone && !$0.isBonus && $0.recurrence.isRepeating }.sorted { $0.title < $1.title }
         let oneOff = tasks.filter { (!$0.isUntilDone || $0.isDayTask) && !$0.recurrence.isRepeating && !$0.isBonus }.sorted { $0.startDate > $1.startDate }

@@ -241,6 +241,20 @@ enum DebugDriver {
                 switch mode {
                 case "reflect": model.screen = .today; model.beginReflection(o)
                 case "edit": model.newTask()
+                case "find":
+                    var tagged = PlanTask(title: "Lab report", startDate: today.adding(days: 2), channels: []).withDefaults(model.store.settings)
+                    tagged.tags = ["school", "chem"]; model.store.upsert(tagged)
+                    let host = NSHostingController(rootView: FindView().environmentObject(model).environmentObject(model.store))
+                    host.sizingOptions = .preferredContentSize
+                    let w = NSPanel(contentViewController: host)
+                    w.styleMask = [.titled, .nonactivatingPanel]
+                    w.setFrameOrigin(NSPoint(x: 60, y: 100))
+                    w.orderFrontRegardless()
+                    menuWindow = w
+                case "tags":
+                    var tagged = PlanTask(title: "Lab report", startDate: today, channels: []).withDefaults(model.store.settings)
+                    tagged.tags = ["school", "chem"]; model.store.upsert(tagged)
+                    model.screen = .today
                 case "form", "editor":
                     // (In a window of its own: a sheet can't be captured.)
                     let view = mode == "form" ? AnyView(ReflectionForm(occurrence: o, minWords: 20, initialMinutes: 45, onSubmit: { _, _ in }, onCancel: {}))

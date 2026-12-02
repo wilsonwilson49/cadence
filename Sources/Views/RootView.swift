@@ -79,6 +79,8 @@ struct RootView: View {
         .sheet(item: $model.editingTask) { task in
             TaskEditor(task: task, isNew: store.task(task.id) == nil)
         }
+        .sheet(isPresented: $model.finding) { FindView() }
+        .background { Button("") { model.finding.toggle() }.keyboardShortcut("k", modifiers: .command).hidden() }
     }
 
     // Sidebar sections: click a heading to fold it; right-click to hide it (Settings › Sidebar brings it back).

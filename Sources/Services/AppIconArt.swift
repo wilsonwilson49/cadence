@@ -1,14 +1,14 @@
 import AppKit
 import CoreText
 
-/// The Cadence icon: a navy metronome, its blue pendulum mid-swing, on a white tile.
+/// The Cadence icon: a progress ring with a check in it, on a tile that runs from blue to green.
 /// The Dock icon is drawn from this at launch; the icon files in the asset catalogs are exported from here too
-/// (debug flag -exportIcons). (`family` is kept for callers; the metronome has no lettering.)
+/// (debug flag -exportIcons). (`family` is kept for callers; the icon has no lettering.)
 enum AppIconArt {
-    static let navy = NSColor(srgbRed: 0.090, green: 0.137, blue: 0.239, alpha: 1)
-    static let face = NSColor(srgbRed: 0.88, green: 0.91, blue: 0.96, alpha: 1)
-    static let swing = NSColor(srgbRed: 0.18, green: 0.42, blue: 0.86, alpha: 1)
-    static let tile = NSColor.white
+    static let blue = NSColor(srgbRed: 0.16, green: 0.45, blue: 0.95, alpha: 1)
+    static let teal = NSColor(srgbRed: 0.10, green: 0.62, blue: 0.78, alpha: 1)
+    static let green = NSColor(srgbRed: 0.20, green: 0.78, blue: 0.46, alpha: 1)
+    static let dot = NSColor(srgbRed: 1.0, green: 0.86, blue: 0.45, alpha: 1)
 
     enum Shape { case mac, square, rounded }
 
@@ -34,71 +34,46 @@ enum AppIconArt {
         // macOS icons sit inside the canvas with room for a shadow; iPhone icons fill it (iOS rounds the corners).
         let inset: CGFloat = shape == .mac ? 100 * k : 0
         let radius: CGFloat = shape == .mac ? 185 * k : shape == .rounded ? 180 * k : 0
-        let box = NSRect(x: inset, y: inset, width: size - 2 * inset, height: size - 2 * inset)
-        let path = NSBezierPath(roundedRect: box, xRadius: radius, yRadius: radius)
+        let box = CGRect(x: inset, y: inset, width: size - 2 * inset, height: size - 2 * inset)
+        let path = CGPath(roundedRect: box, cornerWidth: radius, cornerHeight: radius, transform: nil)
         if shape == .mac {
             ctx.saveGState()
-            ctx.setShadow(offset: CGSize(width: 0, height: -10 * k), blur: 24 * k, color: NSColor.black.withAlphaComponent(0.30).cgColor)
-            tile.setFill(); path.fill()
+            ctx.setShadow(offset: CGSize(width: 0, height: -12 * k), blur: 30 * k, color: NSColor.black.withAlphaComponent(0.35).cgColor)
+            ctx.addPath(path); ctx.setFillColor(NSColor.black.cgColor); ctx.fillPath()
             ctx.restoreGState()
         }
-        tile.setFill(); path.fill()
-        if shape == .mac {
-            NSColor(white: 0.82, alpha: 1).setStroke()
-            path.lineWidth = 2 * k; path.stroke()
-        }
-
-        // Everything below is in units of the tile's side, from its bottom-left corner.
-        let S = box.width
-        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: box.minX + x * S, y: box.minY + y * S) }
-        let cx: CGFloat = 0.5
-
-        // Plinth.
-        navy.setFill()
-        NSBezierPath(roundedRect: NSRect(origin: p(cx - 0.31, 0.13), size: CGSize(width: 0.62 * S, height: 0.065 * S)),
-                     xRadius: 0.02 * S, yRadius: 0.02 * S).fill()
-
-        // Body: a tall trapezoid with softened corners, and a small knob on top.
-        let body = NSBezierPath()
-        body.move(to: p(cx - 0.27, 0.19)); body.line(to: p(cx + 0.27, 0.19))
-        body.line(to: p(cx + 0.105, 0.80)); body.line(to: p(cx - 0.105, 0.80)); body.close()
-        body.lineJoinStyle = .round; body.lineWidth = 0.05 * S
-        navy.setFill(); navy.setStroke(); body.fill(); body.stroke()
-        NSBezierPath(ovalIn: NSRect(origin: p(cx - 0.045, 0.80), size: CGSize(width: 0.09 * S, height: 0.06 * S))).fill()
-
-        // Face plate with its tempo scale.
-        let face = NSBezierPath()
-        face.move(to: p(cx - 0.165, 0.30)); face.line(to: p(cx + 0.165, 0.30))
-        face.line(to: p(cx + 0.06, 0.74)); face.line(to: p(cx - 0.06, 0.74)); face.close()
-        face.lineJoinStyle = .round; face.lineWidth = 0.02 * S
-        Self.face.setFill(); Self.face.setStroke(); face.fill(); face.stroke()
-        navy.withAlphaComponent(0.35).setStroke()
-        for i in 0..<7 {
-            let y = 0.40 + CGFloat(i) * 0.05
-            let half = 0.03 - CGFloat(i) * 0.0015
-            let tick = NSBezierPath(); tick.move(to: p(cx - half, y)); tick.line(to: p(cx + half, y))
-            tick.lineWidth = 0.008 * S; tick.lineCapStyle = .round; tick.stroke()
-        }
-
-        // The pendulum, swung to the right, with its sliding weight; drawn rotated about the pivot.
-        let pivot = p(cx, 0.27)
+        // The tile: blue at the top left to green at the bottom right, with a soft highlight in the top half.
         ctx.saveGState()
-        ctx.translateBy(x: pivot.x, y: pivot.y)
-        ctx.rotate(by: -20 * .pi / 180)
-        let arm = NSBezierPath(); arm.move(to: .zero); arm.line(to: CGPoint(x: 0, y: 0.60 * S))
-        arm.lineWidth = 0.034 * S; arm.lineCapStyle = .round
-        // A white halo where the arm crosses the body, so it reads in front of it.
-        NSColor.white.setStroke(); let halo = arm.copy() as! NSBezierPath; halo.lineWidth = 0.07 * S; halo.stroke()
-        swing.setStroke(); arm.stroke()
-        let weight = NSBezierPath()
-        weight.move(to: CGPoint(x: -0.065 * S, y: 0.36 * S)); weight.line(to: CGPoint(x: 0.065 * S, y: 0.36 * S))
-        weight.line(to: CGPoint(x: 0.045 * S, y: 0.445 * S)); weight.line(to: CGPoint(x: -0.045 * S, y: 0.445 * S)); weight.close()
-        weight.lineJoinStyle = .round; weight.lineWidth = 0.02 * S
-        NSColor.white.setStroke(); let wHalo = weight.copy() as! NSBezierPath; wHalo.lineWidth = 0.05 * S; wHalo.stroke()
-        swing.setFill(); swing.setStroke(); weight.fill(); weight.stroke()
+        ctx.addPath(path); ctx.clip()
+        let grad = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: [blue.cgColor, teal.cgColor, green.cgColor] as CFArray, locations: [0, 0.5, 1])!
+        ctx.drawLinearGradient(grad, start: CGPoint(x: box.minX, y: box.maxY), end: CGPoint(x: box.maxX, y: box.minY), options: [])
+        ctx.setFillColor(NSColor.white.withAlphaComponent(0.08).cgColor)
+        ctx.fillEllipse(in: CGRect(x: box.minX - box.width * 0.2, y: box.midY, width: box.width * 1.4, height: box.height))
         ctx.restoreGState()
-        swing.setFill()
-        NSBezierPath(ovalIn: NSRect(x: pivot.x - 0.03 * S, y: pivot.y - 0.03 * S, width: 0.06 * S, height: 0.06 * S)).fill()
+
+        let c = CGPoint(x: size / 2, y: size / 2)
+        let r = box.width * (shape == .mac ? 0.29 : 0.27)
+        let lw = box.width * (shape == .mac ? 0.075 : 0.07)
+        // The track, then a progress arc of three quarters with round caps.
+        ctx.setLineCap(.round)
+        ctx.setLineWidth(lw)
+        ctx.setStrokeColor(NSColor.white.withAlphaComponent(0.28).cgColor)
+        ctx.strokeEllipse(in: CGRect(x: c.x - r, y: c.y - r, width: 2 * r, height: 2 * r))
+        ctx.setStrokeColor(NSColor.white.cgColor)
+        ctx.addArc(center: c, radius: r, startAngle: .pi / 2, endAngle: .pi / 2 - 1.5 * .pi, clockwise: true)
+        ctx.strokePath()
+        // A dot at the end of the arc, like the tip of a clock hand.
+        let end = CGPoint(x: c.x + r * cos(.pi / 2 - 1.5 * .pi), y: c.y + r * sin(.pi / 2 - 1.5 * .pi))
+        ctx.setFillColor(dot.cgColor)
+        ctx.fillEllipse(in: CGRect(x: end.x - lw * 0.75, y: end.y - lw * 0.75, width: lw * 1.5, height: lw * 1.5))
+        // The check in the middle.
+        ctx.setLineJoin(.round)
+        ctx.setLineWidth(lw * 0.95)
+        ctx.setStrokeColor(NSColor.white.cgColor)
+        ctx.move(to: CGPoint(x: c.x - r * 0.45, y: c.y + r * 0.02))
+        ctx.addLine(to: CGPoint(x: c.x - r * 0.1, y: c.y - r * 0.33))
+        ctx.addLine(to: CGPoint(x: c.x + r * 0.5, y: c.y + r * 0.35))
+        ctx.strokePath()
     }
 
     /// The icon for use inside the app (sidebar): the tile edge to edge, without the Dock version's margin,

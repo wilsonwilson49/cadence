@@ -110,11 +110,27 @@ extension FocusSession {
 }
 
 /// Quick focus: a session with no tasks in it, for work away from the keyboard. Same as MEDIUMS on the web.
+/// Tasks use the same two for where they're done (PlanTask.workPlace; PLACES on the web).
 enum FocusMedium: String, CaseIterable, Identifiable {
     case paper, offscreen
     var id: String { rawValue }
     var title: String { self == .paper ? "On paper" : "Off screen" }
+    /// For a task: where it's done.
+    var placeTitle: String { self == .paper ? "Partly away from it" : "Off screen" }
+    static func placeDetail(_ m: FocusMedium?) -> String {
+        switch m {
+        case nil: "A focus session on it pauses after 5 minutes without input, or when the computer sleeps, and resumes when you come back."
+        case .paper: "For work on paper or in a book, with the computer now and then. A focus session on it keeps running while you are away from the keyboard or the computer sleeps, and using the computer is not counted as away."
+        case .offscreen: "For work away from the screen. A focus session on it turns the display off on the Mac (the page goes black on the web). Using the computer is counted as away, except for the first 10 seconds each time."
+        }
+    }
     var symbol: String { self == .paper ? "pencil.and.scribble" : "moon" }
+}
+
+extension PlanTask {
+    /// Where it's done (older tasks only have offComputer, which means partly away).
+    var workPlace: FocusMedium? { place.flatMap(FocusMedium.init(rawValue:)) ?? (offComputer == true ? .paper : nil) }
+    mutating func setWorkPlace(_ m: FocusMedium?) { place = m?.rawValue; offComputer = m == nil ? nil : true }
 }
 
 extension FocusSession {

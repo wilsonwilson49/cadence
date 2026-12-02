@@ -69,7 +69,7 @@ struct TodayScreen: View {
                     .padding(.vertical, 4)
                     HStack {
                         Image(systemName: "plus.circle.fill").foregroundStyle(Color.accentColor)
-                        TextField("Quick add to today", text: $quick).submitLabel(.done).onSubmit(addQuick)
+                        TextField("Add a task, e.g. Essay tomorrow 3pm #school", text: $quick).submitLabel(.done).onSubmit(addQuick)
                     }
                 }
                 if !sync.isSignedIn && !LaunchOptions.has("-demo") {
@@ -152,10 +152,7 @@ struct TodayScreen: View {
     private func addQuick() {
         let t = quick.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
-        var task = PlanTask(title: t, startDate: Date().startOfDay, channels: store.settings.defaultChannels)
-        task.kind = "task"
-        task.applyDefaults(store.settings)
-        store.upsert(task)
+        store.upsert(QuickAdd(t).task(fallback: t, settings: store.settings))
         quick = ""
     }
 }

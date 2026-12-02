@@ -1077,11 +1077,6 @@ table.times td:last-child { width: 1%; }
 .quest.done b, .quest.done .i { color: var(--green); }
 .progress.ok > div { background: var(--green); }
 .ch-state.kept { color: var(--green); } .ch-state.broken { color: var(--muted); } .ch-state.broken .i { color: var(--red); }
-.game-top { display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 20px; align-items: center; }
-.octagon { width: 100%; max-width: 360px; }
-.octagon .grid { fill: none; stroke: var(--line-strong); stroke-width: 1; }
-.octagon .shape { fill: color-mix(in srgb, var(--accent) 28%, transparent); stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; }
-.octagon text { fill: var(--text); font-size: 11px; } .octagon text.off { fill: var(--faint); }
 .badges { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
 .gbadge { border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; display: flex; flex-direction: column; gap: 3px; opacity: .75; }
 .gbadge.earned { opacity: 1; border-color: color-mix(in srgb, var(--orange) 50%, var(--line)); }
@@ -1102,8 +1097,7 @@ table.times td:last-child { width: 1%; }
 .sdays { display: grid; grid-template-columns: repeat(35, 1fr); gap: 3px; } .sdays i { height: 18px; border-radius: 2px; background: var(--line); } .sdays i.on { background: var(--accent); } .sdays i.rest { background: repeating-linear-gradient(45deg, var(--accent) 0 3px, transparent 3px 6px); }
 .big-n { font-size: 22px; font-variant-numeric: tabular-nums; }
 @media (max-width: 760px) {
-  .quests, .game-top { grid-template-columns: 1fr; }
-  .sdays { grid-template-columns: repeat(12, 1fr); }
+  .quests,   .sdays { grid-template-columns: repeat(12, 1fr); }
 }
 
 /* ---------- Focus: sound (noise and the music player) ---------- */
@@ -1156,3 +1150,27 @@ html:has(.off-cover), body:has(.off-cover) { overflow: hidden; }
   .dialog[data-form="reflection"] .foot .btn { flex: 1 1 auto; justify-content: center; }
   .dialog[data-form="reflection"] .foot .btn.primary, .dialog[data-form="reflection"] .foot .btn.danger-solid { flex: 1 1 55%; }
 }
+
+/* Tags */
+.tag { border: 0; background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); border-radius: 999px; padding: 0 7px; font: inherit; font-size: 12px; cursor: pointer; line-height: 18px; }
+.tag:hover { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.tag.on { background: var(--accent); color: #fff; }
+.tag-row { align-items: center; gap: 6px; }
+.quick-hint { margin: 4px 2px 0; }
+
+/* Find (⌘K) */
+.nav-find { display: flex; align-items: center; gap: 8px; margin: 0 8px 8px; padding: 6px 10px; border: 1px solid var(--line-strong); border-radius: var(--radius); background: transparent; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; text-align: left; }
+.nav-find span { flex: 1; }
+.nav-find kbd { font: inherit; font-size: 11px; color: var(--faint); }
+.nav-find:hover { color: var(--text); border-color: var(--accent); }
+.nav-find .i { width: 14px; height: 14px; }
+.dialog.find { width: min(620px, 100%); align-self: start; margin-top: 10vh; }
+.find-box { display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+.find-box .input { border: 0; background: transparent; font-size: 17px; padding: 4px 0; box-shadow: none; }
+.find-box .input:focus { outline: none; }
+.find-list { max-height: 55vh; overflow: auto; padding: 6px; }
+.find-row { display: flex; gap: 12px; align-items: center; width: 100%; padding: 8px 10px; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; border-radius: var(--radius); cursor: pointer; }
+.find-row .grow { display: flex; flex-direction: column; min-width: 0; }
+.find-row .grow > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.find-row.on, .find-row:hover { background: var(--accent-soft); }
+@media (max-width: 760px) { .nav-find { display: none; } .dialog.find { margin-top: 0; } }

@@ -171,7 +171,7 @@ final class FocusEngine: ObservableObject {
     var totalPausedSeconds: Int { pausedSeconds }
     /// Off the computer: a task in it is marked so. Leaving or sleeping doesn't pause it, and a locked screen or
     /// sleeping display isn't time away.
-    var isOffComputer: Bool { picked.contains { occurrence($0)?.task.offComputer == true } }
+    var isOffComputer: Bool { picked.contains { occurrence($0)?.task.workPlace == .paper } }
     /// How long the current break has lasted.
     var pauseSeconds: Int { pausedAt.map { max(0, Int(now.timeIntervalSince($0))) } ?? 0 }
     /// The stretches of this session spent focusing so far (for the calendar).
@@ -208,9 +208,10 @@ final class FocusEngine: ObservableObject {
     @Published private(set) var quickTitle = ""
     /// No limit: the clock counts up until you end it.
     @Published private(set) var noLimit = false
-    var isOffScreen: Bool { isQuick && medium == .offscreen }
+    /// Off screen: a quick session, or work on a task done off screen.
+    var isOffScreen: Bool { (isQuick || isWorking) && medium == .offscreen }
     /// Leaving the Mac (or its sleeping) doesn't pause it.
-    var keepsRunning: Bool { isQuick || isOffComputer }
+    var keepsRunning: Bool { isQuick || isOffScreen || isOffComputer }
     /// Off screen: seconds of using the Mac since a minute without it (the first 10 aren't counted), and the last use.
     private var useStreak = 0
     private var lastUse = Date.distantPast
@@ -287,7 +288,7 @@ final class FocusEngine: ObservableObject {
         pausedAt = nil; now = t; pauseReason = nil; autoResume = false; awaySinceInput = 0
         useStreak = 0; lastUse = t
         NoisePlayer.shared.session(on: true)
-        if isQuick { stayAwake(true) }
+        if isQuick || isOffScreen { stayAwake(true) }
     }
 
     /// The Mac is going to sleep: paused from your last input (moments ago if you closed the lid).
@@ -334,7 +335,9 @@ final class FocusEngine: ObservableObject {
         if running { end(quiet: true) }
         result = nil
         workID = occ.id
+        medium = occ.task.workPlace
         start(minutes: Focus.maxMinutes, picked: [occ.id], mode: .work)
+        if medium == .offscreen { stayAwake(true); useStreak = 0; lastUse = Date(); turnDisplayOff(after: 4) }
     }
 
     /// Quick focus: starts at once, with no tasks. `minutes` nil = no limit.
@@ -411,7 +414,8 @@ final class FocusEngine: ObservableObject {
     func start(minutes: Int, picked: [String], mode: Mode = .sprint) {
         self.mode = mode
         if mode != .work { workID = nil }
-        if mode != .quick { medium = nil; quickTitle = ""; noLimit = false }
+        if mode == .sprint { medium = nil }
+        if mode != .quick { quickTitle = ""; noLimit = false }
         units = []; unitMark = 0
         self.minutes = minutes; self.picked = picked; finished = []
         bonusTicks = []; bonusCredited = []
@@ -583,7 +587,7 @@ final class FocusEngine: ObservableObject {
         }
         if mode == .quick {
             s.mode = "quick"; s.medium = medium?.rawValue; s.title = quickTitle.isEmpty ? nil : quickTitle
-        }
+        } else if mode == .work { s.medium = medium?.rawValue }
         s.goal = goal; s.challenge = challenge?.rawValue; s.guess = guess
         if challenge != nil, hardTask { s.hard = true }
         goal = nil; challenge = nil; guess = nil; hardTask = false
@@ -594,7 +598,7 @@ final class FocusEngine: ObservableObject {
         model.store.saveFocusSession(s)
         result = s
         let quick = mode == .quick, dark = medium == .offscreen
-        if quick { mode = .sprint; medium = nil }
+        mode = .sprint; medium = nil
         if quiet { return }
         if quick {
             // Nobody is looking at the screen: it makes a sound, and the display comes on.

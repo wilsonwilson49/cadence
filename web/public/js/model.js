@@ -458,6 +458,101 @@ export function rrule(rec, start) {
   return `RRULE:${parts.join(';')}`;
 }
 
+// ---------- quick add: "Essay outline tomorrow 3pm for 45m !high x3 #school" ----------
+// Pulls the date, time, length, priority, number of times and tags out of what was typed; the rest is the title.
+// English only. Same rules as QuickAdd.swift.
+const WEEKDAYS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+const WD = '(sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat)(?:day|nesday|rsday|urday|sday)?';
+const MO = '(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*';
+/** "3", "15", "3:30" with am/pm or not → minutes after midnight. A bare hour from 1 to 6 is taken as afternoon. */
+function clockMinutes(h, m, ap) {
+  h = Number(h); m = Number(m || 0);
+  if (m > 59) return null;
+  if (ap) { if (h < 1 || h > 12) return null; h = (h % 12) + (ap.toLowerCase() === 'pm' ? 12 : 0); }
+  else if (h > 23) return null;
+  else if (h >= 1 && h <= 6 && m === 0) h += 12;
+  return h * 60 + m;
+}
+export function parseQuickAdd(text, now = new Date()) {
+  const today = startOfDay(now), out = { title: '', day: null, timeMinutes: null, durationMinutes: null, priority: null, times: null, tags: [], parts: [] };
+  let s = ` ${String(text).replace(/\s+/g, ' ')} `;
+  const take = (re, fn) => { s = s.replace(re, (...m) => (fn(...m) === false ? m[0] : ' ')); };
+  take(/ #([\p{L}\p{N}_-]+)(?= )/gu, (_, t) => { if (!out.tags.includes(t.toLowerCase())) out.tags.push(t.toLowerCase()); });
+  take(/ (?:!(high|medium|med|low|[123])|p([123])|(!{1,3}))(?= )/i, (_, w, p, bangs) => {
+    const k = (w || p || '').toLowerCase();
+    out.priority = k === 'high' || k === '1' ? 'high' : k === 'medium' || k === 'med' || k === '2' ? 'medium' : k === 'low' || k === '3' ? 'low'
+      : bangs.length === 3 ? 'high' : bangs.length === 2 ? 'medium' : 'low';
+  });
+  take(/ (?:[x×](\d{1,2})|(\d{1,2})[x×])(?= )/i, (_, a, b) => { const n = Number(a || b); if (n < 2) return false; out.times = n; });
+  take(/ for (\d+(?:\.\d+)?) ?(h|hr|hrs|hour|hours|m|min|mins|minute|minutes)(?: ?(\d+) ?(m|min|mins|minutes))?(?= )/i, (_, n, u, n2) => {
+    const m = Math.round(Number(n) * (u[0].toLowerCase() === 'h' ? 60 : 1) + Number(n2 || 0));
+    if (m < 5 || m > 1440) return false;
+    out.durationMinutes = m;
+  });
+  take(/ (?:at )?(\d{1,2})(?::(\d{2}))? ?(am|pm)(?= )/i, (_, h, m, ap) => { const t = clockMinutes(h, m, ap); if (t == null) return false; out.timeMinutes = t; });
+  if (out.timeMinutes == null) take(/ (?:at )?(\d{1,2}):(\d{2})(?= )/i, (_, h, m) => { const t = clockMinutes(h, m, null); if (t == null) return false; out.timeMinutes = Number(h) * 60 + Number(m); });
+  if (out.timeMinutes == null) take(/ at (\d{1,2})(?= )/i, (_, h) => { const t = clockMinutes(h, 0, null); if (t == null) return false; out.timeMinutes = t; });
+  if (out.timeMinutes == null) take(/ (?:at )?(noon|midday)(?= )/i, () => { out.timeMinutes = 720; });
+  const setDay = d => { out.day = startOfDay(d); };
+  take(/ (?:on )?(today|tod)(?= )/i, () => setDay(today));
+  take(/ (?:on )?(tonight)(?= )/i, () => { setDay(today); if (out.timeMinutes == null) out.timeMinutes = 20 * 60; });
+  take(/ (?:on )?(tomorrow|tmrw|tmr)(?= )/i, () => setDay(addDays(today, 1)));
+  take(/ (?:on )?(?:the )?day after tomorrow(?= )/i, () => setDay(addDays(today, 2)));
+  take(/ in (\d{1,3}) (day|days|week|weeks)(?= )/i, (_, n, u) => setDay(addDays(today, Number(n) * (u[0].toLowerCase() === 'w' ? 7 : 1))));
+  take(/ next week(?= )/i, () => setDay(addDays(today, ((8 - today.getDay()) % 7) || 7)));
+  take(new RegExp(` (?:on |by |due |this |next )?${WD}(?= )`, 'i'), (_, w) => {
+    const i = WEEKDAYS.indexOf(w.toLowerCase().slice(0, 3));
+    setDay(addDays(today, ((i - today.getDay() + 7) % 7) || 7));
+  });
+  const yearOf = (mo, d) => { const x = new Date(today.getFullYear(), mo, d); return x < today ? new Date(today.getFullYear() + 1, mo, d) : x; };
+  const okDay = (mo, d) => mo >= 0 && mo < 12 && d >= 1 && d <= new Date(2000, mo + 1, 0).getDate();
+  take(new RegExp(` (?:on |by |due )?${MO} (\\d{1,2})(?:st|nd|rd|th)?(?= )`, 'i'), (_, mo, d) => { const i = MONTHS.indexOf(mo.toLowerCase().slice(0, 3)); if (!okDay(i, +d)) return false; setDay(yearOf(i, +d)); });
+  take(new RegExp(` (?:on |by |due )?(\\d{1,2})(?:st|nd|rd|th)? ${MO}(?= )`, 'i'), (_, d, mo) => { const i = MONTHS.indexOf(mo.toLowerCase().slice(0, 3)); if (!okDay(i, +d)) return false; setDay(yearOf(i, +d)); });
+  take(/ (?:on |by |due )?(\d{1,2})\/(\d{1,2})(?= )/, (_, mo, d) => { if (!okDay(mo - 1, +d)) return false; setDay(yearOf(mo - 1, +d)); });
+  out.title = s.replace(/\s+/g, ' ').trim().replace(/\s+(on|at|by|for)$/i, '');
+  if (out.day && !sameDay(out.day, today)) out.parts.push(fmtDay(out.day, { weekday: 'short', month: 'short', day: 'numeric' }));
+  else if (out.day) out.parts.push('Today');
+  if (out.timeMinutes != null) out.parts.push(fmtTimeMinutes(out.timeMinutes));
+  if (out.durationMinutes) out.parts.push(fmtMinutes(out.durationMinutes));
+  if (out.priority) out.parts.push(`${out.priority[0].toUpperCase()}${out.priority.slice(1)} priority`);
+  if (out.times) out.parts.push(`${out.times} times`);
+  for (const t of out.tags) out.parts.push(`#${t}`);
+  return out;
+}
+/** The task fields from a quick add (what wasn't typed is left out). */
+export function quickAddFields(p) {
+  return {
+    ...(p.day ? { startDate: iso(p.day) } : {}), ...(p.timeMinutes != null ? { timeMinutes: p.timeMinutes } : {}),
+    ...(p.durationMinutes ? { durationMinutes: p.durationMinutes } : {}), ...(p.priority ? { priority: p.priority } : {}),
+    ...(p.times ? { times: p.times } : {}), ...(p.tags.length ? { tags: p.tags } : {}),
+  };
+}
+
+// ---------- tags ----------
+/** A task's tags, lowercase, without "#". */
+export const tagsOf = t => (Array.isArray(t?.tags) ? t.tags.filter(x => typeof x === 'string' && x) : []);
+/** "school, Lab #reading" → ["school", "lab", "reading"]. */
+export const parseTags = text => [...new Set(String(text || '').split(/[\s,]+/).map(x => x.replace(/^#/, '').trim().toLowerCase()).filter(Boolean))];
+/** Every tag in use, most used first. */
+export function allTags(tasks) {
+  const n = new Map();
+  for (const t of tasks) if (!t.archived) for (const x of tagsOf(t)) n.set(x, (n.get(x) || 0) + 1);
+  return [...n].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([x]) => x);
+}
+
+// ---------- moving a task to another day ----------
+/** A task that's on one day (not a repeat, a habit, an event's series, a bonus task or a follow-up still waiting). */
+export const canMove = t => !isBonus(t) && !isHabit(t) && t.recurrence.frequency === 'none' && !isCycle(t) && !isLongTerm(t) && !isWaiting(t) && !t.source;
+/** The task moved to `day`; a due date moves with it by the same number of days. */
+export function moveTask(t, day) {
+  const d = startOfDay(day), shift = daysBetween(dayOf(t.startDate), d), next = { ...t, startDate: iso(d) };
+  if (t.dueDate) next.dueDate = iso(addDays(dayOf(t.dueDate), shift));
+  return next;
+}
+/** The Monday after today. */
+export const nextWeekStart = (now = new Date()) => addDays(startOfDay(now), ((8 - startOfDay(now).getDay()) % 7) || 7);
+
 // ---------- done several times ("×5") ----------
 // A task can be something you do several times before it's checked off. Each time gets its own reflection, kept
 // together as one entry; `timesDone` counts the ones done so far of the current round, under its round key, and
@@ -917,6 +1012,14 @@ export const MEDIUMS = {
 export const quickTitle = s => { const m = MEDIUMS[s.medium]?.title ?? 'Quick focus'; return s.title ? `${s.title} (${m.toLowerCase()})` : m; };
 /** Work and quick sessions score the time spent; sprints score what they finish. */
 export const scoresTime = s => s.mode === 'work' || s.mode === 'quick';
+/** Where a task is done, for focus sessions on it: null (at the computer), 'paper' (partly away from it: the
+ *  computer can still be used) or 'offscreen' (using the computer counts as away). Older tasks only have offComputer. */
+export const placeOf = t => (t?.place === 'paper' || t?.place === 'offscreen' ? t.place : t?.offComputer ? 'paper' : null);
+export const PLACES = [
+  [null, 'At the computer', 'A focus session on it pauses after 5 minutes without input, or when the computer sleeps, and resumes when you come back.'],
+  ['paper', 'Partly away from it', 'For work on paper or in a book, with the computer now and then. A focus session on it keeps running while you are away from the keyboard or the computer sleeps, and using the computer, other tabs included, is not counted as away.'],
+  ['offscreen', 'Off screen', 'For work away from the screen. A focus session on it turns the display off on the Mac (the page goes black on the web). Using the computer is counted as away, except for the first 10 seconds each time.'],
+];
 
 // Challenges (optional): a rule picked before a session starts, worth extra points if it's kept. Work-only ones need
 // a single task. Same list as FocusChallenge on the Mac.

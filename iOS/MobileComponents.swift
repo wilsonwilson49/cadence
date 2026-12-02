@@ -62,6 +62,7 @@ struct MobileRow: View {
                     if occ.isDone, occ.times == 1, let m = t.timeTaken?[occ.key] { Label(TaskStats.format(m), systemImage: "stopwatch") }
                     else if !occ.isResolved, let m = t.typicalMinutes { Label("~\(TaskStats.format(m))\(occ.times > 1 ? " each" : "")", systemImage: "stopwatch").accessibilityLabel("usually \(TaskStats.format(m))") }
                     if t.isPastDue { Text("Past due").foregroundStyle(.red) }
+                    ForEach(t.tagList, id: \.self) { Text("#\($0)").foregroundStyle(Theme.accent) }
                     if t.isUrgent && t.isUntilDone && !occ.isResolved { Text("URGENT").font(.system(size: 9, weight: .heavy)).foregroundStyle(.red) }
                     if t.hasSteps {
                         let p = t.stepProgress(for: occ)
@@ -82,6 +83,7 @@ struct MobileRow: View {
             }
             Button("Delete", role: .destructive) { confirmDelete = true }
             if occ.times > 1 && occ.unitsDone > 0 && !occ.isDone { Button("Undo one") { model.store.takeBack(occ) }.tint(.gray) }
+            if t.canMove && !occ.isResolved { Button("Tomorrow") { model.store.move(occ, to: Date().startOfDay.adding(days: 1)) }.tint(.indigo) }
             if t.isUntilDone && !occ.isResolved {
                 Button(t.isUrgent ? "Not urgent" : "Urgent") { model.store.setUrgent(t.id, !t.isUrgent) }.tint(.orange)
             }
@@ -331,6 +333,11 @@ struct EditorSheet: View {
                     }
                     .pickerStyle(.segmented)
                     TextField("Title", text: $task.title)
+                    if !task.isEvent {
+                        TextField("Tags, e.g. school reading", text: Binding(get: { task.tagList.joined(separator: " ") }, set: { v in
+                            let t = PlanTask.parseTags(v); task.tags = t.isEmpty ? nil : t
+                        })).textInputAutocapitalization(.never)
+                    }
                     TextField("Notes", text: $task.notes, axis: .vertical).lineLimit(1...4)
                 } footer: {
                     Text(task.isEvent ? "Events appear on the calendar only. They have no checkbox and no reflection."
@@ -356,13 +363,13 @@ struct EditorSheet: View {
                         HStack { Text("Hardness"); Spacer(); HardnessPicker(value: $task.hardness, barHeight: 24) }
                     }
                     Section {
-                        Toggle(isOn: Binding(get: { task.offComputer == true }, set: { task.offComputer = $0 ? true : nil })) {
-                            Label("Done away from the computer", systemImage: "figure.walk")
+                        Picker("Where it is done", selection: Binding(get: { task.workPlace?.rawValue ?? "" }, set: { task.setWorkPlace(FocusMedium(rawValue: $0)) })) {
+                            Text("At the computer").tag("")
+                            Text(FocusMedium.paper.placeTitle).tag(FocusMedium.paper.rawValue)
+                            Text(FocusMedium.offscreen.placeTitle).tag(FocusMedium.offscreen.rawValue)
                         }
                     } footer: {
-                        Text(task.offComputer == true
-                             ? "A focus session on this task, on the Mac or the web, keeps running while you are away from the computer."
-                             : "A focus session on this task, on the Mac or the web, pauses after 5 minutes without input.")
+                        Text("For focus sessions on the Mac or the web. " + FocusMedium.placeDetail(task.workPlace))
                     }
                 }
                 if task.isBonus {

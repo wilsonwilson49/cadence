@@ -233,6 +233,11 @@ struct PlanTask: Codable, Identifiable, Hashable {
     /// you're away or the computer sleeps, and a locked screen isn't time away. Otherwise 5 minutes with no input
     /// (or the computer sleeping) pauses the session until you're back. Same on the web.
     var offComputer: Bool?
+    /// Where it's done, for focus sessions on it: nil (at the computer), "paper" (partly away from it) or "offscreen"
+    /// (using the computer counts as away). Older tasks only have offComputer; see workPlace.
+    var place: String?
+    /// Labels for grouping and finding tasks: lowercase, without "#". Same on the web.
+    var tags: [String]?
     /// Habit steps (subtasks): a small checklist that starts fresh each time the habit comes around.
     var steps: [HabitStep]?
     /// Occurrence key → the steps checked off that time.

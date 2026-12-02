@@ -165,9 +165,10 @@ struct FocusView: View {
 
     /// What happens if you leave the computer during this session.
     private var awayRule: some View {
-        Label(focus.isOffComputer ? "This task is done away from the computer, so the session keeps running while you are away or the Mac sleeps."
+        Label(focus.isOffScreen ? "This task is done off screen, so the display was turned off. Using the Mac is counted as away, except for the first 10 seconds each time. Locking it or letting it sleep is not."
+              : focus.isOffComputer ? "This task is done partly away from the computer, so the session keeps running while you are away or the Mac sleeps."
               : "If there is no input for 5 minutes, or the Mac sleeps, the session pauses. The pause starts at your last input, so the time away is not counted.",
-              systemImage: focus.isOffComputer ? "figure.walk" : "moon.zzz")
+              systemImage: focus.isOffScreen ? "moon" : focus.isOffComputer ? "figure.walk" : "moon.zzz")
             .font(.app(.caption)).foregroundStyle(.secondary)
     }
 
@@ -256,13 +257,10 @@ struct FocusView: View {
     private func startNewWork() {
         let title = newWork.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { return }
-        var t = PlanTask(title: title, startDate: Date().startOfDay)
-        t.kind = "task"
-        t.channels = []
-        t.applyDefaults(store.settings)
+        let t = QuickAdd(title).task(fallback: title, settings: store.settings, quiet: true)
         store.upsert(t)
         newWork = ""
-        focus.startWork(Occurrence(task: t, day: Date().startOfDay))
+        focus.startWork(Occurrence(task: t, day: t.startDate))
     }
 
     /// Work mode: the task as a headline, the clock counting up, and Complete.
@@ -359,6 +357,7 @@ struct FocusView: View {
                         }
                     } label: { Label("Switch task", systemImage: "arrow.left.arrow.right") }
                     .fixedSize().controlSize(.large).disabled(others.isEmpty && otherBonus.isEmpty)
+                    if focus.isOffScreen && !focus.isPaused { Button { focus.turnDisplayOff() } label: { Label("Turn the display off", systemImage: "moon") }.controlSize(.large) }
                     Toggle("Block distractions", isOn: $focus.workBlocks).toggleStyle(.checkbox)
                     Spacer()
                     Button("Stop", role: .destructive) { focus.end(quiet: true) }.controlSize(.large)

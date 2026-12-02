@@ -6,29 +6,17 @@ struct FocusGoal: Codable, Hashable, Identifiable {
     var title: String
 }
 
-/// Focus as a game, after Yu-kai Chou's Octalysis framework: eight core drives, one thing for each. Everything is worked
-/// out from the focus sessions themselves (nothing else is stored, except goals and which drives are hidden), so every
-/// device agrees and nothing can be won by anything but sessions. Same rules as web/public/js/game.js.
+/// Focus as a game: goals, badges, challenges, a piece of music, pace, daily quests, finds and a streak. Everything is
+/// worked out from the focus sessions themselves (nothing else is stored, except goals and which parts are hidden), so
+/// every device agrees and nothing can be won by anything but sessions. Same rules as web/public/js/game.js.
 enum FocusGame {
     /// Quests, finds and their points start here; sessions before it count for badges, streaks and the piece.
     static let since = "2026-11-29"
 
+    /// The parts of the game; any of them can be hidden (settings.focusDrivesOff).
     enum Drive: String, CaseIterable, Identifiable {
         case meaning, accomplishment, creativity, ownership, social, scarcity, curiosity, avoidance
         var id: String { rawValue }
-        var title: String { rawValue.capitalized }
-        var sub: String {
-            switch self {
-            case .meaning: "Epic meaning and calling"
-            case .accomplishment: "Development and accomplishment"
-            case .creativity: "Empowerment of creativity and feedback"
-            case .ownership: "Ownership and possession"
-            case .social: "Social influence and relatedness"
-            case .scarcity: "Scarcity and impatience"
-            case .curiosity: "Unpredictability and curiosity"
-            case .avoidance: "Loss and avoidance"
-            }
-        }
         var thing: String {
             switch self {
             case .meaning: "Goals"; case .accomplishment: "Badges"; case .creativity: "Challenges"; case .ownership: "Your piece"
@@ -226,27 +214,6 @@ enum FocusGame {
             let (midi, step) = scale[Int(hash("\(s.id.uuidString)|note") % 5) + (p >= 90 ? 5 : p >= 75 ? 2 : 0)]
             return Note(id: s.id, midi: midi, step: step, beats: m < 20 ? 1 : m < 45 ? 2 : m < 75 ? 3 : 4, at: s.startedAt)
         }
-    }
-
-    // MARK: The octagon
-
-    /// How much each drive has been at work lately, 0…1, in Drive order.
-    static func levels(_ sessions: [FocusSession], now: Date = Date()) -> [Double] {
-        let from = now.startOfDay.adding(days: -30), recent = sessions.filter { $0.startedAt >= from }
-        let b = badges(sessions, now: now), p = pace(sessions, now: now), st = streak(sessions, now: now)
-        var done = 0
-        for i in 0..<7 { let k = DateKey.string(now.adding(days: -i)); if k >= since { done += quests(on: k, sessions).done } }
-        func clamp(_ x: Double) -> Double { Swift.max(0, Swift.min(1, x)) }
-        return [
-            recent.isEmpty ? 0 : Double(recent.filter { $0.goal != nil }.count) / Double(recent.count),
-            Double(b.filter(\.earned).count) / Double(b.count),
-            clamp(Double(recent.filter(\.challengeMet).count) / 8),
-            Double(collection(sessions).count) / Double(cards.count),
-            p.lastWeek > 0 ? clamp(Double(p.now) / Double(Swift.max(1, p.then > 0 ? p.then : p.lastWeek))) : 0,
-            clamp(Double(done) / 21),
-            clamp(Double(recent.filter { find($0) != nil }.count) / 12),
-            clamp(Double(st.current) / 14),
-        ]
     }
 
     /// A few lines about the week, to copy and share.

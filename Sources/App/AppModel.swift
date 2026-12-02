@@ -87,6 +87,10 @@ final class AppModel: ObservableObject {
         return true
     }
     @Published var reflectionTarget: Occurrence?
+    /// Find (⌘K) is open.
+    @Published var finding = false
+    /// The To-Do list shows only tasks with this tag ("" = all).
+    @Published var todoTag = ""
     /// True when the open reflection is for "didn't do it" rather than a check-off.
     @Published var reflectionMissed = false
     /// Filled in as "how long it took" on the reflection form (from a work session).

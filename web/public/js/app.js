@@ -31,7 +31,7 @@ const ui = {
   weekStart: M.startOfWeek(new Date()),
   month: M.startOfMonth(new Date()),
   selectedDay: M.startOfDay(new Date()),
-  todo: { mode: 'checklist', range: 7, showCompleted: true, search: '' },
+  todo: { mode: 'checklist', range: 7, showCompleted: true, search: '', tag: '' },
   reflSearch: '',
   booking: { busy: [], loading: false, message: null, loadedFor: null, week: [] },
   modal: null,
@@ -153,6 +153,7 @@ function sidebar() {
   }).join('');
   return `<nav class="sidebar">
     <div class="brand"><img src="/icon-192.png" alt=""><span>Cadence</span></div>
+    <button class="nav-find" data-act="find" title="Find anything, or add a task (${navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl+'}K)">${ic('target')}<span>Find or add…</span><kbd>${navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl '}K</kbd></button>
     ${items}
     <div class="spacer"></div>
     <div class="new-btns"><button class="btn primary" data-act="new-task" title="New task (N)">${ic('plus')} New Task</button>
@@ -197,7 +198,7 @@ function moreSheet() {
       return `<a class="${ui.route === id ? 'on' : ''}" href="${screenPath(id)}">${ic(icon)}<span>${label}</span>${badge ? `<span class="tb-badge" ${id === 'study' ? 'data-badge="study"' : ''}>${badge}</span>` : ''}</a>`; });
   return `<div class="more-sheet open"><div class="more-back" data-act="more-close"></div>
     <div class="more-panel" role="dialog" aria-label="More screens">
-      <div class="more-grid">${items.join('')}</div>
+      <div class="more-grid"><button type="button" data-act="find">${ic('target')}<span>Find or add</span></button>${items.join('')}</div>
       <div class="row"><button type="button" class="btn" data-act="more-new-event">${ic('cal')} New event</button>
         ${isStandalone() ? '' : `<button type="button" class="btn" data-act="install-show">${ic('share')} Add to Home Screen</button>`}</div>
       <div class="account" style="margin-top:14px"><div class="row"><b class="grow ellipsis">${esc(store.user.username)}</b>
@@ -355,6 +356,7 @@ function crow(o, { compact = false, showDate = false, ctx = '' } = {}) {
   }
   if (M.pastDue(t)) meta.push(`<span class="red"><b>Past due</b></span>`);
   if (o.overdue) meta.push('<span class="red"><b>Overdue</b></span>');
+  for (const x of compact ? [] : M.tagsOf(t)) meta.push(`<button class="tag" data-act="tag-filter" data-tag="${esc(x)}" title="Tasks tagged #${esc(x)}">#${esc(x)}</button>`);
   if (t.source === 'calendly') meta.push(`<span>${ic('people')}Calendly</span>`);
   if (t.source === 'google') meta.push(`<span>${ic('cal')}Google</span>`);
   if (M.isSilent(t) && !o.bonus) meta.push(`<span title="No notifications">${ic('bell-off')}</span>`);
@@ -375,6 +377,7 @@ function crow(o, { compact = false, showDate = false, ctx = '' } = {}) {
     ${hasRefl ? `<span class="muted" title="Reflection saved">${ic('quote')}</span>` : ''}
     ${ctx === 'checkin' ? '' : `<div class="actions">
       <button class="btn ghost sm" data-act="edit" data-task="${t.id}">Edit</button>
+      ${M.canMove(t) && !o.resolved && !o.event ? `<button class="btn ghost sm" data-act="move-day" data-task="${t.id}" data-to="tomorrow" title="Move it to tomorrow">Tomorrow</button>` : ''}
       ${t.recurrence.frequency !== 'none' && !M.isUntilDone(t) && !o.bonus ? `<button class="btn ghost sm" data-act="skip" data-occ="${esc(o.id)}" title="Skip this occurrence">Skip</button>` : ''}
       ${M.isUntilDone(t) && t.urgent && !o.resolved ? `<button class="btn ghost sm" data-act="task-urgent" data-task="${t.id}" data-off="1" title="Back to due later">Not urgent</button>` : ''}
       ${o.times > 1 && o.unitsDone && !o.done ? `<button class="btn ghost sm" data-act="times-undo" data-occ="${esc(o.id)}" title="Take back the last one (its reflection stays)">Undo one</button>` : ''}
@@ -517,10 +520,12 @@ function todayView() {
     ${perm === 'default' && reminders.enabled ? `<div class="callout warn"><span class="big">${ic('bell')}</span>
       <div class="grow"><b>Turn on notifications</b><div class="small muted">Without them, reminders only appear while this tab is in front.</div></div>
       <button class="btn primary" data-act="ask-notify">Allow</button></div>` : ''}
-    <form class="quickadd" data-form="quick">${ic('plus')}<input id="quickAdd" placeholder="Add to today, then press Return" autocomplete="off"></form>
+    <div><form class="quickadd" data-form="quick">${ic('plus')}<input id="quickAdd" placeholder="Add a task, e.g. Essay outline tomorrow 3pm !high #school" autocomplete="off"></form>
+      <div class="small muted quick-hint" id="quickHint">Type a day (tomorrow, friday, dec 5), a time (3pm), a length (for 45m), a priority (!high), how many times (x3) or tags (#school), and they are filled in.</div></div>
     ${overdue.length ? `<div><div class="section-title">${ic('alert')}Overdue <span class="count">${overdue.length}</span></div>
       <div class="card">${overdue.map(o => crow(o)).join('')}</div></div>` : ''}
-    <div><div class="section-title">${ic('list')}Today’s checklist <span class="count">${daily.length}</span></div>
+    <div><div class="section-title">${ic('list')}Today’s checklist <span class="count">${daily.length}</span><span class="grow"></span>
+      ${moveRestList().length ? `<button class="btn sm" data-act="move-rest" title="Everything still open that is only on today (not habits or repeats) moves to tomorrow">${ic('right')} Move what’s left to tomorrow</button>` : ''}</div>
       <div class="card">${daily.length ? daily.map(o => crow(o)).join('')
         : `<div class="crow"><span style="font-size:22px;color:var(--orange)">${ic('sun')}</span><div><div>${ongoing.length ? 'Nothing else scheduled for today.' : 'Nothing scheduled for today.'}</div><div class="small muted">Add a task in the box above. To give it a time or a repeat schedule, use New Task instead.</div></div></div>`}</div>
       ${ongoing.length ? '' : `<div class="small muted" style="margin-top:6px">Checking an item off asks for a reflection of at least ${s.minReflectionWords} words, which is saved under Reflections.</div>`}</div>
@@ -742,9 +747,9 @@ const fmtHMS = ms => {
 };
 const pauseClock = () => fmtHMS(focus.pausedAt ? Date.now() - focus.pausedAt : 0);
 /** Off the computer: a task in it is marked so. Leaving doesn't pause it, and time away from this tab isn't away. */
-const focusOffComputer = () => (focus.picked || []).some(id => findOcc(id)?.task.offComputer);
+const focusOffComputer = () => (focus.picked || []).some(id => M.placeOf(findOcc(id)?.task) === 'paper');
 /** Leaving the computer doesn't pause it: that, or a quick session (on paper, off screen). */
-const focusKeepsRunning = () => isQuick() || focusOffComputer();
+const focusKeepsRunning = () => isQuick() || isOffscreen() || focusOffComputer();
 /** Pauses from `at`, which can be in the past (an automatic pause starts when you left) but not before the session
  * began or the last break ended. `reason`: null = you paused it; 'away' or 'sleep' = it paused by itself. */
 function pauseFocus(at = Date.now(), reason = null) {
@@ -819,8 +824,9 @@ for (const ev of ['pointerdown', 'keydown']) window.addEventListener(ev, () => {
 const awayRule = () => isQuick()
   ? (focus.medium === 'paper' ? 'Being idle does not pause the session, and the screen is kept on. Time in other tabs and apps is counted as away.'
     : 'Using the computer is counted as away, except for the first 10 seconds each time. The computer can sleep. A website cannot tell a locked screen from another app in front, so let the computer sleep or leave this page open instead of locking it.')
+  : isOffscreen() ? 'This task is done off screen. Using the computer is counted as away, except for the first 10 seconds each time.'
   : focusOffComputer()
-  ? 'This task is done away from the computer, so the session keeps running while you are away, and time outside this tab is not counted as away.'
+  ? 'This task is done partly away from the computer, so the session keeps running while you are away, and time outside this tab is not counted as away.'
   : 'If there is no input on this page for 5 minutes, or the computer sleeps, the session pauses. The pause starts at your last input, so the time away is not counted.';
 const pausedNote = () => focus.pauseReason
   ? `The session paused because you were away${focus.pauseReason === 'sleep' ? ' and the computer slept' : ''}. The clock stopped at your last input, so the time away is not counted.`
@@ -893,7 +899,7 @@ function startFocus(minutes, picked, work = null, quick = null) {
     pausedAt: null, pausedMs: 0, pauses: [], pauseReason: null, autoResume: false, resumedAt: null, seenAt: Date.now(),
     units: [], unitMark: 0, useStreak: 0,
     awayMs: 0, awaySince: document.hasFocus() ? null : Date.now(), mode: work ? 'work' : quick ? 'quick' : 'sprint', workId: work?.id ?? null, title: work?.task.title ?? quick?.title ?? null,
-    medium: quick?.medium ?? null, noLimit: Boolean(quick?.noLimit),
+    medium: quick?.medium ?? (work ? M.placeOf(work.task) : null), noLimit: Boolean(quick?.noLimit),
     // The game: what it's for, and the challenge picked for it (see game.js).
     goal: game.off('meaning') ? null : store.settings.focusGoal || null, challenge: ch?.id ?? null,
     guess: ch?.id === 'estimate' ? Math.max(1, Number(ui.guess) || M.typicalMinutes(work.task) || 30) : null,
@@ -908,7 +914,8 @@ function startFocus(minutes, picked, work = null, quick = null) {
 const isWorking = () => focus.running && focus.mode === 'work';
 // Quick focus: no tasks, on paper (a big clock) or off screen (a black page). See M.MEDIUMS.
 const isQuick = () => focus.running && focus.mode === 'quick';
-const isOffscreen = () => isQuick() && focus.medium === 'offscreen';
+/** Off screen: a quick session, or work on a task done off screen. */
+const isOffscreen = () => focus.running && focus.mode !== 'sprint' && focus.medium === 'offscreen';
 const quickClock = () => (focus.noLimit ? fmtHMS(focusElapsed()) : fmtClock(focusLeft()));
 function startQuick(medium) {
   const title = (ui.quickTitle || '').trim(), mins = quickMinutes();
@@ -941,6 +948,7 @@ function offscreenTick() {
 function startWork(o) {
   if (focus.running) endFocus({ quiet: true });
   startFocus(M.FOCUS_MAX_MINUTES, [o.id], o);
+  if (M.placeOf(o.task) === 'offscreen') document.documentElement.requestFullscreen?.().catch(() => {});
   navigate('focus');
 }
 function completeWork() {
@@ -1192,7 +1200,7 @@ function quickView() {
 }
 /** The black page. Moving the mouse shows the clock and the buttons for a few seconds. */
 const offscreenCover = () => `<div class="off-cover" id="offCover"><div class="off-in">
-    <div class="off-clock mono" data-focus-clock>${quickClock()}</div>${focus.title ? `<div>${esc(focus.title)}</div>` : ''}
+    <div class="off-clock mono" data-focus-clock>${isWorking() ? workClock() : quickClock()}</div>${focus.title ? `<div>${esc(focus.title)}</div>` : ''}
     <div class="small">On the computer: <span data-focus-away>${M.fmtDuration(awayNow() / 1000)}</span>. The first 10 seconds each time are not counted.</div>
     <div class="row" style="justify-content:center;gap:8px"><button class="btn" data-act="focus-pause">${ic('pause')} Pause</button><button class="btn danger" data-act="work-stop">End</button></div></div></div>`;
 let coverTimer = null;
@@ -1296,7 +1304,7 @@ function workingView() {
         ${soundCard(true)}
         <div class="small muted">${focus.pausedAt ? pausedNote() : awayRule()}</div>
       </div>
-    </div>`;
+    </div>${isOffscreen() && !focus.pausedAt ? offscreenCover() : ''}`;
 }
 
 // ---------- Screen time ----------
@@ -1521,15 +1529,18 @@ function monthView() {
 // ---------- To-Do ----------
 function todoView() {
   const t = ui.todo;
-  const match = title => !t.search || title.toLowerCase().includes(t.search.toLowerCase());
+  // A task matches the search in its title or tags, and the picked tag if there is one.
+  const q = t.search.toLowerCase().replace(/^#/, '');
+  const match = x => typeof x === 'string' ? !q || x.toLowerCase().includes(q)
+    : (!q || x.title.toLowerCase().includes(q) || M.tagsOf(x).some(g => g.includes(q))) && (!t.tag || M.tagsOf(x).includes(t.tag));
   let body = '';
   if (t.mode === 'checklist') {
-    const overdue = store.overdue().filter(o => match(o.task.title));
+    const overdue = store.overdue().filter(o => match(o.task));
     // Until-done tasks are listed once (in their own group), not again on every day they carry over to;
     // a repeating one still shows on the day its next one starts.
-    const ongoing = store.tasksOn(new Date()).filter(o => !M.isHabit(o.task) && M.isOngoing(o) && match(o.task.title) && (t.showCompleted || !o.resolved));
+    const ongoing = store.tasksOn(new Date()).filter(o => !M.isHabit(o.task) && M.isOngoing(o) && match(o.task) && (t.showCompleted || !o.resolved));
     const groups = [...Array(t.range)].map((_, i) => M.addDays(M.startOfDay(new Date()), i))
-      .map(d => [d, store.tasksOn(d).filter(o => !M.isHabit(o.task) && match(o.task.title) && (t.showCompleted || !o.resolved)
+      .map(d => [d, store.tasksOn(d).filter(o => !M.isHabit(o.task) && match(o.task) && (t.showCompleted || !o.resolved)
         && (!M.isUntilDone(o.task) || (M.isDayTask(o.task) && !M.isOngoing(o)) || (!M.isToday(d) && M.sameDay(M.repStartOn(o.task, d), d))))])
       .filter(([, list]) => list.length);
     const group = (title, icon, list, showDate) => `<div><div class="section-title">${ic(icon)}${title}
@@ -1537,7 +1548,7 @@ function todoView() {
       <div class="card">${list.map(o => crow(o, { showDate })).join('')}</div></div>`;
     if (overdue.length) body += group('Overdue', 'alert', overdue, true);
     if (ongoing.length) body += group('Until done', 'flame', ongoing, false);
-    const bonus = store.bonusTasks().filter(o => match(o.task.title) && (t.showCompleted || !o.done));
+    const bonus = store.bonusTasks().filter(o => match(o.task) && (t.showCompleted || !o.done));
     if (bonus.length) body += group('Bonus (optional)', 'star', bonus, false);
     for (const [d, list] of groups) {
       const title = M.isToday(d) ? 'Today' : M.daysBetween(new Date(), d) === 1 ? 'Tomorrow' : M.fmtDay(d, { weekday: 'long', month: 'short', day: 'numeric' });
@@ -1554,7 +1565,7 @@ function todoView() {
     }
     if (!body) body = empty('cal', t.search ? 'No matches' : 'No upcoming events', t.search ? '' : 'Create one with New event, or connect Google Calendar or Calendly in Settings.');
   } else {
-    const tasks = [...store.tasks.values()].filter(x => !x.archived && !M.isEvent(x) && !M.isHabit(x) && match(x.title));
+    const tasks = [...store.tasks.values()].filter(x => !x.archived && !M.isEvent(x) && !M.isHabit(x) && match(x));
     const untilDone = tasks.filter(x => M.isUntilDone(x) && !M.isDayTask(x)).sort((a, b) => b.startDate.localeCompare(a.startDate));
     const repeating = tasks.filter(x => !M.isUntilDone(x) && !M.isBonus(x) && x.recurrence.frequency !== 'none').sort((a, b) => a.title.localeCompare(b.title));
     const once = tasks.filter(x => (!M.isUntilDone(x) || M.isDayTask(x)) && !M.isBonus(x) && x.recurrence.frequency === 'none').sort((a, b) => b.startDate.localeCompare(a.startDate));
@@ -1599,6 +1610,7 @@ function todoView() {
           ${[7, 14, 31].map(n => `<option value="${n}" ${t.range === n ? 'selected' : ''}>Next ${n} days</option>`).join('')}</select>
           ${t.mode === 'checklist' ? `<label class="check"><input type="checkbox" data-bind="todoCompleted" ${t.showCompleted ? 'checked' : ''}>Show completed</label>` : ''}` : ''}
         <span class="grow"></span>${t.mode === 'events' ? `<button class="btn" data-act="new-event">${ic('plus')} New event</button>` : `<button class="btn" data-act="new-task">${ic('plus')} New Task</button>`}</div>
+      ${(() => { const tags = M.allTags([...store.tasks.values()]); return tags.length && t.mode !== 'events' ? `<div class="chips tag-row">${ic('layers')}${tags.map(g => `<button class="tag ${t.tag === g ? 'on' : ''}" data-act="todo-tag" data-tag="${esc(g)}">#${esc(g)}</button>`).join('')}${t.tag ? '<button class="btn ghost sm" data-act="todo-tag" data-tag="">Show all</button>' : ''}</div>` : ''; })()}
       ${body}</div>`;
 }
 
@@ -2022,6 +2034,7 @@ function renderModal() {
   if (m.type === 'reflection') html = reflectionDialog(m.occ, m.locked ? 'locked' : 'reflection', m.mode, m.minutes, m.left);
   else if (m.type === 'checkin') html = m.reflecting ? reflectionDialog(m.reflecting, 'checkin', m.reflectMode) : checkInDialog(m);
   else if (m.type === 'editor') html = editorDialog(m);
+  else if (m.type === 'find') html = findDialog(m);
   else if (m.type === 'detail') html = detailDialog(m);
   else if (m.type === 'delete-repeat') html = deleteRepeatDialog(m);
   else if (m.type === 'booking') html = bookingDialog(m);
@@ -2208,6 +2221,7 @@ function detailDialog(m) {
     if (o.times > 1) body += `<div class="muted">Done ${o.unitsDone} of ${o.times} times</div>`;
     buttons = `${o.done ? `<button class="btn" data-act="toggle" data-occ="${esc(o.id)}">${o.times > 1 ? 'Take back the last time' : 'Mark not done'}</button>` : `<button class="btn primary" data-act="toggle" data-occ="${esc(o.id)}">${o.times > 1 ? 'Check off one…' : 'Complete…'}</button>`}
       ${o.times > 1 && o.unitsDone && !o.done ? `<button class="btn" data-act="times-undo" data-occ="${esc(o.id)}">Undo one</button>` : ''}
+      ${M.canMove(t) && !o.resolved ? `<button class="btn" data-act="move-day" data-task="${t.id}" data-to="tomorrow">Tomorrow</button><button class="btn" data-act="move-day" data-task="${t.id}" data-to="week">Next week</button>` : ''}
       ${o.missed ? `<button class="btn" data-act="miss" data-occ="${esc(o.id)}">Undo “didn’t do it”</button>` : o.done ? '' : `<button class="btn" data-act="miss" data-occ="${esc(o.id)}">${ic('x')} Didn’t do it…</button>`}
       <button class="btn" data-act="edit" data-task="${t.id}">Edit…</button>
       ${t.recurrence.frequency !== 'none' && !M.isUntilDone(t) ? `<button class="btn" data-act="skip" data-occ="${esc(o.id)}">Skip</button>` : ''}
@@ -2684,6 +2698,8 @@ function editorDialog(m) {
       : 'Tasks go on your checklist, and checking one off asks for a short reflection.'}</div>
     ${bonus ? '' : presetRow(m)}
     <label class="field"><span>Title</span><input class="input" data-edit="title" value="${esc(d.title)}" placeholder="What do you need to do?" autofocus required></label>
+    ${M.isEvent(d) ? '' : `<label class="field"><span>Tags <span class="muted" style="font-weight:400">optional, separated by spaces or commas</span></span><input class="input" data-edit="tags" value="${esc(M.tagsOf(d).join(' '))}" placeholder="e.g. school reading" list="tagList" autocomplete="off">
+      <datalist id="tagList">${M.allTags([...store.tasks.values()]).map(x => `<option value="${esc(x)}">`).join('')}</datalist></label>`}
     <label class="field"><span>Notes</span><textarea class="input" data-edit="notes" rows="2" placeholder="Optional details">${esc(d.notes)}</textarea></label>
     ${M.isEvent(d) || bonus ? '' : `<div class="fieldset"><div class="legend">How many times</div>
       <div class="row" style="gap:8px"><button type="button" class="btn sm icon" data-act="edit-times" data-n="-1" ${d.times > 1 ? '' : 'disabled'} aria-label="One time less">−</button>
@@ -2697,10 +2713,9 @@ function editorDialog(m) {
       <div class="row" style="gap:10px;margin-top:10px"><span class="small" style="font-weight:600">Hardness</span>
         <span class="hpick" role="group" aria-label="Hardness">${[1, 2, 3, 4, 5].map(i => `<button type="button" class="${i <= (M.hardnessOf(d) || 0) ? 'on' : ''}" style="--hc:${hardColor(M.hardnessOf(d) || i)};height:${9 + 3 * i}px" data-act="edit-hardness" data-v="${i}" title="${i}: ${M.HARDNESS[i - 1]}" aria-label="${i}, ${M.HARDNESS[i - 1]}" aria-pressed="${M.hardnessOf(d) === i}"></button>`).join('')}</span>
         <span class="small muted">${M.hardnessOf(d) ? `${M.hardnessOf(d)} · ${M.HARDNESS[M.hardnessOf(d) - 1]}` : 'Not rated'}</span></div></div>
-      <div class="fieldset"><div class="legend">Focus</div>
-        <label class="check"><input type="checkbox" data-edit="offComputer" data-rerender ${d.offComputer ? 'checked' : ''}>Done away from the computer</label>
-        <div class="small muted" style="margin-top:4px">${d.offComputer ? 'A focus session on this task keeps running while you are away or the computer sleeps, and time away from the screen is not counted as away.'
-          : 'A focus session on this task pauses after 5 minutes without input, or when the computer sleeps, and resumes when you come back.'}</div></div>`}
+      <div class="fieldset"><div class="legend">Where it is done</div>
+        <div class="seg wide" role="group" aria-label="Where it is done">${M.PLACES.map(([k, l]) => `<button type="button" class="${M.placeOf(d) === k ? 'on' : ''}" data-act="edit-place" data-v="${k ?? ''}">${l}</button>`).join('')}</div>
+        <div class="small muted" style="margin-top:4px">${M.PLACES.find(x => x[0] === M.placeOf(d))[2]}</div></div>`}
     ${bonus ? bonusFieldset(m) : `<div class="fieldset"><div class="legend">When</div>
       ${M.isEvent(d) || isHab ? '' : `<div class="seg wide" role="group" aria-label="Starts"><button type="button" class="${d.after ? '' : 'on'}" data-act="edit-starts" data-v="">On a date</button><button type="button" class="${d.after ? 'on' : ''}" data-act="edit-starts" data-v="1">${ic('right')} After another task</button></div>`}
       ${d.after ? followUpControls(d) : ''}
@@ -2827,6 +2842,7 @@ function readEditorInputs() {
   if (val('step-new')) m.stepNew = val('step-new').value;
   if (val('presetName')) m.presetName = val('presetName').value;
   if (val('notes')) m.draft.notes = val('notes').value;
+  if (val('tags')) { const tags = M.parseTags(val('tags').value); if (tags.length) m.draft.tags = tags; else delete m.draft.tags; }
   if (val('date')?.value) {
     // A due date on the task's own day moves with it.
     const was = m.date; m.date = val('date').value;
@@ -2839,7 +2855,6 @@ function readEditorInputs() {
   if (val('afterMinutes')) { const v = Number(val('afterMinutes').value); if (v) m.draft.afterMinutes = v; else delete m.draft.afterMinutes; }
   if (val('hasDue')) m.hasDue = val('hasDue').checked;
   if (val('times')) { const n = Math.min(M.MAX_TIMES, Math.max(1, Math.round(Number(val('times').value)) || 1)); if (n > 1) m.draft.times = n; else delete m.draft.times; }
-  if (val('offComputer')) { if (val('offComputer').checked) m.draft.offComputer = true; else delete m.draft.offComputer; }
   if (val('bonusLimit')) {
     const v = Number(val('bonusLimit').value);
     if (v === 1) delete m.draft.bonusLimit; else m.draft.bonusLimit = v;
@@ -3108,6 +3123,82 @@ function newHabitAt(day, fields = {}) {
     channels: [...store.settings.defaultChannels], ...fields }), true);
 }
 
+// ---------- Find (⌘K / Ctrl+K): screens, tasks, projects, notes and reflections, and adding a task ----------
+function findResults(text) {
+  const q = text.trim().toLowerCase(), has = x => String(x || '').toLowerCase().includes(q), out = [];
+  if (q) {
+    const p = M.parseQuickAdd(text.trim());
+    out.push({ icon: 'plus', title: `Add “${p.title || text.trim()}”`, sub: p.parts.length ? p.parts.join(' · ') : 'a new task for today', go: () => {
+      const t = quickTask(text.trim()); store.upsertTask(t); toast(`Added “${t.title}”`, { icon: 'plus' }); } });
+  }
+  for (const [id, label, icon] of SCREENS) if (!q || has(label)) out.push({ icon, title: label, sub: 'Go to', go: () => navigate(id) });
+  const acts = [['plus', 'New task', () => newTaskAt(new Date())], ['cal', 'New event', () => newEventAt(new Date())],
+    ['note', 'Quick focus on paper', () => { navigate('focus'); startQuick('paper'); }], ['monitor', 'Quick focus off screen', () => { navigate('focus'); startQuick('offscreen'); }],
+    ['sun', 'Check in', () => reminders.checkIn('Daily check-in', { manual: true })]];
+  for (const [icon, title, go] of acts) if (!q || has(title)) out.push({ icon, title, sub: 'Action', go });
+  if (!q) return out.slice(0, 12);
+  const tasks = [...store.tasks.values()].filter(t => !t.archived && (has(t.title) || M.tagsOf(t).some(has) || has(t.notes)))
+    .sort((a, b) => Number(has(b.title)) - Number(has(a.title)) || String(b.startDate).localeCompare(String(a.startDate))).slice(0, 8);
+  for (const t of tasks) out.push({ icon: M.isEvent(t) ? 'cal' : M.isHabit(t) ? 'habit' : 'list', title: t.title || 'Untitled',
+    sub: [M.isEvent(t) ? 'Event' : M.isHabit(t) ? 'Habit' : 'Task', M.planSummary(t) || M.fmtDay(t.startDate, { month: 'short', day: 'numeric' }), ...M.tagsOf(t).map(x => `#${x}`)].join(' · '),
+    go: () => openEditor(structuredClone(t), false) });
+  for (const p of store.activeProjects || []) {
+    const items = M.projectRows(p).filter(r => has(r.item.title)).slice(0, 2);
+    if (has(p.title) || items.length) out.push({ icon: 'layers', title: p.title || 'Untitled project', sub: items.length ? `Project · ${items.map(r => r.item.title).join(', ')}` : 'Project', go: () => navigate(`projects/${p.id}`) });
+  }
+  for (const n of [...store.notes.values()].filter(n => has(n.title) || has(n.body)).slice(0, 4)) out.push({ icon: 'note', title: n.title || 'Untitled note', sub: 'Note', go: () => { ui.noteSel = n.id; navigate('notes'); } });
+  const refl = store.sortedReflections().filter(r => has(r.text) || has(r.taskTitle)).slice(0, 3);
+  for (const r of refl) out.push({ icon: 'quote', title: r.taskTitle, sub: `Reflection · ${r.text.slice(0, 80)}${r.text.length > 80 ? '…' : ''}`, go: () => { ui.reflSearch = text.trim(); navigate('reflections'); } });
+  return out.slice(0, 24);
+}
+function findDialog(m) {
+  return `<div class="dialog find"><div class="find-box">${ic('target')}<input class="input" id="findInput" placeholder="Find a task, note or screen, or type a task to add it" autocomplete="off" autofocus value="${esc(m.q || '')}"></div>
+    <div class="find-list" id="findList">${findList(m)}</div>
+    <div class="foot small muted">↑ ↓ to choose · Return to open · Esc to close</div></div>`;
+}
+function findList(m) {
+  m.items = findResults(m.q || '');
+  m.sel = Math.min(m.sel || 0, Math.max(0, m.items.length - 1));
+  return m.items.length ? m.items.map((x, i) => `<button class="find-row ${i === m.sel ? 'on' : ''}" data-act="find-go" data-i="${i}">${ic(x.icon)}<span class="grow"><b>${esc(x.title)}</b><span class="small muted">${esc(x.sub || '')}</span></span></button>`).join('')
+    : '<div class="muted small" style="padding:14px">Nothing found.</div>';
+}
+function findGo(i) {
+  const x = ui.modal?.items?.[i];
+  if (!x) return;
+  closeModal();
+  x.go();
+}
+document.addEventListener('keydown', e => {
+  if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k' && store.user) {
+    e.preventDefault();
+    if (ui.modal?.type === 'find') closeModal(); else if (!ui.modal?.locked) openModal({ type: 'find', q: '', sel: 0 });
+    return;
+  }
+  if (e.target.id !== 'findInput' || ui.modal?.type !== 'find') return;
+  const m = ui.modal;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    m.sel = (m.sel + (e.key === 'ArrowDown' ? 1 : -1) + m.items.length) % Math.max(1, m.items.length);
+    $('#findList').innerHTML = findList(m);
+    $('#findList .find-row.on')?.scrollIntoView({ block: 'nearest' });
+  } else if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); findGo(m.sel); }
+}, true);
+/** Today's open tasks that are only on today (and older one-offs): what "Move what's left to tomorrow" moves. */
+const moveRestList = () => [...store.overdue(), ...store.countedToday(store.tasksOn(new Date()))]
+  .filter((o, i, a) => !o.resolved && !o.event && M.canMove(o.task) && a.findIndex(x => x.task.id === o.task.id) === i);
+/** A task from a quick add: what was typed in it (a day, time, length, priority, times, tags) is filled in. */
+function quickTask(text, extra = {}) {
+  const p = M.parseQuickAdd(text), f = M.quickAddFields(p), day = p.day ?? new Date();
+  return M.newTask({ title: p.title || text, ...taskDefaults(day), channels: [...store.settings.defaultChannels], ...f, ...extra });
+}
+/** Under the quick-add box: what it understood so far. */
+function quickHint() {
+  const el = $('#quickHint'), v = $('#quickAdd')?.value.trim();
+  if (!el) return;
+  const p = v ? M.parseQuickAdd(v) : null;
+  el.innerHTML = p?.parts.length ? `${ic('check')} ${esc(p.title || v)} · ${esc(p.parts.join(' · '))}`
+    : 'Type a day (tomorrow, friday, dec 5), a time (3pm), a length (for 45m), a priority (!high), how many times (x3) or tags (#school), and they are filled in.';
+}
 /** A new task for `day` stays on the list until it's done, unless that's turned off in Settings. */
 const taskDefaults = (day = new Date()) => (store.settings.defaultUntilDone === false ? {} : M.untilDoneFrom(day));
 function newTaskAt(day, minutes) {
@@ -4309,6 +4400,28 @@ const actions = {
   edit: el => { const t = store.tasks.get(el.dataset.task); if (t) openEditor(t, false); },
   'cal-menu': () => { ui.calMenu = !ui.calMenu; render(); },
   'refl-filter': el => { ui.reflFilter = el.dataset.f; render(); },
+  // Move a task to tomorrow or next Monday (its due date goes with it).
+  'move-day': el => {
+    const t = store.tasks.get(el.dataset.task);
+    if (!t || !M.canMove(t)) return;
+    const day = el.dataset.to === 'week' ? M.nextWeekStart() : M.addDays(M.startOfDay(new Date()), 1);
+    store.upsertTask(M.moveTask(t, day));
+    if (ui.modal?.type === 'detail') closeModal();
+    render();
+    toast(`Moved “${t.title}” to ${M.fmtDay(day, { weekday: 'long', month: 'short', day: 'numeric' })}`, { icon: 'right', undo: () => store.upsertTask(t) });
+  },
+  // Today: everything still open that's only on today moves to tomorrow.
+  'move-rest': () => {
+    const list = moveRestList(), before = list.map(o => store.tasks.get(o.task.id)), day = M.addDays(M.startOfDay(new Date()), 1);
+    if (!list.length) return;
+    for (const t of before) store.upsertTask(M.moveTask(t, day));
+    render();
+    toast(`Moved ${list.length} task${list.length === 1 ? '' : 's'} to tomorrow`, { icon: 'right', undo: () => { before.forEach(t => store.upsertTask(t)); render(); } });
+  },
+  find: () => openModal({ type: 'find', q: '', sel: 0 }),
+  'find-go': el => findGo(Number(el.dataset.i)),
+  'tag-filter': el => { ui.todo.tag = el.dataset.tag; ui.todo.mode = 'checklist'; navigate('todo'); },
+  'todo-tag': el => { ui.todo.tag = ui.todo.tag === el.dataset.tag ? '' : el.dataset.tag; render(); },
   'times-undo': el => {
     const o = findOcc(el.dataset.occ);
     if (!o) return;
@@ -4488,6 +4601,8 @@ const actions = {
     if (n > 1) d.times = n; else delete d.times;
     renderModal();
   },
+  // (offComputer too, so older copies of the app keep a session on it running.)
+  'edit-place': el => { readEditorInputs(); const d = ui.modal.draft; if (el.dataset.v) { d.place = el.dataset.v; d.offComputer = true; } else { delete d.place; delete d.offComputer; } renderModal(); },
   'edit-priority': el => { readEditorInputs(); const d = ui.modal.draft; if (el.dataset.v) d.priority = el.dataset.v; else delete d.priority; renderModal(); },
   'edit-hardness': el => { readEditorInputs(); const d = ui.modal.draft, v = Number(el.dataset.v); if (M.hardnessOf(d) === v) delete d.hardness; else d.hardness = v; renderModal(); },
   'edit-use-typical': () => { readEditorInputs(); const d = ui.modal.draft; d.durationMinutes = M.typicalMinutes(d) || d.durationMinutes; renderModal(); },
@@ -4595,6 +4710,8 @@ document.addEventListener('input', e => {
   if (el.dataset.pfield === 'item-title') { projectEdit(el, p => M.updateItem(p, el.dataset.item, i => { i.title = el.value; }), `t-${el.dataset.item}`); return; }
   const bind = el.dataset.bind;
   if (bind === 'quickTitle') { ui.quickTitle = el.value; return; }
+  if (el.id === 'quickAdd') { quickHint(); return; }
+  if (el.id === 'findInput' && ui.modal?.type === 'find') { ui.modal.q = el.value; ui.modal.sel = 0; $('#findList').innerHTML = findList(ui.modal); return; }
   if (bind === 'todoSearch') { ui.todo.search = el.value; render(); }
   if (bind === 'reflSearch') { ui.reflSearch = el.value; render(); }
 });
@@ -4776,12 +4893,14 @@ document.addEventListener('submit', async e => {
   }
   if (kind === 'quick') {
     const input = form.querySelector('input');
-    const title = input.value.trim();
-    if (title) {
-      store.upsertTask(M.newTask({ title, ...taskDefaults(), channels: [...store.settings.defaultChannels] }));
-      toast(`Added “${title}” to today`, { icon: 'plus' });
+    const text = input.value.trim();
+    if (text) {
+      const t = quickTask(text);
+      store.upsertTask(t);
+      toast(`Added “${t.title}”${M.sameDay(t.startDate, new Date()) ? ' to today' : ` for ${M.fmtDay(t.startDate, { weekday: 'short', month: 'short', day: 'numeric' })}`}`, { icon: 'plus' });
     }
     input.value = '';
+    quickHint();
   } else if (kind === 'auth') {
     const fd = new FormData(form);
     ui.auth.busy = true; ui.auth.error = null; render();
@@ -4823,7 +4942,7 @@ document.addEventListener('submit', async e => {
     // "Something else": a quiet task for today (no reminders), and straight to work on it.
     const title = String(new FormData(form).get('title') || '').trim();
     if (!title) return;
-    const t = M.newTask({ title, kind: 'task', ...taskDefaults(), channels: [] });
+    const t = quickTask(title, { kind: 'task', channels: [] });
     store.upsertTask(t);
     const o = store.todayChecklist().find(x => x.task.id === t.id);
     if (o) startWork(o);

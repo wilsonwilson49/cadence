@@ -385,9 +385,9 @@ check(gtask.id === await stableUUID('gtasks:abc') && gtask.kind === 'task' && is
   check(Math.abs(share(x => x) - .75) < .03 && Math.abs(share(x => x?.tier === 'rare') - .08) < .02 && Math.abs(share(x => x?.tier === 'uncommon') - .22) < .03, 'game: how often finds come up');
   const p = G2.pace([ses('2026-12-07'), ses('2026-11-30', { n: 1 }), ses('2026-12-05', { n: 2 })], new Date('2026-12-07T12:00:00'));   // Monday
   check(p.now === 30 && p.then === 30 && p.lastWeek === 60, 'game: pace against last week at the same point');
-  check(G2.driveLevels([], new Date()).every(x => x === 0) && G2.badges([]).every(x => !x.earned) && G2.piece([]).length === 0, 'game: empty history');
+  check(G2.badges([]).every(x => !x.earned) && G2.piece([]).length === 0, 'game: empty history');
   check(G2.challengeState('clean', { minutes: 10, lost: 61 })[0] === 'broken' && G2.challengeState('nopause', { minutes: 26, paused: false })[0] === 'kept' && G2.challengeState('estimate', { minutes: 40, guess: 30 })[0] === 'broken', 'game: challenge status');
-  check(G2.DRIVES.length === 8 && new Set(G2.CARDS.map(x => x.id)).size === 24, 'game: eight drives, 24 terms');
+  check(G2.DRIVES.length === 8 && new Set(G2.CARDS.map(x => x.id)).size === 24, 'game: eight parts, 24 terms');
 }
 // Focus sound: the noise colours' spectra, and YouTube links.
 {
@@ -475,6 +475,34 @@ check(gtask.id === await stableUUID('gtasks:abc') && gtask.kind === 'task' && is
   check(M3.quickTitle({ medium: 'paper' }) === 'On paper' && M3.quickTitle({ medium: 'offscreen', title: 'Walk' }) === 'Walk (off screen)' && M3.scoresTime({ mode: 'quick' }) && !M3.scoresTime({ mode: 'sprint' }), 'quick: titles, and its time is scored');
   const q = { ...base, id: 'Q', mode: 'quick', medium: 'paper', picked: 0 }, blocks = M3.focusBlocks([{ ...q, startedAt: M3.iso(M3.dayAt(t0, 600)), endedAt: M3.iso(M3.dayAt(t0, 640)) }], [], t0);
   check(M3.finishScore(q, B) === 0 && blocks[0].title === 'On paper' && blocks[0].kind === 'focus', 'quick: nothing to finish, and on the calendar as focus');
+}
+// Quick add, tags and moving a task. Same cases as the Swift check (QuickAdd.swift).
+{
+  const M4 = await import('../public/js/model.js');
+  const now = new Date(2026, 11, 1, 10, 0);   // Tuesday, December 1, 2026
+  const q = t => { const p = M4.parseQuickAdd(t, now); return [p.title, p.day && M4.dateKey(p.day), p.timeMinutes, p.durationMinutes, p.priority, p.times, p.tags.join(',')].join('|'); };
+  const cases = [
+    ['Essay outline tomorrow 3pm for 45m !high x3 #school', 'Essay outline|2026-12-02|900|45|high|3|school'],
+    ['Call mom at 5', 'Call mom||1020||||'],
+    ['Read chapter 3', 'Read chapter 3||||||'],
+    ['Lab report friday 9:30am p2 #Chem #lab', 'Lab report|2026-12-04|570||medium||chem,lab'],
+    ['Pay rent on 12/15', 'Pay rent|2026-12-15|||||'],
+    ['Dentist jan 5 at 14:30 for 1h30m', 'Dentist|2027-01-05|870|90|||'],
+    ['Plan trip in 3 days !!!', 'Plan trip|2026-12-04|||high||'],
+    ['Problems 5x tonight', 'Problems|2026-12-01|1200|||5|'],
+    ['Weekly review next week', 'Weekly review|2026-12-07|||||'],
+    ['Gym tuesday 7am', 'Gym|2026-12-08|420||||'],
+    ['Lunch with Sam at noon today', 'Lunch with Sam|2026-12-01|720||||'],
+    ['Do 5x5 squats', 'Do 5x5 squats||||||'],
+    ['Submit by 3 dec', 'Submit|2026-12-03|||||'],
+    ['Fix bug #42', 'Fix bug||||||42'],
+  ];
+  for (const [t, want] of cases) check(q(t) === want, `quick add: ${t} → ${q(t)}`);
+  check(M4.parseQuickAdd('Essay tomorrow 3pm !high x3 #school', now).parts.join(' · ') === 'Wed, Dec 2 · 3:00 PM · High priority · 3 times · #school', 'quick add: what it understood');
+  check(JSON.stringify(M4.parseTags('school, Lab #reading lab')) === '["school","lab","reading"]' && M4.allTags([{ tags: ['a', 'b'] }, { tags: ['b'] }, { tags: ['c'], archived: true }]).join() === 'b,a', 'tags');
+  const day = M4.newTask({ title: 'x', ...M4.untilDoneFrom(now), startDate: M4.iso(M4.startOfDay(now)) }), moved = M4.moveTask(day, M4.addDays(now, 1));
+  check(M4.isDayTask(moved) && M4.dateKey(moved.startDate) === '2026-12-02' && M4.dateKey(moved.dueDate) === '2026-12-02' && M4.canMove(day) && !M4.canMove({ ...day, kind: 'habit', recurrence: { frequency: 'daily' } }), 'move: an ordinary task and its due date');
+  check(M4.dateKey(M4.nextWeekStart(now)) === '2026-12-07' && M4.dateKey(M4.nextWeekStart(new Date(2026, 11, 7))) === '2026-12-14', 'move: next week starts on Monday');
 }
 console.log(fail ? `${fail} failed` : 'all passed');
 process.exit(fail ? 1 : 0);

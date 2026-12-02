@@ -72,18 +72,6 @@ export function gameViews({ store, ui, ic, esc }) {
   const cardTile = (c, n, big = false) => `<div class="gcard ${c.tier} ${n ? '' : 'missing'} ${big ? 'big' : ''}" title="${n ? esc(c.text) : 'Not found yet'}"><b>${n ? c.title : '?'}</b>
     <span class="tiny">${G.TIERS[c.tier].title}${G.TIERS[c.tier].points ? ` · +${G.TIERS[c.tier].points}` : ''}${n > 1 ? ` · ×${n}` : ''}</span>${big ? `<span class="small">${esc(c.text)}</span>` : ''}</div>`;
 
-  // Octalysis order, clockwise from the top: the drives on top are about reward, the ones at the bottom about urgency.
-  const RING = [0, 2, 4, 6, 7, 5, 3, 1];
-  function octagon() {
-    const levels = G.driveLevels(store.focusSessions), R = 96, pt = (i, r) => { const a = -Math.PI / 2 + (i * Math.PI) / 4; return [170 + r * Math.cos(a), 140 + r * Math.sin(a)]; };
-    const poly = r => RING.map((_, i) => pt(i, typeof r === 'function' ? r(i) : r).map(x => x.toFixed(1)).join(',')).join(' ');
-    return `<svg class="octagon" viewBox="0 0 340 280" role="img" aria-label="${RING.map(d => `${G.DRIVES[d].title} ${Math.round(levels[d] * 100)}%`).join(', ')}">
-      ${[1, .66, .33].map(k => `<polygon class="grid" points="${poly(R * k)}"/>`).join('')}
-      ${RING.map((_, i) => { const [x, y] = pt(i, R); return `<line class="grid" x1="170" y1="140" x2="${x}" y2="${y}"/>`; }).join('')}
-      <polygon class="shape" points="${poly(i => (off(G.DRIVES[RING[i]].id) ? 0 : Math.max(4, R * levels[RING[i]])))}"/>
-      ${RING.map((d, i) => { const [x, y] = pt(i, R + 16); return `<text x="${x}" y="${y + 4}" text-anchor="${Math.abs(x - 170) < 8 ? 'middle' : x < 170 ? 'end' : 'start'}" class="${off(G.DRIVES[d].id) ? 'off' : ''}">${G.DRIVES[d].title}</text>`; }).join('')}</svg>`;
-  }
-
   /** The piece as a staff; long ones scroll sideways. */
   function staff(notes) {
     const y = step => 74 - step * 4.5, w = 30 + notes.reduce((n, x) => n + 16 + x.beats * 8, 0) + 14;
@@ -122,26 +110,21 @@ export function gameViews({ store, ui, ic, esc }) {
     button.innerHTML = `${ic('pause')} Stop`;
   }
 
-  /** Focus › Progress: the octagon and one section per drive. */
+  /** Focus › Progress: one section for each part of the game. */
   function progress() {
-    const all = store.focusSessions, now = new Date(), levels = G.driveLevels(all, now);
+    const all = store.focusSessions, now = new Date();
     const section = (id, html) => {
-      const i = G.DRIVES.findIndex(d => d.id === id), d = G.DRIVES[i];
-      return off(id) ? '' : `<div class="card pad stack" style="gap:12px" id="drive-${id}"><div class="row nowrap" style="align-items:flex-start"><div class="grow"><div class="section-title" style="margin:0">${ic(ICON[id])}${d.thing}
-          <span class="small muted" style="font-weight:400">${d.sub} · ${Math.round(levels[i] * 100)}%</span></div><div class="small muted">${d.text}</div></div>
-        <button class="btn ghost sm" data-act="game-drive" data-id="${id}" title="Hide this part of the game">Hide</button></div>${html}</div>`;
+      const d = G.DRIVES.find(x => x.id === id);
+      return off(id) ? '' : `<div class="card pad stack" style="gap:12px" id="drive-${id}"><div class="row nowrap" style="align-items:flex-start"><div class="grow"><div class="section-title" style="margin:0">${ic(ICON[id])}${d.thing}</div>
+          <div class="small muted">${d.text}</div></div>
+        <button class="btn ghost sm" data-act="game-drive" data-id="${id}" title="Hide this part">Hide</button></div>${html}</div>`;
     };
     const gm = G.goalMinutes(all), b = G.badges(all, now), col = G.collection(all), notes = G.piece(all), p = G.pace(all, now), st = G.streak(all, now);
     const diff = p.now - p.then, week = [...Array(7)].map((_, i) => { const d = M.addDays(now, i - 6), k = M.dateKey(d); return [d, k < G.GAME_SINCE ? { done: 0, points: 0 } : G.questsOn(k, all)]; });
     const days = new Set(all.map(s => M.dateKey(new Date(s.startedAt)))), rested = new Set(st.rested);
     const finds = all.map(s => [s, G.findOf(s)]).filter(x => x[1]).slice(0, 5);
     const hidden = G.DRIVES.filter(d => off(d.id));
-    return `<div class="card pad game-top"><div>${octagon()}</div><div class="stack" style="gap:8px;min-width:0">
-        <div class="section-title" style="margin:0">${ic('target')}Eight drives</div>
-        <div class="small muted">The game follows the Octalysis framework by Yu-kai Chou, which sorts what keeps people going into eight drives. Each drive here has one feature, and the shape shows how much each has been in use over the last 30 days. The upper ones work by reward and the lower ones by urgency, so a shape that leans to the top is the one to aim for.</div>
-        <div class="small muted">Everything is worked out from your sessions. Any part can be hidden.</div>
-        ${hidden.length ? `<div class="chips">${hidden.map(d => `<button class="btn sm" data-act="game-drive" data-id="${d.id}">${ic('plus')} Show ${d.thing.toLowerCase()}</button>`).join('')}</div>` : ''}</div></div>
-      ${section('meaning', `${goals().length ? goals().map(g => `<div class="row"><span class="grow ellipsis">${g.id === store.settings.focusGoal ? `${ic('pin')} ` : ''}${esc(g.title)}</span><b>${dur(gm.get(g.id) || 0)}</b>
+    return `      ${section('meaning', `${goals().length ? goals().map(g => `<div class="row"><span class="grow ellipsis">${g.id === store.settings.focusGoal ? `${ic('pin')} ` : ''}${esc(g.title)}</span><b>${dur(gm.get(g.id) || 0)}</b>
           ${g.id === store.settings.focusGoal ? '<span class="tiny muted">current</span>' : `<button class="btn sm" data-act="game-goal" data-id="${esc(g.id)}">Make current</button>`}<button class="btn ghost sm icon" data-act="game-goal-del" data-id="${esc(g.id)}" title="Remove this goal (its sessions keep their time)">${ic('x')}</button></div>`).join('') : '<div class="small muted">There are no goals yet.</div>'}
           <form class="row nowrap" data-form="focus-goal"><input class="input grow" name="title" maxlength="80" placeholder="A goal, such as: get ready for the chemistry olympiad" autocomplete="off"><button class="btn">${ic('plus')} Add</button></form>`)}
       ${section('accomplishment', `<div class="badges">${b.map(x => `<div class="gbadge ${x.earned ? 'earned' : ''}" title="${esc(x.text)}"><span class="gb-ic">${ic(x.earned ? 'star-fill' : 'star')}</span><b>${x.title}</b><span class="tiny muted">${x.text}</span>${x.earned ? '<span class="tiny green">earned</span>' : `${bar(x.value, x.target)}<span class="tiny muted">${x.value} of ${x.target}</span>`}</div>`).join('')}</div>`)}
@@ -155,7 +138,8 @@ export function gameViews({ store, ui, ic, esc }) {
       ${section('curiosity', finds.length ? `${finds.map(([s, c]) => `<div class="row"><span class="gcard ${c.tier} mini"><b>${c.title}</b></span><span class="grow small muted">${esc(c.text)}</span><span class="small muted">${M.fmtDay(new Date(s.startedAt), { month: 'short', day: 'numeric' })}${G.TIERS[c.tier].points ? ` · +${G.TIERS[c.tier].points}` : ''}</span></div>`).join('')}
           <div class="small muted">About 3 of 4 sessions of 15 minutes at 75% focused turn something up. Of those, 3 in 10 are uncommon (+5) and 1 in 10 is rare (+15).</div>` : '<div class="small muted">Nothing yet. A session of 15 minutes or more, at least 75% focused, usually turns something up.</div>')}
       ${section('avoidance', `<div class="row" style="gap:22px"><span><b class="big-n">${st.current}</b> ${st.current === 1 ? 'day' : 'days'} in a row</span><span><b class="big-n">${st.best}</b> best</span><span><b class="big-n">${st.rest}</b> of ${G.MAX_REST} rest days</span></div>
-          <div class="sdays">${[...Array(35)].map((_, i) => { const d = M.addDays(now, i - 34), k = M.dateKey(d); return `<i class="${days.has(k) ? 'on' : rested.has(k) ? 'rest' : ''}" title="${esc(M.fmtDay(d, { month: 'short', day: 'numeric' }))}${days.has(k) ? ': session' : rested.has(k) ? ': rest day used' : ''}"></i>`; }).join('')}</div>`)}`;
+          <div class="sdays">${[...Array(35)].map((_, i) => { const d = M.addDays(now, i - 34), k = M.dateKey(d); return `<i class="${days.has(k) ? 'on' : rested.has(k) ? 'rest' : ''}" title="${esc(M.fmtDay(d, { month: 'short', day: 'numeric' }))}${days.has(k) ? ': session' : rested.has(k) ? ': rest day used' : ''}"></i>`; }).join('')}</div>`)}
+      ${hidden.length ? `<div class="row small muted" style="flex-wrap:wrap">Hidden:${hidden.map(d => `<button class="btn sm" data-act="game-drive" data-id="${d.id}">${ic('plus')} Show ${d.thing.toLowerCase()}</button>`).join('')}</div>` : ''}`;
   }
 
   return { off, quests, streakLine, streakNotice, pickers, running, outcome, progress, play, goalTitle };

@@ -126,6 +126,11 @@ struct TaskEditor: View {
                 // doesn't draw a trailing space in a right-aligned field until the next character is typed.
                 Section {
                     TextField("Title", text: $task.title, prompt: Text("What do you need to do?")).multilineTextAlignment(.leading)
+                    if !task.isEvent {
+                        TextField("Tags", text: Binding(get: { task.tagList.joined(separator: " ") }, set: { v in
+                            let t = PlanTask.parseTags(v); task.tags = t.isEmpty ? nil : t
+                        }), prompt: Text("Optional, e.g. school reading")).multilineTextAlignment(.leading)
+                    }
                     TextField("Notes", text: $task.notes, prompt: Text("Optional details"), axis: .vertical).multilineTextAlignment(.leading)
                         .lineLimit(2...5)
                 }
@@ -142,14 +147,14 @@ struct TaskEditor: View {
                         LabeledContent("Hardness") { HardnessPicker(value: $task.hardness) }
                     }
                     Section {
-                        Toggle(isOn: Binding(get: { task.offComputer == true }, set: { task.offComputer = $0 ? true : nil })) {
-                            Label("Done away from the computer", systemImage: "figure.walk")
+                        Picker("Where it is done", selection: Binding(get: { task.workPlace?.rawValue ?? "" }, set: { task.setWorkPlace(FocusMedium(rawValue: $0)) })) {
+                            Text("At the computer").tag("")
+                            Text(FocusMedium.paper.placeTitle).tag(FocusMedium.paper.rawValue)
+                            Text(FocusMedium.offscreen.placeTitle).tag(FocusMedium.offscreen.rawValue)
                         }
+                        .pickerStyle(.segmented)
                     } footer: {
-                        Text(task.offComputer == true
-                             ? "A focus session on this task keeps running while you are away or the Mac sleeps, and a locked screen is not counted as time away."
-                             : "A focus session on this task pauses after 5 minutes without input, or when the Mac sleeps, and resumes when you come back.")
-                            .font(.app(.caption)).foregroundStyle(.secondary)
+                        Text(FocusMedium.placeDetail(task.workPlace)).font(.app(.caption)).foregroundStyle(.secondary)
                     }
                 }
 

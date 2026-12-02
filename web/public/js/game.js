@@ -1,20 +1,21 @@
-// Focus as a game, after Yu-kai Chou's Octalysis framework: eight core drives, one thing for each. Everything is worked
-// out from the focus sessions themselves (nothing else is stored, except goals and which drives are hidden), so every
-// device agrees and nothing can be won by anything but sessions. Same rules as Sources/Model/FocusGame.swift.
+// Focus as a game: goals, badges, challenges, a piece of music, pace, daily quests, finds and a streak. Everything is
+// worked out from the focus sessions themselves (nothing else is stored, except goals and which parts are hidden), so
+// every device agrees and nothing can be won by anything but sessions. Same rules as Sources/Model/FocusGame.swift.
 import { addDays, dateKey, parseKey, startOfDay, startOfWeek, challengeMet, CHALLENGES, focusLevel } from './model.js';
 
 /** Quests, finds and their points start here; sessions before it count for badges, streaks and the piece. */
 export const GAME_SINCE = '2026-11-29';
 
+/** The parts of the game; any of them can be hidden (settings.focusDrivesOff). */
 export const DRIVES = [
-  { id: 'meaning', title: 'Meaning', sub: 'Epic meaning and calling', thing: 'Goals', text: 'A session can be for a long-term goal. The hours add up toward it.' },
-  { id: 'accomplishment', title: 'Accomplishment', sub: 'Development and accomplishment', thing: 'Badges', text: 'Badges are for totals and records in your sessions.' },
-  { id: 'creativity', title: 'Creativity', sub: 'Empowerment of creativity and feedback', thing: 'Challenges', text: 'You choose a challenge for a session, and see during it whether it still holds.' },
-  { id: 'ownership', title: 'Ownership', sub: 'Ownership and possession', thing: 'Your piece', text: 'Each session writes a note of a piece of music, and the terms you find are kept in a collection.' },
-  { id: 'social', title: 'Social', sub: 'Social influence and relatedness', thing: 'Pace', text: 'This week is compared with your last week at the same point, and a summary can be copied to share.' },
-  { id: 'scarcity', title: 'Scarcity', sub: 'Scarcity and impatience', thing: 'Daily quests', text: 'Three quests a day, gone at midnight.' },
-  { id: 'curiosity', title: 'Curiosity', sub: 'Unpredictability and curiosity', thing: 'Finds', text: 'A focused session of 15 minutes or more may turn up a musical term.' },
-  { id: 'avoidance', title: 'Avoidance', sub: 'Loss and avoidance', thing: 'Streak', text: 'Days in a row with a session. Every 7 days earns a rest day, which covers a missed day.' },
+  { id: 'meaning', thing: 'Goals', text: 'A session can be for a long-term goal. The hours add up toward it.' },
+  { id: 'accomplishment', thing: 'Badges', text: 'Badges are for totals and records in your sessions.' },
+  { id: 'creativity', thing: 'Challenges', text: 'You choose a challenge for a session, and see during it whether it still holds.' },
+  { id: 'ownership', thing: 'Your piece', text: 'Each session writes a note of a piece of music, and the terms you find are kept in a collection.' },
+  { id: 'social', thing: 'Pace', text: 'This week is compared with your last week at the same point, and a summary can be copied to share.' },
+  { id: 'scarcity', thing: 'Daily quests', text: 'Three quests a day, gone at midnight.' },
+  { id: 'curiosity', thing: 'Finds', text: 'A focused session of 15 minutes or more may turn up a musical term.' },
+  { id: 'avoidance', thing: 'Streak', text: 'Days in a row with a session. Every 7 days earns a rest day, which covers a missed day.' },
 ];
 
 /** 32-bit FNV-1a of a string: the same on every device, so "random" picks agree everywhere. */
@@ -176,26 +177,6 @@ export function piece(sessions, max = 48) {
     const [midi, step] = SCALE[hash(`${String(s.id).toUpperCase()}|note`) % 5 + (p >= 90 ? 5 : p >= 75 ? 2 : 0)];
     return { midi, step, beats: m < 20 ? 1 : m < 45 ? 2 : m < 75 ? 3 : 4, id: s.id, at: s.startedAt };
   });
-}
-
-// ---------- the octagon ----------
-/** How much each drive has been at work lately, 0…1, in DRIVES order. */
-export function driveLevels(sessions, now = new Date()) {
-  const since = addDays(startOfDay(now), -30), recent = sessions.filter(s => new Date(s.startedAt) >= since);
-  const b = badges(sessions, now), p = pace(sessions, now), st = streak(sessions, now);
-  let quests = 0;
-  for (let i = 0; i < 7; i++) { const k = dateKey(addDays(now, -i)); if (k >= GAME_SINCE) quests += questsOn(k, sessions).done; }
-  const clamp = x => Math.max(0, Math.min(1, x));
-  return [
-    recent.length ? recent.filter(s => s.goal).length / recent.length : 0,
-    b.filter(x => x.earned).length / b.length,
-    clamp(recent.filter(challengeMet).length / 8),
-    collection(sessions).size / CARDS.length,
-    p.lastWeek ? clamp(p.now / Math.max(1, p.then || p.lastWeek)) : 0,
-    clamp(quests / 21),
-    clamp(recent.filter(findOf).length / 12),
-    clamp(st.current / 14),
-  ];
 }
 
 /** A few lines about the week, to copy and share. */
