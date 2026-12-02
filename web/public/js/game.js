@@ -151,7 +151,7 @@ export function challengeState(id, { minutes = 0, lost = 0, percent = 100, pause
     case 'nopause': return paused ? ['broken', 'The session was paused.'] : minutes >= 25 ? ['kept', 'Kept so far.'] : ['on', `${left(25)} without a pause.`];
     case 'clean': return lost >= 60 ? ['broken', 'More than 1 minute was away or distracted.'] : minutes >= 25 ? ['kept', 'Kept so far.'] : ['on', `${left(25)}, with ${60 - lost} seconds to spare.`];
     case 'long': return minutes < 60 ? ['on', `${left(60)}, now ${percent}% focused.`] : percent >= 90 ? ['kept', 'Kept so far.'] : ['on', `Now ${percent}% focused. It needs 90%.`];
-    case 'hard': return !hard ? ['broken', 'This task is not high priority or rated Hard.'] : minutes >= 25 ? ['kept', 'Kept.'] : ['on', `${left(25)} on it.`];
+    case 'hard': return !hard ? ['broken', 'This task is not priority 1 or 2 and not rated Hard.'] : minutes >= 25 ? ['kept', 'Kept.'] : ['on', `${left(25)} on it.`];
     case 'estimate': {
       const slack = Math.max(2, Math.round(guess * 0.15));
       return minutes > guess + slack ? ['broken', `Past the guess of ${guess} minutes.`] : ['on', `Complete it between ${Math.max(1, guess - slack)} and ${guess + slack} minutes.`];

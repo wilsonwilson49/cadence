@@ -97,7 +97,7 @@ struct TodayScreen: View {
                 let noDeadline = store.noDeadlineToday(store.overdue() + store.checklist(on: Date()))
                 if !noDeadline.isEmpty {
                     Section { ForEach(noDeadline) { MobileRow(occ: $0) } } header: { Text("No deadline") } footer: {
-                        Text("Not counted in today's progress. Each one stays until you check it off.")
+                        Text("Not counted in today's progress. Each one stays until you check it off, and its reminders come less often over time: every day at first, about once a week after a month.")
                     }
                 }
                 let optional = store.optionalToday(store.checklist(on: Date()))
@@ -611,6 +611,7 @@ struct MoreScreen: View {
                         Label("Projects", systemImage: "square.stack.3d.up").badge(store.projectToday().filter { $0.item?.isDone == false }.count)
                     }
                     NavigationLink { TodoScreen() } label: { Label("To-Do List", systemImage: "checklist") }
+                    NavigationLink { TimeScreen() } label: { Label("Time Management", systemImage: "hourglass") }
                     NavigationLink { ReflectionsScreen() } label: { Label("Reflections", systemImage: "text.quote").badge(store.reflections.count) }
                 }
                 Section {

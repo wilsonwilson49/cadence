@@ -3,7 +3,7 @@ import ServiceManagement
 import SwiftUI
 
 enum Screen: String, CaseIterable, Identifiable {
-    case home, today, week, month, todo, projects, study, flashcards, notes, reminders, habits, reflections, focus, screentime, booking, settings
+    case home, today, week, month, todo, projects, time, study, flashcards, notes, reminders, habits, reflections, focus, screentime, booking, settings
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -13,6 +13,7 @@ enum Screen: String, CaseIterable, Identifiable {
         case .month: return "Month"
         case .todo: return "To-Do List"
         case .projects: return "Projects"
+        case .time: return "Time Management"
         case .study: return "Study"
         case .flashcards: return "Flashcards"
         case .notes: return "Notes"
@@ -33,6 +34,7 @@ enum Screen: String, CaseIterable, Identifiable {
         case .month: return "calendar"
         case .todo: return "checklist"
         case .projects: return "square.stack.3d.up"
+        case .time: return "hourglass"
         case .study: return "graduationcap"
         case .flashcards: return "rectangle.on.rectangle.angled"
         case .notes: return "note.text"

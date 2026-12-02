@@ -52,10 +52,11 @@ struct QuickAdd {
             let t = g[1]!.lowercased(); if !tags.contains(t) { tags.insert(t, at: 0) }; return true
         }
         self.tags = tags
-        take(" (?:!(high|medium|med|low|[123])|p([123])|(!{1,3}))(?= )") { g in
+        // Priority 1 (the highest) to 5: !1 … !5 or p1 … p5; !high, !medium and !low (or !!!, !! and !) are 1, 3 and 5.
+        take(" (?:!(high|medium|med|low|[1-5])|p([1-5])|(!{1,3}))(?= )") { g in
             let k = (g[1] ?? g[2] ?? "").lowercased(), bangs = g[3]?.count ?? 0
-            priority = k == "high" || k == "1" ? "high" : k == "medium" || k == "med" || k == "2" ? "medium" : k == "low" || k == "3" ? "low"
-                : bangs == 3 ? "high" : bangs == 2 ? "medium" : "low"
+            priority = k == "high" ? "1" : k == "medium" || k == "med" ? "3" : k == "low" ? "5" : !k.isEmpty ? k
+                : bangs == 3 ? "1" : bangs == 2 ? "3" : "5"
             return true
         }
         take(" \\(?optional\\)?(?= )") { _ in optional = true; return true }
@@ -113,13 +114,13 @@ struct QuickAdd {
         title = t
     }
 
-    /// What it understood, in words: "Wed, Dec 2 · 3:00 PM · High priority · 3 times · #school".
+    /// What it understood, in words: "Wed, Dec 2 · 3:00 PM · Priority 1 · 3 times · #school".
     var summary: String {
         var parts: [String] = []
         if let day { parts.append(day.isToday ? "Today" : day.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day())) }
         if let timeMinutes { parts.append(timeString(minutes: timeMinutes)) }
         if let durationMinutes { parts.append(TaskStats.format(durationMinutes)) }
-        if let priority { parts.append("\(priority.prefix(1).uppercased())\(priority.dropFirst()) priority") }
+        if let priority { parts.append("Priority \(priority)") }
         if let times { parts.append("\(times) times") }
         if noDeadline { parts.append("No deadline") }
         if optional { parts.append("Optional") }

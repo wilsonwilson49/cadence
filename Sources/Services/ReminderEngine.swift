@@ -143,7 +143,7 @@ final class ReminderEngine: ObservableObject {
         // Task reminders (tomorrow included, for "1 day before" reminders).
         for offset in -1...1 {
             let day = now.startOfDay.adding(days: offset)
-            for occ in store.occurrences(on: day) where !occ.isResolved && !occ.task.isSilent {
+            for occ in store.occurrences(on: day) where !occ.isResolved && !occ.task.isSilent && occ.task.remindsOn(day) {
                 let base = occ.start ?? dayAt(day, minutes: s.untimedReminderMinutes)
                 for off in occ.task.reminderOffsets.sorted() where due(base.adding(minutes: -off), "\(occ.id)|\(off)") {
                     model.notifier.deliver(reminderContent(occ, offset: off), channels: occ.task.channels)

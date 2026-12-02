@@ -210,7 +210,7 @@ struct FocusView: View {
     /// Today's open items, most important first (then in checklist order).
     private var workChoices: [Occurrence] {
         openItems.filter { !$0.isEvent }.enumerated()
-            .sorted { ($0.element.task.priorityLevel?.rank ?? 3, $0.offset) < ($1.element.task.priorityLevel?.rank ?? 3, $1.offset) }
+            .sorted { ($0.element.task.priorityLevel?.rank ?? 5, $0.offset) < ($1.element.task.priorityLevel?.rank ?? 5, $1.offset) }
             .map(\.element)
     }
 
@@ -281,7 +281,7 @@ struct FocusView: View {
                     if focus.bonusCredited.count > 0 {
                         Label("\(focus.bonusCredited.count) bonus done on the side", systemImage: "star")
                     }
-                    if let p = t.priorityLevel { Label("\(p.title) priority", systemImage: p.symbol).foregroundStyle(p.color) }
+                    if let p = t.priorityLevel { Text(p.title).fontWeight(.semibold).foregroundStyle(p.color).help(p.detail) }
                     if let h = t.hardnessLevel {
                         HStack(spacing: 5) { HardnessMeter(level: h, height: 11); Text(Hardness.title(h)) }
                     }
@@ -881,7 +881,7 @@ struct WorkPickRow: View {
                     Text(t.title).lineLimit(1)
                     HStack(spacing: 8) {
                         if t.isBonus { Label("+\(Bonus.points) · \(t.bonusSummary)", systemImage: "star.fill").foregroundStyle(.yellow) }
-                        if let p = t.priorityLevel { Label(p.title, systemImage: p.symbol).foregroundStyle(p.color) }
+                        if let p = t.priorityLevel { Text(p.title).fontWeight(.semibold).foregroundStyle(p.color).help(p.detail) }
                         if let h = t.hardnessLevel { HardnessMeter(level: h, height: 9) }
                         if occ.times > 1 { TimesTag(occ: occ) }
                         if let m = t.typicalMinutes { Label("usually \(TaskStats.format(m))\(occ.times > 1 ? " each" : "")", systemImage: "stopwatch") }

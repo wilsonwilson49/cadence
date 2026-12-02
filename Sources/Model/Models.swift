@@ -552,6 +552,8 @@ struct AppSettings: Codable {
     var syncGoogleTasks = true
     /// New tasks stay on the list until they're done (see PlanTask.isDayTask).
     var defaultUntilDone = true
+    /// Time management: what takes your time each day, week or month (see TimeBudget).
+    var timeTakers: [TimeTaker] = []
 
     init() {}
 
@@ -596,6 +598,7 @@ struct AppSettings: Codable {
         ringShowsLeft = c.value(.ringShowsLeft, d.ringShowsLeft)
         syncGoogleTasks = c.value(.syncGoogleTasks, d.syncGoogleTasks)
         defaultUntilDone = c.value(.defaultUntilDone, d.defaultUntilDone)
+        timeTakers = c.value(.timeTakers, d.timeTakers)
     }
 }
 
@@ -638,6 +641,7 @@ struct SyncedSettings: Codable, Equatable {
     var ringShowsLeft: Bool
     var syncGoogleTasks: Bool
     var defaultUntilDone: Bool
+    var timeTakers: [TimeTaker]
 
     init(_ s: AppSettings) {
         nudgeEnabled = s.nudgeEnabled; nudgeIntervalMinutes = s.nudgeIntervalMinutes
@@ -657,6 +661,7 @@ struct SyncedSettings: Codable, Equatable {
         focusGoals = s.focusGoals; focusGoal = s.focusGoal; focusDrivesOff = s.focusDrivesOff; focusMusic = s.focusMusic
         focusMinutes = s.focusMinutes; focusLengths = s.focusLengths; projectTodayDays = s.projectTodayDays; ringShowsLeft = s.ringShowsLeft; syncGoogleTasks = s.syncGoogleTasks
         defaultUntilDone = s.defaultUntilDone
+        timeTakers = s.timeTakers
     }
 
     init(from decoder: Decoder) throws {
@@ -695,6 +700,7 @@ struct SyncedSettings: Codable, Equatable {
         ringShowsLeft = c.value(.ringShowsLeft, ringShowsLeft)
         syncGoogleTasks = c.value(.syncGoogleTasks, syncGoogleTasks)
         defaultUntilDone = c.value(.defaultUntilDone, defaultUntilDone)
+        timeTakers = c.value(.timeTakers, timeTakers)
     }
 
     func apply(to s: inout AppSettings) {
@@ -715,6 +721,7 @@ struct SyncedSettings: Codable, Equatable {
         s.focusGoals = focusGoals; s.focusGoal = focusGoal; s.focusDrivesOff = focusDrivesOff; s.focusMusic = focusMusic
         s.focusMinutes = focusMinutes; s.focusLengths = focusLengths; s.projectTodayDays = projectTodayDays; s.ringShowsLeft = ringShowsLeft; s.syncGoogleTasks = syncGoogleTasks
         s.defaultUntilDone = defaultUntilDone
+        s.timeTakers = timeTakers
     }
 }
 

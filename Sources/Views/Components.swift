@@ -237,6 +237,11 @@ struct ChecklistRow: View {
                         Label("Any time", systemImage: "sun.horizon")
                     }
                     if occ.times > 1 { TimesTag(occ: occ) }
+                    if occ.task.isNoDeadline && !occ.task.isUrgent && !occ.task.isSilent && !occ.isResolved && !compact {
+                        let next = occ.task.fadingReminderDay(from: Date())
+                        Label(next.isToday ? "reminds you today" : "next reminder \(next.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))", systemImage: "bell")
+                            .help("Reminders for a task with no deadline come every day at first, about once a week after a month, and less often after that.")
+                    }
                     if occ.task.isOptional && !compact { Label("Optional", systemImage: "circle.dashed").help("Not counted in today's progress, and nothing is recorded if it isn't done.") }
                     // (An ordinary task on its own day needs no label; from the next day it says since when it's been on the list.)
                     if occ.isOngoing && !compact && !occ.isResolved {
@@ -254,8 +259,8 @@ struct ChecklistRow: View {
                             .help("Comes up when this is checked off")
                     }
                     if let p = occ.task.priorityLevel, !occ.isResolved {
-                        Label(p.title, systemImage: p.symbol).foregroundStyle(p.color)
-                            .help("\(p.title) priority")
+                        Text(p.title).fontWeight(.semibold).foregroundStyle(p.color)
+                            .help(p.detail)
                     }
                     if let h = occ.task.hardnessLevel {
                         HardnessMeter(level: h, height: 9).help("Hardness \(h) of 5: \(Hardness.title(h))")

@@ -59,7 +59,7 @@ struct MobileRow: View {
                     if occ.isOngoing && !occ.isResolved { Label(t.carryLabel(on: occ.day), systemImage: "flame").lineLimit(1) }
                     else if let p = t.isBonus ? t.bonusRepeatSummary : t.isDayTask ? nil : t.planSummary { Label(p, systemImage: "repeat").lineLimit(1) }
                     if let p = t.priorityLevel, !occ.isResolved {
-                        Image(systemName: p.symbol).foregroundStyle(p.color).accessibilityLabel("\(p.title) priority")
+                        Text(p.title).fontWeight(.semibold).foregroundStyle(p.color).accessibilityLabel(p.detail)
                     }
                     if let h = t.hardnessLevel { HardnessMeter(level: h, height: 9) }
                     if occ.isDone, occ.times == 1, let m = t.timeTaken?[occ.key] { Label(TaskStats.format(m), systemImage: "stopwatch") }
@@ -357,14 +357,14 @@ struct EditorSheet: View {
                     }
                 }
                 if !task.isEvent {
-                    Section("Priority and hardness") {
-                        Picker("Priority", selection: $task.priority) {
+                    Section {
+                        Picker("Priority", selection: Binding(get: { task.priorityLevel?.stored }, set: { task.priority = $0 })) {
                             Text("None").tag(String?.none)
-                            ForEach(Priority.allCases) { p in Text(p.title).tag(String?.some(p.rawValue)) }
+                            ForEach(Priority.allCases) { p in Text("\(p.rawValue)").tag(String?.some(p.stored)) }
                         }
                         .pickerStyle(.segmented)
                         HStack { Text("Hardness"); Spacer(); HardnessPicker(value: $task.hardness, barHeight: 24) }
-                    }
+                    } header: { Text("Priority and hardness") } footer: { Text("Priority 1 is the highest and 5 the lowest.") }
                     Section {
                         Picker("Where it is done", selection: Binding(get: { task.workPlace?.rawValue ?? "" }, set: { task.setWorkPlace(FocusMedium(rawValue: $0)) })) {
                             Text("At the computer").tag("")
@@ -492,7 +492,7 @@ struct EditorSheet: View {
                     } footer: {
                         if task.isUntilDone {
                             Text(task.recurrence.isRepeating ? "Each one stays on your list until you finish it, or until the next one replaces it."
-                                 : !hasDue ? "It has no deadline. It stays on your list from its date until you check it off or mark it “didn't do it”, and it is not counted in today's progress unless you mark it urgent."
+                                 : !hasDue ? "It has no deadline. It stays on your list from its date until you check it off or mark it “didn't do it”, and it is not counted in today's progress unless you mark it urgent. Its reminders come every day at first, about once a week after a month, and less often after that."
                                  : task.optional == true ? "It is on your list until its due date. If it is not done by then, it leaves the list."
                                  : due.isSameDay(task.startDate) ? "It is due on its day. If it is not done by then, it stays on your list every day, marked “Past due”, until you check it off or mark it “didn't do it”."
                                  : "It appears every day until you check it off or mark it “didn't do it”. It keeps going past the due date, marked “Past due”.")

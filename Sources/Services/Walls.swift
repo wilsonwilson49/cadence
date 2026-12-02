@@ -213,7 +213,7 @@ struct DecisionWall: View {
 
     var body: some View {
         let open = store.todayChecklist().filter { !$0.isResolved && !$0.isEvent }.enumerated()
-            .sorted { ($0.element.task.priorityLevel?.rank ?? 3, $0.offset) < ($1.element.task.priorityLevel?.rank ?? 3, $1.offset) }
+            .sorted { ($0.element.task.priorityLevel?.rank ?? 5, $0.offset) < ($1.element.task.priorityLevel?.rank ?? 5, $1.offset) }
             .map(\.element).prefix(5)
         VStack(alignment: .leading, spacing: 18) {
             Image(systemName: "hourglass.bottomhalf.filled").font(.system(size: 38)).foregroundStyle(.orange)

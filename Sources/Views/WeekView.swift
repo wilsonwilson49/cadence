@@ -571,7 +571,7 @@ struct WeekSelectionBar: View {
                     Divider()
                     Menu("Color") { ForEach(TaskColor.allCases) { c in Button(c.rawValue.capitalized) { editTasks { $0.color = c } } } }
                     Menu("Priority") {
-                        ForEach(Priority.allCases) { p in Button(p.title) { editTasks { $0.priority = p.rawValue } } }
+                        ForEach(Priority.allCases) { p in Button(p.rawValue == 1 ? "1 (highest)" : "\(p.rawValue)") { editTasks { $0.priority = p.stored } } }
                         Button("None") { editTasks { $0.priority = nil } }
                     }
                     Menu("Hardness") {

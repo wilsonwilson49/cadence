@@ -138,13 +138,15 @@ struct TaskEditor: View {
                 if !task.isEvent && !task.isBonus { timesSection }
 
                 if !task.isEvent {
-                    Section("Priority and hardness") {
-                        Picker("Priority", selection: $task.priority) {
+                    Section {
+                        Picker("Priority", selection: Binding(get: { task.priorityLevel?.stored }, set: { task.priority = $0 })) {
                             Text("None").tag(String?.none)
-                            ForEach(Priority.allCases) { p in Text(p.title).tag(String?.some(p.rawValue)) }
+                            ForEach(Priority.allCases) { p in Text("\(p.rawValue)").tag(String?.some(p.stored)) }
                         }
                         .pickerStyle(.segmented)
                         LabeledContent("Hardness") { HardnessPicker(value: $task.hardness) }
+                    } header: { Text("Priority and hardness") } footer: {
+                        Text("Priority 1 is the highest and 5 the lowest.").font(.app(.caption)).foregroundStyle(.secondary)
                     }
                     if !task.isBonus && !task.isHabit {
                         Section {
@@ -294,7 +296,7 @@ struct TaskEditor: View {
                             Text(task.recurrence.isRepeating
                                  ? "Each one appears and reminds you every day until you check it off or mark it “didn't do it”, or until the next one replaces it."
                                  : !hasDue
-                                 ? "It has no deadline. It stays on your list from its date until you check it off or mark it “didn't do it”, and it is not counted in today's progress unless you mark it urgent."
+                                 ? "It has no deadline. It stays on your list from its date until you check it off or mark it “didn't do it”, and it is not counted in today's progress unless you mark it urgent. Its reminders come every day at first, about once a week after a month, and less often after that."
                                  : task.optional == true
                                  ? "It is on your list until its due date. If it is not done by then, it leaves the list."
                                  : dueDate.isSameDay(task.startDate)

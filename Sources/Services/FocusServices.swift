@@ -427,7 +427,7 @@ final class FocusEngine: ObservableObject {
         goal = settings.driveOn(.meaning) && !settings.focusGoal.isEmpty ? settings.focusGoal : nil
         challenge = settings.driveOn(.creativity) ? nextChallenge.flatMap { mode == .work || !$0.workOnly ? $0 : nil } : nil
         guess = challenge == .estimate ? max(1, nextGuess ?? (task?.typicalMinutes ?? 30) * max(1, workOccurrence?.unitsLeft ?? 1)) : nil
-        hardTask = task.map { $0.priorityLevel == .high || ($0.hardnessLevel ?? 0) >= 4 } ?? false
+        hardTask = task.map { $0.priorityLevel?.isHigh == true || ($0.hardnessLevel ?? 0) >= 4 } ?? false
         nextChallenge = nil; nextGuess = nil
         startedAt = Date(); endsAt = startedAt.addingTimeInterval(Double(minutes * 60)); now = startedAt
         sessionID = UUID(); result = nil; running = true

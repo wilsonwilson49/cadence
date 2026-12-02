@@ -177,6 +177,23 @@ export const isOngoing = o => isUntilDone(o.task) && !(isDayTask(o.task) && o.da
 export const isOptional = t => t?.optional === true && !isEvent(t) && !isBonus(t) && !isHabit(t);
 /** A one-off until-done task with no due date (a follow-up gets its due date when it is set off). */
 export const isNoDeadline = t => isUntilDone(t) && !isCycle(t) && (t.recurrence?.frequency || 'none') === 'none' && !t.dueDate && !t.after;
+/** The days from one reminder of a task with no deadline to the next, after a reminder `d` days after it started:
+ *  1 + d/5 for the first month (so 7, once a week, at a month), then 7 + (d − 30)/15. Same as PlanTask.fadingGap. */
+export const fadingGap = d => Math.max(1, Math.round(d <= 30 ? 1 + d / 5 : 7 + (d - 30) / 15));
+/** The first reminder day of a task with no deadline on or after `day`. */
+export function fadingReminderDay(t, day) {
+  const start = dayOf(t.startDate), n = daysBetween(start, startOfDay(day));
+  let r = 0;
+  while (r < n) r += fadingGap(r);
+  return addDays(start, r);
+}
+/** Whether its reminders go off on `day`: always, except a task with no deadline that isn't urgent, whose reminders
+ *  come less and less often. */
+export function remindsOn(t, day) {
+  if (!isNoDeadline(t) || t.urgent) return true;
+  const d = startOfDay(day);
+  return d >= dayOf(t.startDate) && sameDay(fadingReminderDay(t, d), d);
+}
 /** An optional task after its due date: it is no longer on the list. */
 export function optionalLapsed(t, day) {
   if (!isOptional(t)) return false;
@@ -501,10 +518,11 @@ export function parseQuickAdd(text, now = new Date()) {
   let s = ` ${String(text).replace(/\s+/g, ' ')} `;
   const take = (re, fn) => { s = s.replace(re, (...m) => (fn(...m) === false ? m[0] : ' ')); };
   take(/ #([\p{L}\p{N}_-]+)(?= )/gu, (_, t) => { if (!out.tags.includes(t.toLowerCase())) out.tags.push(t.toLowerCase()); });
-  take(/ (?:!(high|medium|med|low|[123])|p([123])|(!{1,3}))(?= )/i, (_, w, p, bangs) => {
+  // Priority 1 (the highest) to 5: !1 … !5 or p1 … p5; !high, !medium and !low (or !!!, !! and !) are 1, 3 and 5.
+  take(/ (?:!(high|medium|med|low|[1-5])|p([1-5])|(!{1,3}))(?= )/i, (_, w, p, bangs) => {
     const k = (w || p || '').toLowerCase();
-    out.priority = k === 'high' || k === '1' ? 'high' : k === 'medium' || k === 'med' || k === '2' ? 'medium' : k === 'low' || k === '3' ? 'low'
-      : bangs.length === 3 ? 'high' : bangs.length === 2 ? 'medium' : 'low';
+    out.priority = k === 'high' ? '1' : k === 'medium' || k === 'med' ? '3' : k === 'low' ? '5' : k
+      || (bangs.length === 3 ? '1' : bangs.length === 2 ? '3' : '5');
   });
   take(/ \(?optional\)?(?= )/i, () => { out.optional = true; });
   take(/ (?:someday|no deadline|no due date)(?= )/i, () => { out.noDeadline = true; });
@@ -539,7 +557,7 @@ export function parseQuickAdd(text, now = new Date()) {
   else if (out.day) out.parts.push('Today');
   if (out.timeMinutes != null) out.parts.push(fmtTimeMinutes(out.timeMinutes));
   if (out.durationMinutes) out.parts.push(fmtMinutes(out.durationMinutes));
-  if (out.priority) out.parts.push(`${out.priority[0].toUpperCase()}${out.priority.slice(1)} priority`);
+  if (out.priority) out.parts.push(`Priority ${out.priority}`);
   if (out.times) out.parts.push(`${out.times} times`);
   if (out.noDeadline) out.parts.push('No deadline');
   if (out.optional) out.parts.push('Optional');
@@ -554,6 +572,44 @@ export function quickAddFields(p) {
     ...(p.times ? { times: p.times } : {}), ...(p.tags.length ? { tags: p.tags } : {}), ...(p.optional ? { optional: true } : {}),
   };
 }
+
+// ---------- time management ----------
+// What takes your time regularly (sleep, school, practice, a job), each so long a day, a week or a month. Added up for
+// this week or this month, they show how much time remains. Same rules as TimeBudget.swift; kept in settings.timeTakers.
+export const TIME_PERS = [['day', 'a day'], ['week', 'a week'], ['month', 'a month']];
+export const perLabel = per => (TIME_PERS.find(p => p[0] === per) || TIME_PERS[1])[1];
+/** Offered as one-click additions (the same list in the apps). */
+export const COMMON_TIME_TAKERS = [
+  { name: 'Sleep', minutes: 480, per: 'day' }, { name: 'Meals', minutes: 90, per: 'day' }, { name: 'School', minutes: 2100, per: 'week' },
+  { name: 'Homework', minutes: 600, per: 'week' }, { name: 'Commute', minutes: 300, per: 'week' }, { name: 'Practice', minutes: 360, per: 'week' },
+];
+/** Days in the period that contains `now`: 7 for a week, the month's own length for a month. */
+export const periodDays = (period, now = new Date()) => (period === 'month' ? new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate() : 7);
+/** Minutes one time taker uses in the period: a day's amount on every day, a week's in proportion to the days (a 31-day
+ *  month has 31/7 weeks), and a month's in proportion to the weeks (12 months in 52 weeks). */
+export function takerMinutes(t, period, now = new Date()) {
+  const m = Math.max(0, Number(t.minutes) || 0), days = periodDays(period, now);
+  if (t.per === 'day') return m * days;
+  if (t.per === 'month') return period === 'month' ? m : m * 12 / 52;
+  return m * days / 7;
+}
+export function timeSummary(takers, period, now = new Date()) {
+  const days = periodDays(period, now), items = (takers || []).map(taker => ({ taker, minutes: takerMinutes(taker, period, now) }));
+  const total = days * 1440, taken = items.reduce((n, x) => n + x.minutes, 0);
+  return { total, taken, left: total - taken, leftPerDay: (total - taken) / days, items, days };
+}
+/** "56 h", "1 h 30 min", "45 min" (minutes rounded, sign dropped). */
+export function fmtHours(minutes) {
+  const m = Math.round(Math.abs(minutes)), h = Math.floor(m / 60), r = m % 60;
+  return !h ? `${r} min` : r ? `${h} h ${r} min` : `${h} h`;
+}
+/** "1.5" → 90; null unless it's a positive number of hours (up to a month's worth). */
+export function parseHours(text) {
+  const h = Number(String(text ?? '').trim().replace(',', '.'));
+  return Number.isFinite(h) && h > 0 && h <= 744 ? Math.round(h * 60) : null;
+}
+/** 90 → "1.5" (for editing). */
+export const hoursText = minutes => String(Math.round(minutes / 60 * 100) / 100);
 
 // ---------- tags ----------
 /** A task's tags, lowercase, without "#". */
@@ -812,9 +868,16 @@ export function possibleTriggers(tasks, id) {
 }
 
 // Priority, hardness and how long things really take (Sources/Model/TaskStats.swift has the same rules).
-export const PRIORITIES = [['high', 'High'], ['medium', 'Medium'], ['low', 'Low']];
-export const priorityOf = t => (PRIORITIES.some(([k]) => k === t?.priority) ? t.priority : null);
-export const priorityRank = t => ({ high: 0, medium: 1, low: 2 })[priorityOf(t)] ?? 3;
+/** Priority 1 (the highest) to 5, saved as "1"–"5". The old "high", "medium" and "low" read as 1, 3 and 5. */
+export const PRIORITIES = [1, 2, 3, 4, 5];
+export function priorityOf(t) {
+  const v = String(t?.priority ?? '').toLowerCase(), n = { high: 1, medium: 3, low: 5 }[v] ?? Number(v);
+  return Number.isInteger(n) && n >= 1 && n <= 5 ? n : null;
+}
+/** For sorting: 1 first, no priority after 5. */
+export const priorityRank = t => (priorityOf(t) ?? 6) - 1;
+/** 1 or 2: an important task (the focus game's "hard one first"). */
+export const isHighPriority = t => (priorityOf(t) ?? 9) <= 2;
 export const HARDNESS = ['Easy', 'Fairly easy', 'Medium', 'Hard', 'Very hard'];
 export const hardnessOf = t => { const n = Math.round(Number(t?.hardness)); return n >= 1 ? Math.min(5, n) : null; };
 /** Every recorded time (minutes), shortest first. */
@@ -933,6 +996,8 @@ export const DEFAULT_SETTINGS = {
   focusDrivesOff: [],
   // Music kept for focus sessions: YouTube links [{id, title, url}].
   focusMusic: [],
+  // Time management: what takes your time [{id, name, minutes, per: 'day' | 'week' | 'month'}] (see timeSummary).
+  timeTakers: [],
   // Project subtasks join today's list (and its progress ring) when due within this many days (0 = due today,
   // overdue included). -1 = only ones marked urgent. Urgent ones are always on.
   projectTodayDays: 0,
@@ -1053,7 +1118,7 @@ export const CHALLENGES = [
   { id: 'nopause', title: 'No pauses', points: 15, detail: 'Work for at least 25 minutes without pausing.' },
   { id: 'clean', title: 'Clean run', points: 20, detail: 'Work for at least 25 minutes with less than 1 minute away or in distracting apps.' },
   { id: 'long', title: 'Long haul', points: 25, detail: 'Work for at least 60 minutes and stay 90% focused.' },
-  { id: 'hard', title: 'Hard one first', points: 15, work: true, detail: 'Work for at least 25 minutes on a task that is high priority or rated Hard.' },
+  { id: 'hard', title: 'Hard one first', points: 15, work: true, detail: 'Work for at least 25 minutes on a task that is priority 1 or 2 or rated Hard.' },
   { id: 'estimate', title: 'Estimate', points: 20, work: true, detail: 'Guess how long the task takes. Finish it within 15% of the guess.' },
 ];
 export const challengeOf = s => CHALLENGES.find(c => c.id === s?.challenge) ?? null;

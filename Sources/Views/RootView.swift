@@ -130,6 +130,7 @@ struct RootView: View {
         case .month: MonthView()
         case .todo: TodoView()
         case .projects: ProjectsView()
+        case .time: TimeManagementView()
         case .study: StudyView()
         case .flashcards: FlashcardsView()
         case .notes: NotesView()
@@ -150,7 +151,7 @@ struct SidebarGroup: Identifiable {
     let screens: [Screen]
     var id: String { name }
     static let all: [SidebarGroup] = [
-        SidebarGroup(name: "Plan", screens: [.today, .week, .month, .todo, .projects]),
+        SidebarGroup(name: "Plan", screens: [.today, .week, .month, .todo, .projects, .time]),
         SidebarGroup(name: "Study", screens: [.study, .flashcards]),
         SidebarGroup(name: "Grow", screens: [.habits, .reflections]),
         SidebarGroup(name: "Focus", screens: [.focus, .screentime]),

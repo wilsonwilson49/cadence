@@ -516,7 +516,7 @@ final class Store: ObservableObject {
 
     static func order(_ a: Occurrence, _ b: Occurrence) -> Bool {
         // Timed items by time; "any time" ones after them, higher priority first. (Same order on the web.)
-        let pa = a.task.priorityLevel?.rank ?? 3, pb = b.task.priorityLevel?.rank ?? 3
+        let pa = a.task.priorityLevel?.rank ?? 5, pb = b.task.priorityLevel?.rank ?? 5
         switch (a.task.timeMinutes, b.task.timeMinutes) {
         case let (x?, y?): return x != y ? x < y : pa != pb ? pa < pb : a.task.title < b.task.title
         case (nil, _?): return false

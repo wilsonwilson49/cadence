@@ -186,7 +186,7 @@ struct FocusSession: Codable, Identifiable, Hashable {
     /// Tasks done several times that still had some left ("taskID|round"): not part of a cleared list.
     var partialIds: [String]?
     /// Picked before it started: the goal it's for (a FocusGoal's id), a challenge (FocusChallenge), and for the
-    /// Estimate challenge the guess in minutes. `hard`: the task was high priority or rated Hard.
+    /// Estimate challenge the guess in minutes. `hard`: the task was priority 1 or 2 or rated Hard.
     var goal: String?
     var challenge: String?
     var guess: Int?

@@ -119,6 +119,9 @@ enum DebugDriver {
                                                              due: DateKey.string(Date().adding(days: 40)),
                                                              items: [ProjectItem(title: "Pick dates"), ProjectItem(title: "Book flights", due: DateKey.string(Date().adding(days: 10)))])]
         }
+        if LaunchOptions.has("-demo") && model.store.settings.timeTakers.isEmpty {
+            model.store.settings.timeTakers = Array(TimeBudget.common.prefix(4)) + [TimeTaker(name: "Tutoring", minutes: 390, per: "month")]
+        }
         if let s = LaunchOptions.value("-screen"), let screen = Screen(rawValue: s) { model.screen = screen }
         // -exportIcons <dir> [font family]: writes the icon PNGs (mac, ios, web) in that font, then quits.
         if let i = LaunchOptions.args.firstIndex(of: "-exportIcons"), i + 1 < LaunchOptions.args.count {

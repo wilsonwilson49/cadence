@@ -195,7 +195,7 @@ final class MobileModel: ObservableObject {
             let day = now.startOfDay.adding(days: offset)
             // (An ordinary task that isn't done by then is still on the list on the next days.)
             let carried = offset == 0 ? [] : store.tasks.filter { $0.isDayTask && $0.startDate.startOfDay < day && $0.untilDoneActive(on: day) }.map { Occurrence(task: $0, day: day) }
-            for occ in store.occurrences(on: day) + carried where !occ.isResolved && !occ.task.isSilent {
+            for occ in store.occurrences(on: day) + carried where !occ.isResolved && !occ.task.isSilent && occ.task.remindsOn(day) {
                 let base = occ.start ?? dayAt(day, minutes: s.untimedReminderMinutes)
                 for off in occ.task.reminderOffsets.sorted() {
                     let fire = base.adding(minutes: -off)
@@ -219,7 +219,7 @@ final class MobileModel: ObservableObject {
         }
         // Things set to keep after you: the reminder comes back every few minutes until it's checked off
         // (planned for the next few hours; replanned whenever the app runs or anything changes).
-        for occ in store.todayChecklist() where occ.task.nagLevel != .normal && !occ.isResolved {
+        for occ in store.todayChecklist() where occ.task.nagLevel != .normal && !occ.isResolved && occ.task.remindsOn(Date()) {
             let every = Double(occ.task.nagMinutes * 60)
             var fire = max(store.nagStart(occ, now: now), now.addingTimeInterval(30))
             var n = 0

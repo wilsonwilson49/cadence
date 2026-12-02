@@ -3,15 +3,29 @@ import Foundation
 /// Priority, hardness and how long things really take. Shared by the Mac and iPhone apps; the web has the same
 /// rules in model.js (PRIORITIES, HARDNESS, typicalMinutes, parseMinutes).
 
-enum Priority: String, CaseIterable, Identifiable, Comparable {
-    case high, medium, low
-    var id: String { rawValue }
-    var title: String { rawValue.capitalized }
-    /// For sorting: high first.
-    var rank: Int { switch self { case .high: 0; case .medium: 1; case .low: 2 } }
+/// Priority 1 (the highest) to 5. Saved as "1"–"5"; the old "high", "medium" and "low" read as 1, 3 and 5.
+enum Priority: Int, CaseIterable, Identifiable, Comparable {
+    case p1 = 1, p2, p3, p4, p5
+    var id: Int { rawValue }
+    /// What's saved in PlanTask.priority.
+    var stored: String { String(rawValue) }
+    /// "P1" … "P5".
+    var title: String { "P\(rawValue)" }
+    var detail: String { "Priority \(rawValue) of 5 (1 is the highest)" }
+    /// For sorting: 1 first (no priority sorts after 5).
+    var rank: Int { rawValue - 1 }
     static func < (a: Priority, b: Priority) -> Bool { a.rank < b.rank }
-    /// SF Symbol: one, two or three exclamation marks.
-    var symbol: String { switch self { case .high: "exclamationmark.3"; case .medium: "exclamationmark.2"; case .low: "exclamationmark" } }
+    /// 1 or 2: counts as an important task (the focus game's "hard one first").
+    var isHigh: Bool { rawValue <= 2 }
+    init?(stored: String?) {
+        guard let s = stored?.lowercased() else { return nil }
+        switch s {
+        case "high": self = .p1
+        case "medium": self = .p3
+        case "low": self = .p5
+        default: guard let n = Int(s), let p = Priority(rawValue: n) else { return nil }; self = p
+        }
+    }
 }
 
 enum Hardness {
@@ -21,7 +35,7 @@ enum Hardness {
 }
 
 extension PlanTask {
-    var priorityLevel: Priority? { priority.flatMap(Priority.init(rawValue:)) }
+    var priorityLevel: Priority? { Priority(stored: priority) }
     var hardnessLevel: Int? { hardness.map { min(5, max(1, $0)) } }
 
     /// Every recorded time, shortest first.

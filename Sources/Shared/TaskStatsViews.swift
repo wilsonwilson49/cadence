@@ -3,7 +3,7 @@ import SwiftUI
 // Priority, hardness and time-taken pieces shared by the Mac and iPhone apps (rules in Model/TaskStats.swift).
 
 extension Priority {
-    var color: Color { switch self { case .high: .red; case .medium: .orange; case .low: .blue } }
+    var color: Color { switch self { case .p1: .red; case .p2: .orange; case .p3: .yellow; case .p4: .blue; case .p5: .gray } }
 }
 
 extension Hardness {

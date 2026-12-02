@@ -7,13 +7,35 @@ import Foundation
 // done by its due date (its own day, for most), it leaves the list and nothing is recorded against you.
 //
 // No deadline: an until-done task without a due date. It stays on the list from the day it starts until it is checked
-// off, and it isn't counted in today's progress unless you mark it urgent.
+// off, and it isn't counted in today's progress unless you mark it urgent. Its reminders fade: every day at first, about
+// once a week after a month, and slowly less often after that (see fadingGap).
 
 extension PlanTask {
     /// Only tasks can be optional (events, habits and bonus tasks have their own rules).
     var isOptional: Bool { optional == true && !isEvent && !isBonus && !isHabit }
     /// A one-off until-done task with no due date (a follow-up gets its due date when it is set off).
     var isNoDeadline: Bool { isUntilDone && !isCycle && !recurrence.isRepeating && dueDate == nil && after == nil }
+    /// The days from one reminder of a task with no deadline to the next, after a reminder `d` days after it started:
+    /// 1 + d/5 for the first month (so 7, once a week, at a month), then 7 + (d − 30)/15 (every 9 days at two months, 11
+    /// at three, 17 at six). Same as fadingGap() in model.js.
+    static func fadingGap(afterDay d: Int) -> Int {
+        let g = d <= 30 ? 1 + Double(d) / 5 : 7 + Double(d - 30) / 15
+        return max(1, Int(g.rounded()))
+    }
+    /// The first reminder day of a task with no deadline on or after `day` (every task but those reminds every day).
+    func fadingReminderDay(from day: Date) -> Date {
+        let start = startDate.startOfDay
+        let n = Calendar.current.dateComponents([.day], from: start, to: day.startOfDay).day ?? 0
+        var r = 0
+        while r < n { r += Self.fadingGap(afterDay: r) }
+        return start.adding(days: r)
+    }
+    /// Whether its reminders go off on `day`: always, except a task with no deadline that isn't urgent, whose reminders
+    /// come less and less often.
+    func remindsOn(_ day: Date) -> Bool {
+        guard isNoDeadline, !isUrgent else { return true }
+        return day.startOfDay >= startDate.startOfDay && fadingReminderDay(from: day).isSameDay(day)
+    }
     /// An optional task after its due date: it is no longer on the list.
     func optionalLapsed(on day: Date) -> Bool {
         guard isOptional else { return false }

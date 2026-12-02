@@ -75,7 +75,7 @@ export class Reminders {
 
   /** Open items set to Persistent, Pushy or Strict that are past their start. */
   nagging(now = new Date()) {
-    return store.todayChecklist().filter(o => M.nagLevel(o.task) !== 'normal' && !o.resolved
+    return store.todayChecklist().filter(o => M.nagLevel(o.task) !== 'normal' && !o.resolved && M.remindsOn(o.task, now)
       && M.nagStart(o, store.settings.untimedReminderMinutes, now) <= now);
   }
 
@@ -142,7 +142,7 @@ export class Reminders {
     for (const off of [-1, 0, 1]) {
       const day = M.addDays(M.startOfDay(new Date()), off);
       for (const occ of store.occurrencesOn(day)) {
-        if (occ.resolved || M.isSilent(occ.task)) continue;
+        if (occ.resolved || M.isSilent(occ.task) || !M.remindsOn(occ.task, day)) continue;
         const base = occ.start ?? M.dayAt(day, s.untimedReminderMinutes);
         for (const o of [...(occ.task.reminderOffsets || [])].sort((a, b) => a - b)) {
           if (!due(M.addMinutes(base, -o), `${occ.id}|${o}`)) continue;

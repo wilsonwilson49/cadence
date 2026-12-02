@@ -48,6 +48,6 @@ extension Store {
 
     /// Open items that are past their start and set to keep after you.
     func nagging(now: Date = Date()) -> [Occurrence] {
-        todayChecklist().filter { $0.task.nagLevel != .normal && !$0.isResolved && nagStart($0, now: now) <= now }
+        todayChecklist().filter { $0.task.nagLevel != .normal && !$0.isResolved && $0.task.remindsOn(now) && nagStart($0, now: now) <= now }
     }
 }

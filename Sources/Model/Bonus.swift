@@ -188,7 +188,7 @@ extension Store {
     func bonusTasks(on day: Date = Date()) -> [Occurrence] {
         let d = day.startOfDay
         return tasks.filter { $0.bonusListed(on: d) }
-            .sorted { ($0.priorityLevel?.rank ?? 3, $0.createdAt) < ($1.priorityLevel?.rank ?? 3, $1.createdAt) }
+            .sorted { ($0.priorityLevel?.rank ?? 5, $0.createdAt) < ($1.priorityLevel?.rank ?? 5, $1.createdAt) }
             .map { Occurrence(task: $0, day: d) }
     }
 

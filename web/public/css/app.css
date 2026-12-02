@@ -18,6 +18,7 @@
   --green: #5cb87a;
   --red: #e4685f;
   --orange: #e3a23e;
+  --yellow: #d4b73a;
   --indigo: #9d97e6;
   --head-bg: #1f252d;
   --shadow: 0 8px 28px rgba(0, 0, 0, .55), 0 1px 3px rgba(0, 0, 0, .4);
@@ -44,6 +45,7 @@
   --green: #14866d;
   --red: #c93a3a;
   --orange: #b86e00;
+  --yellow: #8c7600;
   --indigo: #5b4a9e;
   --head-bg: #eaecf0;
   --shadow: 0 6px 22px rgba(0, 0, 0, .14), 0 1px 3px rgba(0, 0, 0, .08);
@@ -67,6 +69,7 @@
     --green: #14866d;
     --red: #c93a3a;
     --orange: #b86e00;
+    --yellow: #8c7600;
     --indigo: #5b4a9e;
     --head-bg: #eaecf0;
     --shadow: 0 6px 22px rgba(0, 0, 0, .14), 0 1px 3px rgba(0, 0, 0, .08);
@@ -1021,8 +1024,8 @@ table.rules th { background: var(--head-bg); }
 .overlay.cover .nag-title { font-size: 31px; }
 
 /* Priority, hardness and time taken */
-.prio b { margin-right: 3px; letter-spacing: -.5px; }
-.prio-high { color: var(--red); } .prio-medium { color: var(--orange); } .prio-low { color: var(--accent); }
+.prio { font-weight: 650; font-variant-numeric: tabular-nums; }
+.prio-1 { color: var(--red); } .prio-2 { color: var(--orange); } .prio-3 { color: var(--yellow); } .prio-4 { color: var(--accent); } .prio-5 { color: var(--muted); }
 .hmeter { display: inline-flex; align-items: flex-end; gap: 1.5px; height: 10px; vertical-align: -1px; }
 .hmeter i { width: 3px; border-radius: 1px; background: var(--line-strong); }
 .hmeter i.on { background: var(--hc); }
@@ -1176,3 +1179,29 @@ html:has(.off-cover), body:has(.off-cover) { overflow: hidden; }
 .find-row .grow > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .find-row.on, .find-row:hover { background: var(--accent-soft); }
 @media (max-width: 760px) { .nav-find { display: none; } .dialog.find { margin-top: 0; } }
+
+/* Time Management */
+.tbig { font-size: 34px; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.tbar { display: flex; gap: 2px; height: 22px; border-radius: 6px; overflow: hidden; }
+.tbar > span { min-width: 2px; }
+.tbar .tleft { flex: 1 1 auto; background: var(--line); }
+.tlegend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--muted); }
+.tlegend span { display: inline-flex; align-items: center; gap: 5px; }
+.tlegend i, .tdot { width: 9px; height: 9px; border-radius: 50%; flex: none; display: inline-block; }
+.tlegend i.tleft { background: var(--line-strong); }
+.tdot.add { width: 16px; height: 16px; background: none; color: var(--accent); display: inline-flex; align-items: center; justify-content: center; }
+.trow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 0; }
+.trow + .trow { border-top: 1px solid var(--line); }
+.trow .tname { flex: 1 1 140px; min-width: 0; }
+.trow .tname:not(:hover):not(:focus):not(#ttName) { border-color: transparent; background: transparent; }
+.tctl { display: flex; align-items: center; gap: 8px; }
+.trow .input.sm { font-size: 13px; padding: 5px 8px; }
+.trow .input.tname { font-size: var(--base); }
+.trow .thours { width: 60px; text-align: right; }
+.trow select { width: auto; }
+.tshare { width: 120px; text-align: right; font-variant-numeric: tabular-nums; }
+/* Narrow: the name on one line, the amount under it. */
+@media (max-width: 640px) {
+  .tctl { order: 3; flex: 1 1 100%; padding-left: 17px; }
+  .tshare { width: auto; margin-left: auto; }
+}

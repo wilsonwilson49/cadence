@@ -228,7 +228,7 @@ check(gtask.id === await stableUUID('gtasks:abc') && gtask.kind === 'task' && is
   const many = { timeTaken: Object.fromEntries(Array.from({ length: 40 }, (_, i) => [M2.dateKey(M2.addDays(new Date(2026, 0, 1), i)), i < 30 ? 60 : 30])) };
   check(M2.typicalMinutes(many) === 46, 'time taken: follows a recent change (10 times at 30 after 30 at 60: 46, where the old 60% mark said 60)');
   check(M2.fmtMinutes(45) === '45 min' && M2.fmtMinutes(90) === '1 hr 30 min' && M2.fmtMinutes(120) === '2 hr', 'time taken: formatting');
-  check(M2.priorityOf({ priority: 'high' }) === 'high' && M2.priorityOf({ priority: 'urgent' }) === null && M2.hardnessOf({ hardness: 9 }) === 5 && M2.hardnessOf({}) === null, 'priority and hardness: values');
+  check(M2.priorityOf({ priority: '2' }) === 2 && M2.priorityOf({ priority: 'urgent' }) === null && M2.priorityOf({ priority: '7' }) === null && M2.hardnessOf({ hardness: 9 }) === 5 && M2.hardnessOf({}) === null, 'priority and hardness: values');
   const occ = (title, priority, timeMinutes, createdAt) => ({ task: { title, priority, timeMinutes, createdAt } });
   const order = [occ('none', undefined, null, '1'), occ('low', 'low', null, '2'), occ('high', 'high', null, '3'), occ('timed', undefined, 600, '4'), occ('timed high', 'high', 600, '5')]
     .sort(M2.sortOccurrences).map(o => o.task.title);
@@ -482,13 +482,13 @@ check(gtask.id === await stableUUID('gtasks:abc') && gtask.kind === 'task' && is
   const now = new Date(2026, 11, 1, 10, 0);   // Tuesday, December 1, 2026
   const q = t => { const p = M4.parseQuickAdd(t, now); return [p.title, p.day && M4.dateKey(p.day), p.timeMinutes, p.durationMinutes, p.priority, p.times, p.tags.join(','), ...(p.optional ? ['opt'] : []), ...(p.noDeadline ? ['nd'] : [])].join('|'); };
   const cases = [
-    ['Essay outline tomorrow 3pm for 45m !high x3 #school', 'Essay outline|2026-12-02|900|45|high|3|school'],
+    ['Essay outline tomorrow 3pm for 45m !high x3 #school', 'Essay outline|2026-12-02|900|45|1|3|school'],
     ['Call mom at 5', 'Call mom||1020||||'],
     ['Read chapter 3', 'Read chapter 3||||||'],
-    ['Lab report friday 9:30am p2 #Chem #lab', 'Lab report|2026-12-04|570||medium||chem,lab'],
+    ['Lab report friday 9:30am p2 #Chem #lab', 'Lab report|2026-12-04|570||2||chem,lab'],
     ['Pay rent on 12/15', 'Pay rent|2026-12-15|||||'],
     ['Dentist jan 5 at 14:30 for 1h30m', 'Dentist|2027-01-05|870|90|||'],
-    ['Plan trip in 3 days !!!', 'Plan trip|2026-12-04|||high||'],
+    ['Plan trip in 3 days !!!', 'Plan trip|2026-12-04|||1||'],
     ['Problems 5x tonight', 'Problems|2026-12-01|1200|||5|'],
     ['Weekly review next week', 'Weekly review|2026-12-07|||||'],
     ['Gym tuesday 7am', 'Gym|2026-12-08|420||||'],
@@ -498,9 +498,10 @@ check(gtask.id === await stableUUID('gtasks:abc') && gtask.kind === 'task' && is
     ['Fix bug #42', 'Fix bug||||||42'],
     ['Read Dune someday optional', 'Read Dune|||||||opt|nd'], ['Stretch tomorrow (optional)', 'Stretch|2026-12-02||||||opt'],
     ['Clean garage no deadline #home', 'Clean garage||||||home|nd'],
+    ['Report !4', 'Report||||4||'], ['Notes !low', 'Notes||||5||'], ['Draft p5', 'Draft||||5||'], ['Call !medium', 'Call||||3||'],
   ];
   for (const [t, want] of cases) check(q(t) === want, `quick add: ${t} → ${q(t)}`);
-  check(M4.parseQuickAdd('Essay tomorrow 3pm !high x3 #school', now).parts.join(' · ') === 'Wed, Dec 2 · 3:00 PM · High priority · 3 times · #school', 'quick add: what it understood');
+  check(M4.parseQuickAdd('Essay tomorrow 3pm !high x3 #school', now).parts.join(' · ') === 'Wed, Dec 2 · 3:00 PM · Priority 1 · 3 times · #school', 'quick add: what it understood');
   check(JSON.stringify(M4.parseTags('school, Lab #reading lab')) === '["school","lab","reading"]' && M4.allTags([{ tags: ['a', 'b'] }, { tags: ['b'] }, { tags: ['c'], archived: true }]).join() === 'b,a', 'tags');
   const day = M4.newTask({ title: 'x', ...M4.untilDoneFrom(now), startDate: M4.iso(M4.startOfDay(now)) }), moved = M4.moveTask(day, M4.addDays(now, 1));
   check(M4.isDayTask(moved) && M4.dateKey(moved.startDate) === '2026-12-02' && M4.dateKey(moved.dueDate) === '2026-12-02' && M4.canMove(day) && !M4.canMove({ ...day, kind: 'habit', recurrence: { frequency: 'daily' } }), 'move: an ordinary task and its due date');
@@ -521,6 +522,26 @@ check(gtask.id === await stableUUID('gtasks:abc') && gtask.kind === 'task' && is
   const ndDone = { ...nd, completions: { [M4.dateKey(t0)]: new Date().toISOString() } };
   check(M4.planSummary(ndDone) === 'No deadline · finished' && !M4.occurs(ndDone, M4.addDays(t0, 1)), 'no deadline: done');
   check(M4.parseQuickAdd('Read Dune someday', now).parts.join(' · ') === 'No deadline' && M4.quickAddFields(M4.parseQuickAdd('Stretch optional', now)).optional === true, 'quick add: optional and someday');
+}
+// Priority 1–5, reminders that fade for tasks with no deadline, and time management (same cases as the Swift test).
+{
+  const M5 = await import('../public/js/model.js');
+  check([['high', 1], ['medium', 3], ['low', 5], ['1', 1], ['4', 4], [undefined, null], ['0', null]].every(([v, n]) => M5.priorityOf({ priority: v }) === n), 'priority: old high, medium and low read as 1, 3 and 5');
+  check(M5.isHighPriority({ priority: '2' }) && M5.isHighPriority({ priority: 'high' }) && !M5.isHighPriority({ priority: '3' }) && !M5.isHighPriority({}), 'priority: 1 and 2 are important');
+  check(M5.priorityRank({ priority: '1' }) < M5.priorityRank({ priority: 'medium' }) && M5.priorityRank({ priority: 'low' }) < M5.priorityRank({}), 'priority: sort order');
+
+  const t0 = M5.startOfDay(new Date(2026, 0, 5)), nd = M5.newTask({ title: 'x', mode: 'untilDone', startDate: M5.iso(t0) });
+  const days = []; for (let d = 0; d <= 60; d++) if (M5.remindsOn(nd, M5.addDays(t0, d))) days.push(d);
+  check(days.join() === '0,1,2,3,5,7,9,12,15,19,24,30,37,44,52,60', `fading reminders: the days (${days.join()})`);
+  check(M5.fadingGap(30) === 7 && M5.fadingGap(90) === 11 && M5.fadingGap(180) === 17, 'fading reminders: weekly at a month, then slower');
+  check(M5.dateKey(M5.fadingReminderDay(nd, M5.addDays(t0, 31))) === M5.dateKey(M5.addDays(t0, 37)) && !M5.remindsOn(nd, M5.addDays(t0, -1)), 'fading reminders: the next one');
+  check(M5.remindsOn({ ...nd, urgent: true }, M5.addDays(t0, 4)) && M5.remindsOn({ ...nd, dueDate: M5.iso(M5.addDays(t0, 9)) }, M5.addDays(t0, 4)), 'fading reminders: urgent ones and ones with a deadline remind every day');
+
+  const takers = [{ name: 'Sleep', minutes: 480, per: 'day' }, { name: 'School', minutes: 2100, per: 'week' }, { name: 'Club', minutes: 520, per: 'month' }];
+  const dec = new Date(2026, 11, 1), wk = M5.timeSummary(takers, 'week', dec), mo = M5.timeSummary(takers, 'month', dec);
+  check(wk.total === 10080 && wk.taken === 3360 + 2100 + 120 && wk.left === 10080 - 5580 && wk.days === 7, 'time: a week');
+  check(mo.total === 31 * 1440 && mo.taken === 480 * 31 + 2100 * 31 / 7 + 520 && M5.periodDays('month', new Date(2027, 1, 3)) === 28, 'time: a month has its own number of days');
+  check(M5.fmtHours(90) === '1 h 30 min' && M5.fmtHours(-120) === '2 h' && M5.fmtHours(45) === '45 min' && M5.parseHours('1,5') === 90 && M5.parseHours('0') === null && M5.parseHours('x') === null && M5.hoursText(90) === '1.5', 'time: formatting and typing hours');
 }
 console.log(fail ? `${fail} failed` : 'all passed');
 process.exit(fail ? 1 : 0);

@@ -19,7 +19,7 @@ const HOUR = 48;
 const SCREENS = [
   ['home', 'Home', 'house', ''],
   ['today', 'Today', 'sun', 'Plan'], ['week', 'Week', 'week', 'Plan'], ['month', 'Month', 'month', 'Plan'],
-  ['todo', 'To-Do List', 'list', 'Plan'], ['projects', 'Projects', 'layers', 'Plan'],
+  ['todo', 'To-Do List', 'list', 'Plan'], ['projects', 'Projects', 'layers', 'Plan'], ['time', 'Time Management', 'hourglass', 'Plan'],
   ['study', 'Study', 'study', 'Study'], ['flashcards', 'Flashcards', 'cards', 'Study'], ['habits', 'Habits', 'habit', 'Grow'], ['reflections', 'Reflections', 'quote', 'Grow'],
   ['focus', 'Focus', 'target', 'Focus'], ['screentime', 'Screen Time', 'monitor', 'Focus'],
   ['notes', 'Notes', 'note', 'Tools'], ['reminders', 'Reminders', 'bell', 'Tools'],
@@ -149,7 +149,7 @@ function sidebar() {
     }
     if (section && folded.has(section) && ui.route !== id) return head;
     const badge = navBadge(id);
-    return `${head}<a class="nav-item ${ui.route === id ? 'on' : ''}" href="${id === 'home' ? '/app' : `/app/${id}`}" title="${label} (${SHORTCUT_FOR[id]})">${ic(icon)}<span class="lbl">${label}</span>${badge ? `<span class="badge" data-badge="${id}">${badge}</span>` : ''}</a>`;
+    return `${head}<a class="nav-item ${ui.route === id ? 'on' : ''}" href="${id === 'home' ? '/app' : `/app/${id}`}" title="${label}${SHORTCUT_FOR[id] ? ` (${SHORTCUT_FOR[id]})` : ''}">${ic(icon)}<span class="lbl">${label}</span>${badge ? `<span class="badge" data-badge="${id}">${badge}</span>` : ''}</a>`;
   }).join('');
   return `<nav class="sidebar">
     <div class="brand"><img src="/icon-192.png" alt=""><span>Cadence</span></div>
@@ -237,6 +237,7 @@ function view() {
     case 'month': return monthView();
     case 'todo': return todoView();
     case 'projects': return projectsView();
+    case 'time': return timeView();
     case 'study': return studyView();
     case 'flashcards': return flashcardsView();
     case 'notes': return notesView();
@@ -271,7 +272,8 @@ function ring(done, total, size = 72, width = 8, key = `ring${size}`, { left = f
 }
 
 // Priority, hardness and time taken (rules in model.js).
-const PRIO_LABEL = Object.fromEntries(M.PRIORITIES);
+/** A task's priority as a small colored "P1"–"P5" (nothing without one). */
+const prioChip = t => { const p = M.priorityOf(t); return p ? `<span class="prio prio-${p}" title="Priority ${p} of 5 (1 is the highest)">P${p}</span>` : ''; };
 const hardColor = n => (n <= 2 ? 'var(--green)' : n === 3 ? '#d6b43c' : n === 4 ? 'var(--orange)' : 'var(--red)');
 /** Five bars rising like a signal meter, filled up to the hardness. */
 const hardMeter = n => `<span class="hmeter" style="--hc:${hardColor(n)}" aria-label="Hardness ${n} of 5">${[1, 2, 3, 4, 5].map(i => `<i class="${i <= n ? 'on' : ''}" style="height:${40 + 15 * (i - 1)}%"></i>`).join('')}</span>`;
@@ -338,6 +340,10 @@ function crow(o, { compact = false, showDate = false, ctx = '' } = {}) {
   } else meta.push(o.start ? `<span>${ic('clock')}${M.fmtTime(o.start)}</span>` : compact ? '' : `<span>${ic('sun')}Any time</span>`);
   if (o.times > 1) meta.push(`<span class="times-tag ${o.unitsDone ? 'on' : ''}" title="Done ${o.unitsDone} of ${o.times} times">${o.unitsDone} of ${o.times}</span>`);
   // (An ordinary task on its own day needs no label; from the next day it says since when it's been on the list.)
+  if (M.isNoDeadline(t) && !t.urgent && !M.isSilent(t) && !o.resolved && !compact) {
+    const next = M.fadingReminderDay(t, new Date());
+    meta.push(`<span title="Reminders for a task with no deadline come every day at first, about once a week after a month, and less often after that.">${ic('bell')}${M.sameDay(next, new Date()) ? 'reminds you today' : `next reminder ${M.fmtDay(next, { weekday: 'short', month: 'short', day: 'numeric' })}`}</span>`);
+  }
   if (M.isOptional(t) && !compact) meta.push(`<span title="Not counted in today’s progress, and nothing is recorded if it isn’t done">${ic('circle-dashed')}Optional</span>`);
   if (M.isOngoing(o) && !compact && !o.resolved) meta.push(`<span>${ic('flame')}${esc(M.carryLabel(t, o.day))}</span>`);
   const plan = o.bonus || M.isDayTask(t) ? null : M.planSummary(t);
@@ -347,7 +353,7 @@ function crow(o, { compact = false, showDate = false, ctx = '' } = {}) {
   const next = !compact && !o.resolved ? [...store.tasks.values()].filter(f => f.after === t.id && !f.archived) : [];
   if (next.length) meta.push(`<span class="ellipsis" title="Comes up when this is checked off">${ic('right')}then ${esc(next.map(f => f.title).join(', '))}</span>`);
   const pr = M.priorityOf(t), hd = M.hardnessOf(t), took = o.done && o.times === 1 && t.timeTaken?.[o.key], typ = M.typicalMinutes(t);
-  if (pr && !o.resolved) meta.push(`<span class="prio prio-${pr}" title="${PRIO_LABEL[pr]} priority"><b>${'!'.repeat(3 - M.priorityRank(t))}</b>${PRIO_LABEL[pr]}</span>`);
+  if (pr && !o.resolved) meta.push(prioChip(t));
   if (hd) meta.push(`<span title="Hardness ${hd} of 5: ${M.HARDNESS[hd - 1]}">${hardMeter(hd)}</span>`);
   if (took) meta.push(`<span>${ic('timer')}took ${M.fmtMinutes(took)}</span>`);
   else if (!o.resolved && typ && !compact) meta.push(`<span title="${esc(typicalText(t))}">${ic('timer')}usually ${M.fmtMinutes(typ)}${o.times > 1 ? ' each' : ''}</span>`);
@@ -524,8 +530,8 @@ function todayView() {
     ${perm === 'default' && reminders.enabled ? `<div class="callout warn"><span class="big">${ic('bell')}</span>
       <div class="grow"><b>Turn on notifications</b><div class="small muted">Without them, reminders only appear while this tab is in front.</div></div>
       <button class="btn primary" data-act="ask-notify">Allow</button></div>` : ''}
-    <div><form class="quickadd" data-form="quick">${ic('plus')}<input id="quickAdd" placeholder="Add a task, e.g. Essay outline tomorrow 3pm !high #school" autocomplete="off"></form>
-      <div class="small muted quick-hint" id="quickHint">Type a day (tomorrow, friday, dec 5), a time (3pm), a length (for 45m), a priority (!high), how many times (x3), tags (#school), “optional” or “someday” (no deadline), and they are filled in.</div></div>
+    <div><form class="quickadd" data-form="quick">${ic('plus')}<input id="quickAdd" placeholder="Add a task, e.g. Essay outline tomorrow 3pm !1 #school" autocomplete="off"></form>
+      <div class="small muted quick-hint" id="quickHint">Type a day (tomorrow, friday, dec 5), a time (3pm), a length (for 45m), a priority (!1 to !5, 1 the highest), how many times (x3), tags (#school), “optional” or “someday” (no deadline), and they are filled in.</div></div>
     ${overdue.length ? `<div><div class="section-title">${ic('alert')}Overdue <span class="count">${overdue.length}</span></div>
       <div class="card">${overdue.map(o => crow(o)).join('')}</div></div>` : ''}
     <div><div class="section-title">${ic('list')}Today’s checklist <span class="count">${daily.length}</span><span class="grow"></span>
@@ -541,7 +547,7 @@ function todayView() {
       <div class="card">${ongoing.map(o => crow(o)).join('')}</div>
       <div class="small muted" style="margin-top:6px">Checking an item off asks for a reflection of at least ${s.minReflectionWords} words, which is saved under Reflections.</div></div>` : ''}
     ${noDeadline.length ? `<div><div class="section-title">${ic('infinity')}No deadline <span class="count">${noDeadline.length}</span>
-        <span class="small muted" style="font-weight:400">not counted in today’s progress · stays until you check it off</span></div>
+        <span class="small muted" style="font-weight:400">not counted in today’s progress · stays until you check it off · reminds you less often over time</span></div>
       <div class="card">${noDeadline.map(o => crow(o)).join('')}</div></div>` : ''}
     ${optional.length ? `<div><div class="section-title">${ic('circle-dashed')}Optional <span class="count">${optional.filter(o => !o.resolved).length}</span>
         <span class="small muted" style="font-weight:400">not counted in today’s progress · leaves the list after its due date if it isn’t done</span></div>
@@ -913,7 +919,7 @@ function startFocus(minutes, picked, work = null, quick = null) {
     // The game: what it's for, and the challenge picked for it (see game.js).
     goal: game.off('meaning') ? null : store.settings.focusGoal || null, challenge: ch?.id ?? null,
     guess: ch?.id === 'estimate' ? Math.max(1, Number(ui.guess) || M.typicalMinutes(work.task) || 30) : null,
-    hard: Boolean(work && (M.priorityOf(work.task) === 'high' || M.hardnessOf(work.task) >= 4)) });
+    hard: Boolean(work && (M.isHighPriority(work.task) || M.hardnessOf(work.task) >= 4)) });
   ui.focusResult = null; ui.challenge = ''; ui.guess = '';
   lastInputAt = lastTickAt = Date.now(); ui.listening = false;
   saveFocus(); render(); focusTick(); followSound();
@@ -1246,7 +1252,7 @@ function workSetup(open, bonus = []) {
       const t = o.task, pr = M.priorityOf(t), hd = M.hardnessOf(t), typ = M.typicalMinutes(t);
       return `<button class="work-row" data-act="work-start" data-occ="${esc(o.id)}" title="Start working on this now">
         <span class="bar" style="background:${color(t.color)}"></span>
-        <span class="grow"><span class="title ellipsis">${esc(t.title)}</span><span class="meta">${pr ? `<span class="prio prio-${pr}"><b>${'!'.repeat(3 - M.priorityRank(t))}</b>${PRIO_LABEL[pr]}</span>` : ''}${hd ? hardMeter(hd) : ''}${o.times > 1 ? `<span class="times-tag">${o.unitsDone} of ${o.times}</span>` : ''}${typ ? `<span>${ic('timer')}usually ${M.fmtMinutes(typ)}${o.times > 1 ? ' each' : ''}</span>` : ''}${o.overdue ? '<span class="red">Overdue</span>' : M.pastDue(o.task) ? '<span class="red">Past due</span>' : ''}${o.start ? `<span>${ic('clock')}${M.fmtTime(o.start)}</span>` : ''}</span></span>
+        <span class="grow"><span class="title ellipsis">${esc(t.title)}</span><span class="meta">${prioChip(t)}${hd ? hardMeter(hd) : ''}${o.times > 1 ? `<span class="times-tag">${o.unitsDone} of ${o.times}</span>` : ''}${typ ? `<span>${ic('timer')}usually ${M.fmtMinutes(typ)}${o.times > 1 ? ' each' : ''}</span>` : ''}${o.overdue ? '<span class="red">Overdue</span>' : M.pastDue(o.task) ? '<span class="red">Past due</span>' : ''}${o.start ? `<span>${ic('clock')}${M.fmtTime(o.start)}</span>` : ''}</span></span>
         <span class="go">${ic('play')} Work on this</span></button>`;
     }).join('')}</div>` : '<div class="muted">Nothing open on today’s list.</div>'}
     ${bonus.length ? `<div class="section-title" style="margin:6px 0 0">${ic('star')}Bonus <span class="count">${bonus.length}</span>
@@ -1290,7 +1296,7 @@ function workingView() {
       <div class="work-head" style="border-left-color:${color(t.color)}">
         <div class="kicker">Now working on</div>
         <h2 class="headline">${esc(t.title)}</h2>
-        <div class="meta">${M.isBonus(t) ? `<span class="bonus-pts">${ic('star-fill')}Bonus · +${M.BONUS_POINTS} points</span>` : ''}${credited ? `<span>${ic('star')}${credited} bonus done on the side</span>` : ''}${pr ? `<span class="prio prio-${pr}"><b>${'!'.repeat(3 - M.priorityRank(t))}</b>${PRIO_LABEL[pr]} priority</span>` : ''}${hd ? `<span>${hardMeter(hd)} ${M.HARDNESS[hd - 1]}</span>` : ''}${o?.times > 1 ? `<span class="times-tag on">${o.unitsDone} of ${o.times} done</span>` : ''}${typ ? `<span>${ic('timer')}usually ${M.fmtMinutes(typ)}${o?.times > 1 ? ' each' : ''}</span>` : ''}${o?.overdue ? '<span class="red">Overdue</span>' : ''}</div>
+        <div class="meta">${M.isBonus(t) ? `<span class="bonus-pts">${ic('star-fill')}Bonus · +${M.BONUS_POINTS} points</span>` : ''}${credited ? `<span>${ic('star')}${credited} bonus done on the side</span>` : ''}${prioChip(t)}${hd ? `<span>${hardMeter(hd)} ${M.HARDNESS[hd - 1]}</span>` : ''}${o?.times > 1 ? `<span class="times-tag on">${o.unitsDone} of ${o.times} done</span>` : ''}${typ ? `<span>${ic('timer')}usually ${M.fmtMinutes(typ)}${o?.times > 1 ? ' each' : ''}</span>` : ''}${o?.overdue ? '<span class="red">Overdue</span>' : ''}</div>
         ${t.notes ? `<div class="muted notes">${esc(t.notes)}</div>` : ''}
         ${o && M.habitSteps(t).length ? stepList(o, 'work') : ''}
         ${game.running(focus, challengeNow())}
@@ -1411,7 +1417,7 @@ function weekSelBar(days) {
     <button class="btn sm" data-act="sel-mode" data-v="">Only on its day</button>
     <button class="btn sm" data-act="sel-urgent" data-v="1">Urgent</button><button class="btn sm" data-act="sel-urgent" data-v="">Not urgent</button>
     <select class="input sm" style="width:auto" data-sel-color><option value="">Color…</option>${Object.keys(M.COLORS).map(c => `<option value="${c}">${c[0].toUpperCase() + c.slice(1)}</option>`).join('')}</select>
-    <select class="input sm" style="width:auto" data-sel-priority><option value="">Priority…</option>${M.PRIORITIES.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}<option value="none">None</option></select>
+    <select class="input sm" style="width:auto" data-sel-priority><option value="">Priority…</option>${M.PRIORITIES.map(k => `<option value="${k}">Priority ${k}${k === 1 ? ' (highest)' : k === 5 ? ' (lowest)' : ''}</option>`).join('')}<option value="none">None</option></select>
     <select class="input sm" style="width:auto" data-sel-hardness><option value="">Hardness…</option>${M.HARDNESS.map((l, i) => `<option value="${i + 1}">${i + 1} · ${l}</option>`).join('')}<option value="none">Not rated</option></select>
     <select class="input sm" style="width:auto" data-sel-move><option value="">Move…</option><option value="-1">1 day earlier</option><option value="1">1 day later</option><option value="7">1 week later</option></select>
     <button class="btn sm danger" data-act="sel-del" data-scope="one">${ic('trash')} Only these days</button>
@@ -2719,7 +2725,7 @@ function editorDialog(m) {
         ? `It is checked off after it has been done ${M.timesOf(d)} times${isHab || lt ? ' that day' : ''}. Each time asks for its own reflection, and they are kept together as one entry. It counts as ${M.timesOf(d)} in today’s progress, and each time done in a focus session gives 10 points.`
         : 'It is checked off after it has been done once. For something you do several times, such as 5 problems, set the number here.'}</div></div>`}
     ${M.isEvent(d) ? '' : `<div class="fieldset"><div class="legend">Priority and hardness</div>
-      <div class="seg wide" role="group" aria-label="Priority">${[['', 'None'], ...M.PRIORITIES].map(([k, l]) => `<button type="button" class="${(M.priorityOf(d) || '') === k ? 'on' : ''}" data-act="edit-priority" data-v="${k}">${l}</button>`).join('')}</div>
+      <div class="row" style="gap:10px"><span class="small" style="font-weight:600">Priority</span><div class="seg" role="group" aria-label="Priority (1 is the highest)">${['', ...M.PRIORITIES].map(k => `<button type="button" class="${String(M.priorityOf(d) ?? '') === String(k) ? 'on' : ''}" data-act="edit-priority" data-v="${k}" title="${k ? `Priority ${k} of 5` : 'No priority'}">${k || 'None'}</button>`).join('')}</div><span class="small muted">1 is the highest</span></div>
       <div class="row" style="gap:10px;margin-top:10px"><span class="small" style="font-weight:600">Hardness</span>
         <span class="hpick" role="group" aria-label="Hardness">${[1, 2, 3, 4, 5].map(i => `<button type="button" class="${i <= (M.hardnessOf(d) || 0) ? 'on' : ''}" style="--hc:${hardColor(M.hardnessOf(d) || i)};height:${9 + 3 * i}px" data-act="edit-hardness" data-v="${i}" title="${i}: ${M.HARDNESS[i - 1]}" aria-label="${i}, ${M.HARDNESS[i - 1]}" aria-pressed="${M.hardnessOf(d) === i}"></button>`).join('')}</span>
         <span class="small muted">${M.hardnessOf(d) ? `${M.hardnessOf(d)} · ${M.HARDNESS[M.hardnessOf(d) - 1]}` : 'Not rated'}</span></div></div>
@@ -2769,7 +2775,7 @@ function editorDialog(m) {
         <div class="small muted">${esc(M.recurrenceSummary(preview, M.parseKey(m.date)))}</div>` : ''}
       ${M.isEvent(d) || lt || cyc ? '' : `<label class="check" style="margin-top:4px"><input type="checkbox" data-edit="persist" data-rerender ${persist ? 'checked' : ''}>${ic('flame')} Keep it on my list every day until it’s done</label>
         ${persist ? `<div class="small muted" style="margin-top:-4px">${r.frequency === 'none'
-          ? (!m.hasDue ? 'It has no deadline. It stays on your list from its date until you check it off or mark it “didn’t do it”, and it is not counted in today’s progress unless you mark it urgent.'
+          ? (!m.hasDue ? 'It has no deadline. It stays on your list from its date until you check it off or mark it “didn’t do it”, and it is not counted in today’s progress unless you mark it urgent. Its reminders come every day at first, about once a week after a month, and less often after that.'
             : d.optional ? 'It is on your list until its due date. If it is not done by then, it leaves the list.'
             : m.dueDate === m.date ? 'It is due on its day. If it is not done by then, it stays on your list every day, marked “Past due”, until you check it off or mark it “didn’t do it”.'
             : 'It appears and reminds you every day until you check it off or mark it “didn’t do it”. It keeps going past the due date, marked “Past due”.')
@@ -3218,7 +3224,7 @@ function quickHint() {
   if (!el) return;
   const p = v ? M.parseQuickAdd(v) : null;
   el.innerHTML = p?.parts.length ? `${ic('check')} ${esc(p.title || v)} · ${esc(p.parts.join(' · '))}`
-    : 'Type a day (tomorrow, friday, dec 5), a time (3pm), a length (for 45m), a priority (!high), how many times (x3), tags (#school), “optional” or “someday” (no deadline), and they are filled in.';
+    : 'Type a day (tomorrow, friday, dec 5), a time (3pm), a length (for 45m), a priority (!1 to !5, 1 the highest), how many times (x3), tags (#school), “optional” or “someday” (no deadline), and they are filled in.';
 }
 /** A new task for `day` stays on the list until it's done, unless that's turned off in Settings. */
 const taskDefaults = (day = new Date()) => (store.settings.defaultUntilDone === false ? {} : M.untilDoneFrom(day));
@@ -4013,6 +4019,60 @@ const REMINDER_TEMPLATES = [
 const hhmm = m => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 const localDT = d => { const x = new Date(d); return `${M.dateKey(x)}T${hhmm(M.minutesOf(x))}`; };
 
+// ---------- Time management ----------
+// What takes your time each day, week or month (the synced setting timeTakers), added up for this week or this month.
+const TIME_COLORS = ['var(--blue)', '#30b0c7', 'var(--green)', 'var(--orange)', '#a463d8', '#e0609a', 'var(--yellow)', 'var(--red)', 'var(--indigo)', '#a2845e'];
+const timeColor = i => TIME_COLORS[i % TIME_COLORS.length];
+const timeTakers = () => store.settings.timeTakers || [];
+const setTimeTakers = list => store.updateSettings({ timeTakers: list });
+const editTimeTaker = (id, change) => setTimeTakers(timeTakers().map(t => (t.id === id ? { ...t, ...change } : t)));
+
+function timeBar(sum) {
+  const scale = Math.max(sum.total, sum.taken, 1);
+  return `<div class="tbar" role="img" aria-label="${M.fmtHours(sum.taken)} taken, ${M.fmtHours(sum.left)} ${sum.left < 0 ? 'over' : 'left'}">${sum.items.map((x, i) => (x.minutes > 0
+    ? `<span style="flex:0 1 ${(x.minutes / scale * 100).toFixed(3)}%;background:${timeColor(i)}" title="${esc(x.taker.name)}: ${M.fmtHours(x.minutes)}"></span>` : '')).join('')}${sum.left > 0 ? '<span class="tleft"></span>' : ''}</div>`;
+}
+
+function timeView() {
+  const period = store.device('timePeriod', 'week') === 'month' ? 'month' : 'week';
+  const takers = timeTakers(), sum = M.timeSummary(takers, period), over = sum.left < 0;
+  const when = period === 'week' ? 'this week' : `in ${new Date().toLocaleDateString(undefined, { month: 'long' })}`;
+  const d = ui.timeDraft ||= { name: '', hours: '', per: 'week' };
+  const have = new Set(takers.map(t => (t.name || '').trim().toLowerCase()));
+  const missing = M.COMMON_TIME_TAKERS.filter(c => !have.has(c.name.toLowerCase()));
+  const perSelect = (val, attrs) => `<select class="input sm" ${attrs}>${M.TIME_PERS.map(([k, l]) => `<option value="${k}" ${val === k ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+  const rows = takers.map((t, i) => `<div class="trow">
+      <span class="tdot" style="background:${timeColor(i)}"></span>
+      <input class="input sm tname" id="tt-name-${esc(t.id)}" value="${esc(t.name)}" placeholder="Name" aria-label="Name" data-tt-field="name" data-id="${esc(t.id)}">
+      <span class="tctl"><input class="input sm thours" id="tt-hours-${esc(t.id)}" inputmode="decimal" value="${esc(ui.timeHours?.[t.id] ?? M.hoursText(t.minutes))}" aria-label="Hours" data-tt-field="hours" data-id="${esc(t.id)}"><span class="small muted">h</span>
+        ${perSelect(t.per, `aria-label="How often" data-tt-field="per" data-id="${esc(t.id)}"`)}
+        <span class="small muted tshare">${M.fmtHours(sum.items[i].minutes)} ${period === 'week' ? 'a week' : 'this month'}</span></span>
+      <button type="button" class="btn ghost sm icon" data-act="tt-remove" data-id="${esc(t.id)}" title="Remove">${ic('x')}</button></div>`).join('');
+  const legend = sum.items.length ? `<div class="tlegend">${sum.items.map((x, i) => `<span><i style="background:${timeColor(i)}"></i>${esc(x.taker.name || 'Untitled')} ${M.fmtHours(x.minutes)}</span>`).join('')}${sum.left > 0 ? `<span><i class="tleft"></i>Left ${M.fmtHours(sum.left)}</span>` : ''}</div>` : '';
+  return `<div class="header"><div class="grow"><h1>Time Management</h1><div class="sub">List what takes your time each day, week or month, and see how much time remains.</div></div>
+      <div class="seg" role="group" aria-label="Period">${[['week', 'This week'], ['month', 'This month']].map(([k, l]) => `<button type="button" class="${period === k ? 'on' : ''}" data-act="time-period" data-p="${k}">${l}</button>`).join('')}</div></div>
+    <div class="page stack" style="max-width:860px">
+      <div class="card pad stack" style="gap:10px">
+        <div class="row" style="align-items:baseline;gap:10px;flex-wrap:wrap"><span class="tbig ${over ? 'red' : ''}">${M.fmtHours(sum.left)}</span><span class="muted">${over ? 'over' : 'left'} ${when}</span></div>
+        <div class="muted">${!takers.length ? 'Add what takes your time below, such as sleep, school and practice.'
+          : over ? `What you listed needs more than the ${M.fmtHours(sum.total)} there are ${when}.`
+            : `Out of ${M.fmtHours(sum.total)}, ${M.fmtHours(sum.taken)} are taken. That leaves about ${M.fmtHours(sum.leftPerDay)} a day.`}</div>
+        ${timeBar(sum)}${legend}
+      </div>
+      <div class="section-title">What takes your time${takers.length ? ` <span class="muted">${takers.length}</span>` : ''}</div>
+      <div class="card pad">${rows}
+        <form class="trow tadd" data-form="time-add">
+          <span class="tdot add">${ic('plus')}</span>
+          <input class="input sm tname" id="ttName" placeholder="Add something that takes your time, e.g. Sleep" aria-label="Name" value="${esc(d.name)}" data-bind="ttName">
+          <span class="tctl"><input class="input sm thours" id="ttHours" inputmode="decimal" placeholder="Hours" aria-label="Hours" value="${esc(d.hours)}" data-bind="ttHours"><span class="small muted">h</span>
+            ${perSelect(d.per, 'id="ttPer" aria-label="How often" data-bind="ttPer"')}<span class="tshare"></span></span>
+          <button type="submit" class="btn primary sm">Add</button></form>
+      </div>
+      ${missing.length ? `<div class="row small" style="flex-wrap:wrap;gap:6px"><span class="muted">Common ones:</span>${missing.map(c => `<button type="button" class="btn sm" data-act="tt-common" data-name="${esc(c.name)}">${esc(c.name)}, ${M.fmtHours(c.minutes)} ${M.perLabel(c.per)}</button>`).join('')}</div>` : ''}
+      <div class="small muted">A day’s amount counts on every day of the week or month. A week’s amount is spread over the days, so a 31-day month has 31/7 weeks of it, and a month’s amount counts as 12/52 of a month in a week.</div>
+    </div>`;
+}
+
 function customRemindersView() {
   const list = store.sortedCustomReminders;
   let sel = ui.remSel;
@@ -4045,6 +4105,9 @@ function customRemindersView() {
 const remNew = over => { const r = store.upsertCustomReminder(M.newCustomReminder(over)); ui.remSel = r.id; render(); };
 
 const actions = {
+  'time-period': el => { store.setDevice('timePeriod', el.dataset.p); render(); },
+  'tt-remove': el => { const before = timeTakers(); setTimeTakers(before.filter(t => t.id !== el.dataset.id)); toast('Removed', { icon: 'trash', undo: () => setTimeTakers(before) }); },
+  'tt-common': el => { const c = M.COMMON_TIME_TAKERS.find(x => x.name === el.dataset.name); if (c) setTimeTakers([...timeTakers(), { ...c, id: M.uuid() }]); },
   'site-remove': el => { store.updateSettings({ blockedSites: (store.settings.blockedSites || []).filter(x => x !== el.dataset.site) }); render(); },
   'sel-toggle': () => { ui.weekSelecting = !ui.weekSelecting; if (!ui.weekSelecting) ui.weekSel = new Map(); render(); },
   'sel-done': () => { ui.weekSelecting = false; ui.weekSel = new Map(); render(); },
@@ -4725,6 +4788,9 @@ document.addEventListener('dblclick', e => {
 
 document.addEventListener('input', e => {
   const el = e.target;
+  if (el.dataset.ttField === 'name') { editTimeTaker(el.dataset.id, { name: el.value }); return; }
+  if (el.dataset.ttField === 'hours') { (ui.timeHours ||= {})[el.dataset.id] = el.value; return; }
+  if (['ttName', 'ttHours', 'ttPer'].includes(el.dataset.bind)) { const d = ui.timeDraft ||= { name: '', hours: '', per: 'week' }; d[{ ttName: 'name', ttHours: 'hours', ttPer: 'per' }[el.dataset.bind]] = el.value; return; }
   if (el.classList.contains('refl-text')) { reflReady(); return; }
   if (el.id === 'reflTaken') { reflReady(); return; }
   if (el.dataset.courseField) { store.editCourse(el.dataset.course, c => { c[el.dataset.courseField] = el.value; }); return; }
@@ -4755,6 +4821,14 @@ function setProjectDate(el, value) {
 
 document.addEventListener('change', e => {
   const el = e.target;
+  if (el.dataset.ttField === 'hours') {
+    const m = M.parseHours(el.value);
+    delete ui.timeHours?.[el.dataset.id];
+    if (m) editTimeTaker(el.dataset.id, { minutes: m }); else { toast('Type a number of hours, such as 1.5', { icon: 'alert', tone: 'bad' }); render(); }
+    return;
+  }
+  if (el.dataset.ttField === 'per') { editTimeTaker(el.dataset.id, { per: el.value }); return; }
+  if (el.dataset.bind === 'ttPer') { (ui.timeDraft ||= { name: '', hours: '', per: 'week' }).per = el.value; return; }
   if (el.dataset.pdate) { setProjectDate(el, el.value); return; }
   if (el.dataset.themePick !== undefined) { setTheme(el.value); return; }
   if (el.dataset.fontPick !== undefined) {
@@ -4768,7 +4842,7 @@ document.addEventListener('change', e => {
   if (el.dataset.selColor !== undefined) { const c = el.value; if (c) selEdit(t => { t.color = c; }, 'Color changed'); return; }
   if (el.dataset.selPriority !== undefined) {
     const v = el.value;
-    if (v) selEdit(t => { if (v === 'none') delete t.priority; else t.priority = v; }, v === 'none' ? 'Priority cleared' : `${v[0].toUpperCase() + v.slice(1)} priority`);
+    if (v) selEdit(t => { if (v === 'none') delete t.priority; else t.priority = v; }, v === 'none' ? 'Priority cleared' : `Priority ${v}`);
     return;
   }
   if (el.dataset.selHardness !== undefined) {
@@ -4886,6 +4960,15 @@ document.addEventListener('submit', async e => {
   const form = e.target;
   e.preventDefault();
   const kind = form.dataset.form;
+  if (kind === 'time-add') {
+    const d = ui.timeDraft ||= { name: '', hours: '', per: 'week' }, name = d.name.trim(), m = M.parseHours(d.hours);
+    if (!name) { $('#ttName')?.focus(); return; }
+    if (!m) { toast('Type a number of hours, such as 1.5', { icon: 'alert', tone: 'bad' }); $('#ttHours')?.focus(); return; }
+    ui.timeDraft = { name: '', hours: '', per: d.per };
+    setTimeTakers([...timeTakers(), { id: M.uuid(), name, minutes: m, per: d.per }]);
+    setTimeout(() => $('#ttName')?.focus(), 0);
+    return;
+  }
   if (kind === 'mistake') {
     const t = ($('#mistakeText')?.value || '').trim(), r = studyRun;
     if (t && r) {
@@ -5056,7 +5139,7 @@ document.addEventListener('submit', async e => {
   }
 });
 
-const SHORTCUT_FOR = { home: 'H', today: 'T', week: 'W', month: 'M', todo: 'L', projects: 'P', study: 'Y', flashcards: 'K', notes: 'O', habits: 'A', reflections: 'R', focus: 'F', screentime: 'U', booking: 'B', settings: ',' };
+const SHORTCUT_FOR = { home: 'H', today: 'T', week: 'W', month: 'M', todo: 'L', projects: 'P', time: 'I', study: 'Y', flashcards: 'K', notes: 'O', habits: 'A', reflections: 'R', focus: 'F', screentime: 'U', booking: 'B', settings: ',' };
 document.addEventListener('keydown', e => {
   // Notes: Return or Tab in the title goes to the body.
   if (e.target.dataset?.noteField === 'title' && (e.key === 'Enter' || (e.key === 'Tab' && !e.shiftKey))) {

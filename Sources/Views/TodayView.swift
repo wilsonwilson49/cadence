@@ -43,7 +43,7 @@ struct TodayView: View {
 
                 HStack(spacing: 8) {
                     Image(systemName: "plus.circle.fill").foregroundStyle(Color.accentColor).font(.app(.title3))
-                    TextField("Add a task, e.g. Essay outline tomorrow 3pm !high #school", text: $quickAdd)
+                    TextField("Add a task, e.g. Essay outline tomorrow 3pm !1 #school", text: $quickAdd)
                         .textFieldStyle(.plain)
                         .font(.app(.body))
                         .onSubmit(addQuick)
@@ -56,7 +56,7 @@ struct TodayView: View {
                 .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.primary.opacity(0.08)))
                 let parsed = QuickAdd(quickAdd)
                 Text(quickAdd.isEmpty || parsed.summary.isEmpty
-                     ? "Type a day (tomorrow, friday, dec 5), a time (3pm), a length (for 45m), a priority (!high), how many times (x3), tags (#school), “optional” or “someday” (no deadline), and they are filled in."
+                     ? "Type a day (tomorrow, friday, dec 5), a time (3pm), a length (for 45m), a priority (!1 to !5, 1 the highest), how many times (x3), tags (#school), “optional” or “someday” (no deadline), and they are filled in."
                      : "\(parsed.title.isEmpty ? quickAdd : parsed.title) · \(parsed.summary)")
                     .font(.app(.caption)).foregroundStyle(.secondary).padding(.top, -14)
 
@@ -124,7 +124,7 @@ struct TodayView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(alignment: .firstTextBaseline) {
                             SectionTitle(text: "No deadline", symbol: "infinity", count: noDeadline.count)
-                            Text("not counted in today's progress · stays until you check it off").font(.app(.caption)).foregroundStyle(.secondary)
+                            Text("not counted in today's progress · stays until you check it off · reminds you less often over time").font(.app(.caption)).foregroundStyle(.secondary)
                         }
                         Card { VStack(spacing: 0) { rows(noDeadline) } }
                     }

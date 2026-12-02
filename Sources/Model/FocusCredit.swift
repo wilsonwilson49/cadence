@@ -19,7 +19,7 @@ enum FocusChallenge: String, CaseIterable, Identifiable {
         case .nopause: "Work for at least 25 minutes without pausing."
         case .clean: "Work for at least 25 minutes with less than 1 minute away or in distracting apps."
         case .long: "Work for at least 60 minutes and stay 90% focused."
-        case .hard: "Work for at least 25 minutes on a task that is high priority or rated Hard."
+        case .hard: "Work for at least 25 minutes on a task that is priority 1 or 2 or rated Hard."
         case .estimate: "Guess how long the task takes. Finish it within 15% of the guess."
         }
     }
