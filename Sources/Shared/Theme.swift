@@ -6,7 +6,7 @@ import UIKit
 #endif
 
 // The house style, shared by the Mac and iPhone apps (the web app's tokens in app.css match it):
-// dark by default, one typeface throughout (Verdana unless changed), headings over hairline rules, square boxes, one blue for links and actions.
+// dark by default, the system typeface (as on the homepage) unless changed, softly rounded boxes, one blue for links and actions.
 
 /// Dark (the default), light, or whatever the system is set to. Stored per device.
 enum AppearanceMode: String, CaseIterable, Identifiable {
@@ -25,15 +25,15 @@ enum AppearanceMode: String, CaseIterable, Identifiable {
     #endif
 }
 
-/// The app's typeface, chosen in Settings › Appearance (stored per device; Verdana unless changed).
+/// The app's typeface, chosen in Settings › Appearance (stored per device; the system font, as on the homepage, unless changed).
 /// "System" means the system font; anything else is a font family name, so any installed font works.
 enum AppFont {
     static let key = "appFont"
     static let system = "System"
-    static let defaultFamily = "Verdana"
+    static let defaultFamily = system
     /// The short list offered first. More fonts are a menu away.
     static let presets: [(family: String, label: String)] = [
-        ("Verdana", "Verdana"), (system, "System"), ("Helvetica Neue", "Helvetica"), ("Georgia", "Georgia"), ("Menlo", "Menlo"),
+        (system, "Cadence (as on the homepage)"), ("Verdana", "Verdana"), ("Helvetica Neue", "Helvetica"), ("Georgia", "Georgia"), ("Menlo", "Menlo"),
     ]
     static var family: String { UserDefaults.standard.string(forKey: key) ?? defaultFamily }
     /// Wide faces (Verdana, Menlo) run large, so they're set a little smaller than the system sizes.
@@ -70,12 +70,12 @@ enum Theme {
     static let accent = adaptive(dark: (0.51, 0.66, 0.94), light: (0.20, 0.40, 0.80))
     /// Filled buttons and "today" markers: the deeper navy blue.
     static let solid = adaptive(dark: (0.23, 0.38, 0.68), light: (0.16, 0.31, 0.61))
-    /// Hairline rules under headings.
-    static let rule = Color.primary.opacity(0.14)
-    static let radius: CGFloat = 4
+    /// Hairlines between rows.
+    static let rule = Color.primary.opacity(0.10)
+    static let radius: CGFloat = 10
 
     /// Headings, in the app's font. Wide faces are scaled down a little.
-    static func heading(_ size: CGFloat, _ weight: Font.Weight = .regular) -> Font {
+    static func heading(_ size: CGFloat, _ weight: Font.Weight = .semibold) -> Font {
         let family = AppFont.family
         if family == AppFont.system { return .system(size: size, weight: weight) }
         return .custom(family, size: (size * (AppFont.scale < 1 ? 0.88 : 0.96)).rounded()).weight(weight)

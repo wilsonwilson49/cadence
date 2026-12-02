@@ -16,10 +16,8 @@ struct ScreenHeader<Trailing: View>: View {
             Spacer()
             trailing
         }
-        .padding(.top, 14)
+        .padding(.top, 16)
         .padding(.bottom, 8)
-        // A rule under the page title, like the top of an article.
-        .overlay(alignment: .bottom) { Rectangle().fill(Theme.rule).frame(height: 1) }
         .padding(.horizontal, 22)
         .padding(.bottom, 4)
     }
@@ -37,8 +35,8 @@ struct Card<Content: View>: View {
         content
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: Theme.radius).fill(Color(nsColor: .controlBackgroundColor)))
-            .overlay(RoundedRectangle(cornerRadius: Theme.radius).strokeBorder(Color.primary.opacity(0.12)))
+            .background(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).fill(Color(nsColor: .controlBackgroundColor)))
+            .overlay(RoundedRectangle(cornerRadius: Theme.radius, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
     }
 }
 
@@ -49,13 +47,12 @@ struct SectionTitle: View {
     var body: some View {
         HStack(spacing: 6) {
             if let symbol { Image(systemName: symbol).foregroundStyle(.secondary) }
-            Text(text).font(Theme.heading(15.5, .bold))
-            if let count { Text("\(count)").font(.app(.caption).weight(.semibold)).monospacedDigit().padding(.horizontal, 5).padding(.vertical, 1)
-                .background(RoundedRectangle(cornerRadius: 2).fill(Color.secondary.opacity(0.15))) }
+            Text(text).font(Theme.heading(15, .semibold))
+            if let count { Text("\(count)").font(.app(.caption).weight(.semibold)).monospacedDigit().padding(.horizontal, 7).padding(.vertical, 1)
+                .background(Capsule().fill(Color.secondary.opacity(0.15))) }
             Spacer()
         }
-        .padding(.bottom, 3)
-        .overlay(alignment: .bottom) { Rectangle().fill(Theme.rule).frame(height: 1) }
+        .padding(.bottom, 2)
     }
 }
 

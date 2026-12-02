@@ -691,7 +691,7 @@ struct SettingsScreen: View {
                 }
                 .pickerStyle(.navigationLink)
                 .onChange(of: fontFamily) { _, _ in CadenceMobileApp.styleNavigationBars() }
-            } header: { Text("Appearance") } footer: { Text("This iPhone only. Dark and Verdana are the defaults.") }
+            } header: { Text("Appearance") } footer: { Text("This iPhone only. Dark and the system font, the same typeface as the homepage, are the defaults.") }
             Section {
                 Picker("Ring shows", selection: $store.settings.ringShowsLeft) {
                     Text("What's left").tag(true); Text("What's done").tag(false)

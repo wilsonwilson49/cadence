@@ -153,7 +153,7 @@ function sidebar() {
   }).join('');
   return `<nav class="sidebar">
     <div class="brand"><img src="/icon-192.png" alt=""><span>Cadence</span></div>
-    <button class="nav-find" data-act="find" title="Find anything, or add a task (${navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl+'}K)">${ic('target')}<span>Find or add…</span><kbd>${navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl '}K</kbd></button>
+    <button class="nav-find" data-act="find" title="Find anything, or add a task (${navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl+'}K)">${ic('search')}<span>Find or add…</span><kbd>${navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl '}K</kbd></button>
     ${items}
     <div class="spacer"></div>
     <div class="new-btns"><button class="btn primary" data-act="new-task" title="New task (N)">${ic('plus')} New Task</button>
@@ -198,7 +198,7 @@ function moreSheet() {
       return `<a class="${ui.route === id ? 'on' : ''}" href="${screenPath(id)}">${ic(icon)}<span>${label}</span>${badge ? `<span class="tb-badge" ${id === 'study' ? 'data-badge="study"' : ''}>${badge}</span>` : ''}</a>`; });
   return `<div class="more-sheet open"><div class="more-back" data-act="more-close"></div>
     <div class="more-panel" role="dialog" aria-label="More screens">
-      <div class="more-grid"><button type="button" data-act="find">${ic('target')}<span>Find or add</span></button>${items.join('')}</div>
+      <div class="more-grid"><button type="button" data-act="find">${ic('search')}<span>Find or add</span></button>${items.join('')}</div>
       <div class="row"><button type="button" class="btn" data-act="more-new-event">${ic('cal')} New event</button>
         ${isStandalone() ? '' : `<button type="button" class="btn" data-act="install-show">${ic('share')} Add to Home Screen</button>`}</div>
       <div class="account" style="margin-top:14px"><div class="row"><b class="grow ellipsis">${esc(store.user.username)}</b>
@@ -1803,12 +1803,12 @@ function addBlockedSite(raw) {
 }
 
 /** The app's typeface. Stored on this device and applied before first paint (see app.html); same choices as the Mac and iPhone. */
-const FONT_CHOICES = [['verdana', 'Verdana'], ['system', 'System'], ['helvetica', 'Helvetica'], ['georgia', 'Georgia'], ['mono', 'Menlo / monospace'], ['custom', 'Another font…']];
-const currentFont = () => { try { return localStorage.getItem('cadence:font') || 'verdana'; } catch { return 'verdana'; } };
+const FONT_CHOICES = [['default', 'Cadence (as on the homepage)'], ['verdana', 'Verdana'], ['system', 'System'], ['helvetica', 'Helvetica'], ['georgia', 'Georgia'], ['mono', 'Menlo / monospace'], ['custom', 'Another font…']];
+const currentFont = () => { try { return localStorage.getItem('cadence:font') || 'default'; } catch { return 'default'; } };
 function setFont(v) {
   try { localStorage.setItem('cadence:font', v); } catch { /* private mode: still applies for this visit */ }
   const r = document.documentElement;
-  if (v.startsWith('custom:')) { r.dataset.font = 'custom'; r.style.setProperty('--sans', `"${v.slice(7).replace(/[^\w .-]/g, '')}", Verdana, sans-serif`); }
+  if (v.startsWith('custom:')) { r.dataset.font = 'custom'; r.style.setProperty('--sans', `"${v.slice(7).replace(/[^\w .-]/g, '')}", -apple-system, "Segoe UI", sans-serif`); }
   else { r.dataset.font = v; r.style.removeProperty('--sans'); }
 }
 
@@ -1840,7 +1840,7 @@ function settingsView() {
     <div><h3>Appearance</h3><div class="card">
       <div class="srow"><div>Theme<div class="small muted">This device. Dark is the default.</div></div>
         <select class="input" data-theme-pick>${[['dark', 'Dark'], ['light', 'Light'], ['system', 'Match the system']].map(([v, l]) => `<option value="${v}" ${currentTheme() === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
-      <div class="srow"><div>Font<div class="small muted">This device. Verdana is the default. “Another font…” accepts the name of any font installed on this computer.</div></div>
+      <div class="srow"><div>Font<div class="small muted">This device. The default is the same typeface as the homepage. “Another font…” accepts the name of any font installed on this computer.</div></div>
         <div class="row" style="justify-content:flex-end;flex-wrap:wrap">
           <select class="input" data-font-pick>${FONT_CHOICES.map(([v, l]) => `<option value="${v}" ${(currentFont().startsWith('custom:') ? 'custom' : currentFont()) === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
           ${currentFont().startsWith('custom:') || ui.fontCustom ? `<form class="row" data-form="font-custom"><input class="input" id="fontName" placeholder="e.g. Avenir Next" value="${esc(currentFont().startsWith('custom:') ? currentFont().slice(7) : '')}" style="min-width:160px" autocomplete="off"><button class="btn">Use</button></form>` : ''}</div></div>
@@ -3152,7 +3152,7 @@ function findResults(text) {
   return out.slice(0, 24);
 }
 function findDialog(m) {
-  return `<div class="dialog find"><div class="find-box">${ic('target')}<input class="input" id="findInput" placeholder="Find a task, note or screen, or type a task to add it" autocomplete="off" autofocus value="${esc(m.q || '')}"></div>
+  return `<div class="dialog find"><div class="find-box">${ic('search')}<input class="input" id="findInput" placeholder="Find a task, note or screen, or type a task to add it" autocomplete="off" autofocus value="${esc(m.q || '')}"></div>
     <div class="find-list" id="findList">${findList(m)}</div>
     <div class="foot small muted">↑ ↓ to choose · Return to open · Esc to close</div></div>`;
 }

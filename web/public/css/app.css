@@ -1,6 +1,6 @@
 /* Cadence house style. Dark by default (Settings › Appearance switches it).
-   Quiet and dense, closer to a reference site than an app-store page: Verdana throughout, headings over hairline rules,
-   square boxes with caption bars, one blue for links and actions, and colour only where it carries meaning. */
+   Quiet and clear: the homepage's typeface, softly rounded boxes on hairline borders, one blue for links and actions,
+   and colour only where it carries meaning. */
 :root {
   --bg: #101317;
   --panel: #171b21;
@@ -21,8 +21,10 @@
   --indigo: #9d97e6;
   --head-bg: #1f252d;
   --shadow: 0 8px 28px rgba(0, 0, 0, .55), 0 1px 3px rgba(0, 0, 0, .4);
-  --radius: 4px;
-  --sans: Verdana, Geneva, Tahoma, "DejaVu Sans", sans-serif;
+  --radius: 10px;
+  /* The same typeface as the homepage (site.css). */
+  --sans: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --base: 14px;
   color-scheme: dark;
 }
 :root[data-theme="light"] {
@@ -72,7 +74,8 @@
   }
 }
 
-/* Settings › Appearance › Font (this device; Verdana unless changed). "custom" sets --sans inline to any installed font. */
+/* Settings › Appearance › Font (this device; the homepage's typeface unless changed). "custom" sets --sans inline to any installed font. */
+:root[data-font="verdana"] { --sans: Verdana, Geneva, Tahoma, "DejaVu Sans", sans-serif; --base: 13px; }
 :root[data-font="system"] { --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; --base: 14px; }
 :root[data-font="helvetica"] { --sans: "Helvetica Neue", Helvetica, Arial, sans-serif; --base: 14px; }
 :root[data-font="georgia"] { --sans: Georgia, "Times New Roman", Times, serif; --base: 14.5px; }
@@ -932,75 +935,73 @@ kbd { font: 600 12px ui-monospace, monospace; background: var(--line); border-ra
 /* =====================================================================
    House style: type and boxes
    ===================================================================== */
-/* One typeface, Verdana, everywhere. Big headings stay at regular weight; their size and the rule under them do the work. */
+/* Headings in the same typeface, a little heavier and tighter; no rules under them. */
 .header h1, .hero h2, .dialog h2, .auth-card h1, .ptitle-input, .fc-front, .tile-value, .ot-big, .due-num, .fr-big, .fc-time, .big-clock-text b {
-  font-family: var(--sans); font-weight: 400; letter-spacing: -.01em;
+  font-family: var(--sans); font-weight: 650; letter-spacing: -.02em;
 }
-.header h1 { font-size: 22px; line-height: 1.3; }
-.header { border-bottom: 1px solid var(--line-strong); margin: 0 24px 14px; padding: 18px 0 8px; }
-.header .sub { font-size: 13px; }
-.hero h2 { font-size: 25px; }
-.ptitle-input { font-size: 23px; }
-.dialog h2 { font-size: 17px; }
-/* Section titles: bold, with a rule running the width of the column. */
-.section-title { font-weight: 700; font-size: 14px; padding-bottom: 4px; border-bottom: 1px solid var(--line); margin-bottom: 9px; }
-.section-title .i { font-size: 15px; }
-.settings h3 { font-size: 14px; font-weight: 700; color: var(--text); border-bottom: 1px solid var(--line); padding-bottom: 4px; }
-.count { border-radius: 3px; font-variant-numeric: tabular-nums; }
+.header h1 { font-size: 24px; line-height: 1.25; }
+.header { border-bottom: 0; margin: 0 24px 6px; padding: 22px 0 8px; }
+.header .sub { font-size: 13.5px; }
+.hero h2 { font-size: 28px; }
+.ptitle-input { font-size: 24px; }
+.dialog h2 { font-size: 18px; }
+.section-title { font-weight: 650; font-size: 14px; margin-bottom: 8px; }
+.section-title .i { font-size: 15px; color: var(--muted); }
+.settings h3 { font-size: 13px; font-weight: 650; color: var(--muted); margin-bottom: 6px; }
+.count { border-radius: 999px; padding: 0 7px; font-variant-numeric: tabular-nums; }
 
-/* Boxes: flat, hairline-bordered, square-cornered. */
+/* Boxes: rounded, on a hairline border; they lift only slightly when they're links. */
 .card, .tile, .habit-card, .pcard, .focus-level, .mode-card, .flashcard, .ot-wrap, .quickadd { box-shadow: none; }
 .tile:hover, .habit-card:hover, .home-today:hover { transform: none; box-shadow: none; border-color: var(--line-strong); }
-.tile-ic { border-radius: 3px; }
-.tile-title { text-transform: uppercase; letter-spacing: .06em; font-size: 10.5px; }
+.tile-ic { border-radius: 8px; }
+.tile-title { font-size: 12px; font-weight: 600; }
+.quickadd:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 
-/* Sidebar: a plain contents list. The current page is marked by a bar and weight, not a coloured pill. */
+/* Sidebar: rounded rows; the current page has a soft blue background. */
 .sidebar { padding-top: 14px; }
-.brand { font-weight: 700; font-size: 17px; letter-spacing: -.01em; }
-.brand img { border-radius: 3px; }
-.nav-section { text-transform: uppercase; letter-spacing: .08em; font-size: 10px; color: var(--faint); padding-top: 14px; }
-.nav-item { border-radius: 0; padding: 5px 10px; border-left: 2px solid transparent; }
-.nav-item:hover { background: var(--line); }
-.nav-item.on { background: transparent; border-left-color: var(--accent); font-weight: 600; color: var(--text); }
+.brand { font-weight: 700; font-size: 17px; letter-spacing: -.02em; }
+.brand img { border-radius: 7px; }
+.nav-section { font-size: 11.5px; font-weight: 600; color: var(--faint); padding-top: 14px; }
+.nav-item { border-radius: 7px; padding: 6px 10px; }
+.nav-item:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
+.nav-item.on { background: var(--accent-soft); font-weight: 600; color: var(--text); }
 .nav-item.on .i { color: var(--accent); }
 
-/* Tabs instead of pill switches: the chosen one sits on a bar, like an article's tabs. */
-.seg { background: transparent; border: 1px solid var(--line-strong); border-radius: 3px; padding: 0; overflow: hidden; }
-.seg button { border-radius: 0; padding: 4px 12px; color: var(--muted); }
-.seg button + button { border-left: 1px solid var(--line); }
-.seg button.on { background: var(--head-bg); color: var(--text); box-shadow: inset 0 -2px 0 var(--accent); font-weight: 600; }
+/* Switches: a sunken track with the chosen option raised on it. */
+.seg { background: color-mix(in srgb, var(--text) 7%, transparent); border: 0; border-radius: 8px; padding: 2px; overflow: hidden; }
+.seg button { border-radius: 6px; padding: 4px 12px; color: var(--muted); }
+.seg button.on { background: var(--raised); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, .25); }
 
-/* Buttons and fields: rectangular, quiet. */
-.btn { border-radius: 3px; background: var(--raised); }
-.btn.sm { border-radius: 3px; }
-.btn.ghost:hover { background: var(--line); }
-.input, select.input, textarea.input { border-radius: 3px; background: var(--bg); }
-.input:focus { box-shadow: 0 0 0 2px var(--accent-soft); }
+/* Buttons and fields: gently rounded. */
+.btn { border-radius: 8px; background: var(--raised); }
+.btn.sm { border-radius: 7px; }
+.btn.ghost:hover { background: color-mix(in srgb, var(--text) 7%, transparent); }
+.input, select.input, textarea.input { border-radius: 8px; background: var(--bg); }
+.input:focus { box-shadow: 0 0 0 3px var(--accent-soft); }
 
-/* Dialogs: a box with a caption-coloured foot, no bounce. */
-.dialog { border-radius: var(--radius); border-color: var(--line-strong); }
-.dialog .foot { background: var(--head-bg); border-top-color: var(--line); }
+/* Dialogs: rounded, with a plain foot and no bounce. */
+.dialog { border-radius: 14px; border-color: var(--line); }
+.dialog .foot { background: transparent; border-top-color: var(--line); }
 .overlay.opening .dialog { animation: popin .14s ease-out both; }
 @keyframes popin { from { opacity: 0; transform: translateY(4px); } }
-.banner, .toast { border-radius: var(--radius); }
+.banner, .toast { border-radius: 12px; }
 
-/* Calendars: today is a filled square, not a bubble. */
-.week-head .num, .mcell .n { border-radius: 3px; }
+/* Calendars */
+.week-head .num, .mcell .n { border-radius: 7px; }
 .week-head .today .num, .mcell.today .n { background: var(--accent-2); }
 .wcol.today { background-color: color-mix(in srgb, var(--accent) 4%, transparent); }
 .mgrid { border-radius: var(--radius); }
-.block { border-radius: 2px; }
+.block { border-radius: 6px; }
 
-/* Tables keep the zebra rows of a results table. */
 table.rules tr:nth-child(even) td, table.keys tr:nth-child(even) td { background: color-mix(in srgb, var(--text) 3%, transparent); }
 table.rules th { background: var(--head-bg); }
 
-.auth-card { border-radius: var(--radius); box-shadow: none; border-color: var(--line-strong); }
-.auth-card .logo img { border-radius: 3px; }
-.splash img { border-radius: 4px; }
-.lv-badge { border-radius: 3px; box-shadow: none; }
+.auth-card { border-radius: 16px; box-shadow: none; border-color: var(--line); }
+.auth-card .logo img { border-radius: 9px; }
+.splash img { border-radius: 16px; }
+.lv-badge { border-radius: 10px; box-shadow: none; }
 .just-done { animation-duration: .9s; }
-@media (max-width: 760px) { .header { margin: 0 16px 12px; padding-left: 0; padding-right: 0; } }
+@media (max-width: 760px) { .header { margin: 0 16px 6px; padding-left: 0; padding-right: 0; } }
 .section-title .small, .section-title .tiny, .section-title .muted, .section-title select, .section-title label, .section-title .btn, .section-title .count { font-weight: 400; }
 .section-title { flex-wrap: wrap; row-gap: 2px; }
 
@@ -1055,7 +1056,7 @@ table.times td:last-child { width: 1%; }
 .work-row .meta .i { width: 12px; height: 12px; }
 .work-row .go { color: var(--muted); font-size: 13px; white-space: nowrap; display: inline-flex; gap: 4px; align-items: center; }
 .work-row:hover .go { color: var(--accent); }
-.work-head { display: flex; flex-direction: column; gap: 14px; padding: 24px 26px; background: var(--panel); border: 1px solid var(--line-strong); border-left: 4px solid var(--accent); }
+.work-head { display: flex; flex-direction: column; gap: 14px; padding: 24px 26px; background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: var(--radius); }
 .work-head .kicker { font-size: 11px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
 .work-head .headline { margin: 0; font-size: 34px; line-height: 1.15; font-weight: 700; border: 0; padding: 0; overflow-wrap: anywhere; }
 .work-head .meta { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; font-size: 13px; color: var(--muted); }

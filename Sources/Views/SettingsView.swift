@@ -84,9 +84,8 @@ struct SettingsView: View {
                 }
                 .fixedSize()
             }
-            .onChange(of: fontFamily) { _, _ in AppIconArt.applyToDock() }
             Text("The quick brown fox jumps over the lazy dog. 0123456789").font(.app(.body)).foregroundStyle(.secondary).id(fontFamily)
-        } header: { Text("Appearance") } footer: { Text("This Mac only. Dark and Verdana are the defaults. The Dock icon's C follows the font while Cadence is running.") }
+        } header: { Text("Appearance") } footer: { Text("This Mac only. Dark and the system font, the same typeface as the homepage, are the defaults.") }
     }
 
     private static let siteSuggestions = ["youtube.com", "instagram.com", "tiktok.com", "reddit.com", "x.com", "facebook.com", "netflix.com", "twitch.tv"]
