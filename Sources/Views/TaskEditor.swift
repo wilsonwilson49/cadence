@@ -32,15 +32,18 @@ struct TaskEditor: View {
     @State private var error: String?
     @State private var confirmDelete = false
     @State private var showAllTimes = false
+    /// The list it's in (a topic, project or class). Lists keep the link, so it's saved with store.setList.
+    @State private var listID: UUID?
 
     private static let offsetChoices = [0, 5, 10, 15, 30, 60, 120, 1440]
     /// Reminders partway through a timed task (stored as negative offsets).
     private static let duringChoices = [-10, -15, -30, -45, -60, -90]
     private static let durations = [5, 10, 15, 30, 45, 60, 90, 120, 180, 240]
 
-    init(task: PlanTask, isNew: Bool) {
+    init(task: PlanTask, isNew: Bool, listID: UUID? = nil) {
         self.isNew = isNew
         _task = State(initialValue: task)
+        _listID = State(initialValue: listID)
         _hasTime = State(initialValue: task.timeMinutes != nil)
         _time = State(initialValue: dayAt(task.startDate, minutes: task.timeMinutes ?? 9 * 60))
         _hasDue = State(initialValue: task.dueDate != nil)
@@ -133,6 +136,13 @@ struct TaskEditor: View {
                         TextField("Tags", text: Binding(get: { task.tagList.joined(separator: " ") }, set: { v in
                             let t = PlanTask.parseTags(v); task.tags = t.isEmpty ? nil : t
                         }), prompt: Text("Optional, e.g. school reading")).multilineTextAlignment(.leading)
+                        if !store.activeLists.isEmpty {
+                            Picker("List", selection: $listID) {
+                                Text("None").tag(UUID?.none)
+                                ForEach(store.activeLists) { l in Text(l.title.isEmpty ? "Untitled list" : l.title).tag(Optional(l.id)) }
+                            }
+                            .help("The topic, project or class it belongs to")
+                        }
                     }
                     TextField("Notes", text: $task.notes, prompt: Text("Optional details"), axis: .vertical).multilineTextAlignment(.leading)
                         .lineLimit(2...5)
@@ -912,6 +922,8 @@ struct TaskEditor: View {
     private func save() {
         var t = task
         t.title = t.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Lists hold tasks and habits, not events.
+        store.setList(t.id, t.isEvent ? nil : listID)
         t.startDate = t.startDate.startOfDay
         t.timeMinutes = hasTime ? time.minutesSinceMidnight : nil
         t.recurrence = previewRecurrence
@@ -980,6 +992,7 @@ struct TaskEditor: View {
                     synced.source = "gtasks"; synced.googleTaskID = gt.id; synced.sourceCalendar = gt.listID; synced.externalURL = gt.link
                     synced.kind = "task"
                     store.upsert(synced)
+                    if let listID { store.setList(t.id, nil); store.setList(synced.id, listID) }
                     model.editingTask = nil
                 } catch {
                     store.upsert(t)

@@ -98,6 +98,10 @@ final class AppModel: ObservableObject {
     /// Filled in as "how long it took" on the reflection form (from a work session).
     @Published var reflectionMinutes: Int?
     @Published var editingTask: PlanTask?
+    /// A new task or habit started from a list goes in that list (the editor's List picker starts on it).
+    var editingListID: UUID?
+    /// The list open on the To-Do List screen (nil = everything).
+    @Published var todoListID: UUID?
     /// The project open on the Projects screen (nil = the list of projects).
     @Published var openProjectID: UUID?
     /// Onboarding (OnboardingView) is open; `onboardingRetake` when it was opened from Settings › Pressure.
@@ -172,7 +176,8 @@ final class AppModel: ObservableObject {
         windows.showMain()
     }
 
-    func newTask(on day: Date = Date(), minutes: Int? = nil) {
+    func newTask(on day: Date = Date(), minutes: Int? = nil, list: UUID? = nil) {
+        editingListID = list
         editingTask = PlanTask(title: "", startDate: day.startOfDay, timeMinutes: minutes,
                                channels: store.settings.defaultChannels).withDefaults(store.settings)
         windows.showMain()
@@ -198,9 +203,10 @@ final class AppModel: ObservableObject {
     }
 
     /// A new habit: daily, building something new (or replacing a bad habit from the scorecard).
-    func newHabit(style: String = "build", replaces: String? = nil) {
+    func newHabit(style: String = "build", replaces: String? = nil, list: UUID? = nil) {
         var t = PlanTask(title: "", startDate: Date().startOfDay, recurrence: Recurrence(frequency: .daily),
-                         channels: store.settings.defaultChannels, color: .green)
+                         channels: store.settings.defaultChannels, color: store.list(list)?.color ?? .green)
+        editingListID = list
         t.kind = "habit"; t.busy = false
         var h = HabitInfo(); h.style = style; h.replaces = replaces
         t.habit = h
@@ -252,7 +258,15 @@ final class AppModel: ObservableObject {
     }
 
     func edit(_ task: PlanTask) {
+        editingListID = nil
         editingTask = store.task(task.id) ?? task
+        windows.showMain()
+    }
+
+    /// Opens a list on the To-Do List screen (nil: everything).
+    func openList(_ id: UUID?) {
+        todoListID = id
+        screen = .todo
         windows.showMain()
     }
 

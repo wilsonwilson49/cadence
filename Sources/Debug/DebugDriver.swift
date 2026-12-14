@@ -7,6 +7,7 @@ import SwiftUI
 ///   -demo             seed sample tasks/reflections into an empty store
 ///   -noBlock          never hide apps or redirect browser tabs (use for every test copy)
 ///   -screen <name>    open a sidebar screen (today|week|month|todo|reflections|booking|settings)
+///   -list [n]         open list n (from 0) on the To-Do List screen; -demo adds two sample lists
 ///   -onboarding [n]   show onboarding (at page n: 0 welcome, 1–4 questions, 5 the modes); test copies skip it otherwise
 ///   -checkin          show the check-in window
 ///   -banner           show a sample on-screen banner
@@ -123,7 +124,12 @@ enum DebugDriver {
         if LaunchOptions.has("-demo") && model.store.settings.timeTakers.isEmpty {
             model.store.settings.timeTakers = Array(TimeBudget.common.prefix(4)) + [TimeTaker(name: "Tutoring", minutes: 390, per: "month")]
         }
+        if LaunchOptions.has("-demo") && model.store.lists.isEmpty { seedLists(model.store) }
         if let s = LaunchOptions.value("-screen"), let screen = Screen(rawValue: s) { model.screen = screen }
+        if LaunchOptions.has("-list") {
+            let lists = model.store.activeLists, i = LaunchOptions.value("-list").flatMap(Int.init) ?? 0
+            if lists.indices.contains(i) { model.todoListID = lists[i].id; model.screen = .todo }
+        }
         // Test copies skip onboarding (it would cover every screenshot) unless -onboarding [page] asks for it.
         if LaunchOptions.has("-onboarding") {
             model.store.settings.pressureMode = ""
@@ -676,6 +682,37 @@ enum DebugDriver {
         }
         let url = LaunchOptions.dataDirectory.appendingPathComponent("windows.txt")
         try? lines.joined(separator: "\n").write(to: url, atomically: true, encoding: .utf8)
+    }
+
+    /// Two sample lists for screenshots: a class with tasks and habits, and an instrument.
+    private static func seedLists(_ store: Store) {
+        let today = Date().startOfDay
+        func task(_ title: String, _ day: Int, _ change: (inout PlanTask) -> Void = { _ in }) -> PlanTask {
+            var t = PlanTask(title: title, startDate: today.adding(days: day), channels: store.settings.defaultChannels).withDefaults(store.settings)
+            change(&t)
+            return t
+        }
+        func habit(_ t: inout PlanTask, color: TaskColor, doneDaysAgo: [Int]) {
+            t.kind = "habit"; t.habit = HabitInfo(); t.mode = nil; t.busy = false; t.color = color
+            if t.recurrence.frequency == .none { t.recurrence = Recurrence(frequency: .daily) }
+            for d in doneDaysAgo { t.completions[DateKey.string(today.adding(days: -d))] = today.adding(days: -d).addingTimeInterval(19 * 3600) }
+        }
+        let practice = task("Practice problems for 20 minutes", -8) { habit(&$0, color: .purple, doneDaysAgo: [1, 2, 3, 4]) }
+        let cards = task("Review flashcards", -14) {
+            $0.recurrence = Recurrence(frequency: .weekly, weekdays: [3, 5])
+            habit(&$0, color: .purple, doneDaysAgo: [])
+        }
+        let read = task("Read chapter 5", 0)
+        let pset = task("Problem set 4", 1) { $0.priority = Priority.p2.stored }
+        let lab = task("Lab report: titration", 4) { $0.priority = Priority.p1.stored; $0.tags = ["lab"] }
+        let quiz = task("Quiz corrections", -3) { $0.completions[DateKey.string(today.adding(days: -1))] = today.adding(days: -1).addingTimeInterval(17 * 3600) }
+        let scales = task("Practice scales", -20) { habit(&$0, color: .teal, doneDaysAgo: [1, 2, 4]) }
+        let piece = task("Learn the second page of the nocturne", -2)
+        store.tasks += [practice, cards, read, pset, lab, quiz, scales, piece]
+        var chem = TaskList(title: "AP Chemistry", color: .purple, taskIDs: [practice.id, cards.id, read.id, pset.id, lab.id, quiz.id])
+        chem.notes = "Room 204. Unit test on stoichiometry next Friday."
+        chem.createdAt = Date().addingTimeInterval(-60)
+        store.lists = [chem, TaskList(title: "Piano", color: .teal, taskIDs: [scales.id, piece.id])]
     }
 
     private static func seed(_ store: Store) {

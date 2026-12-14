@@ -32,6 +32,7 @@ class Store {
   studyLogs = new Map();   // finished study sessions
   notes = new Map();       // Notes tool
   customReminders = new Map(); // Reminders tool
+  lists = new Map();       // to-do lists (a topic, project or class) holding tasks and habits
   settings = structuredClone(M.DEFAULT_SETTINGS);
   stamps = new Map();      // "kind|id" -> updatedAt (ms) of our copy
   pending = new Map();     // "kind|id" -> change waiting to be pushed
@@ -111,7 +112,7 @@ class Store {
   #resetData() {
     this.tasks = new Map(); this.reflections = new Map(); this.stamps = new Map(); this.pending = new Map();
     this.focus = new Map(); this.screen = new Map(); this.projects = new Map();
-    this.courses = new Map(); this.studyLogs = new Map(); this.notes = new Map(); this.customReminders = new Map();
+    this.courses = new Map(); this.studyLogs = new Map(); this.notes = new Map(); this.customReminders = new Map(); this.lists = new Map();
     this.settings = structuredClone(M.DEFAULT_SETTINGS); this.cursor = 0;
     this.google = { configured: false, connected: false, email: null, calendars: [], events: new Map(), months: new Set(), loading: new Set() };
   }
@@ -132,6 +133,7 @@ class Store {
       this.studyLogs = new Map((c.studyLogs || []).map(x => [x.id, x]));
       this.notes = new Map((c.notes || []).map(x => [x.id, x]));
       this.customReminders = new Map((c.customReminders || []).map(x => [x.id, x]));
+      this.lists = new Map((c.lists || []).map(x => [x.id, x]));
       this.settings = { ...structuredClone(M.DEFAULT_SETTINGS), ...c.settings };
       this.stamps = new Map(c.stamps);
       this.pending = new Map(c.pending);
@@ -146,6 +148,7 @@ class Store {
         tasks: [...this.tasks.values()], reflections: [...this.reflections.values()], settings: this.settings,
         focus: [...this.focus.values()], screen: [...this.screen.values()], projects: [...this.projects.values()],
         courses: [...this.courses.values()], studyLogs: [...this.studyLogs.values()], notes: [...this.notes.values()], customReminders: [...this.customReminders.values()],
+        lists: [...this.lists.values()],
         stamps: [...this.stamps], pending: [...this.pending], cursor: this.cursor,
       }));
     } catch { /* storage full or blocked */ }
@@ -211,8 +214,8 @@ class Store {
         if (c.deleted) this.tasks.delete(id); else this.tasks.set(id, { ...c.data, id });
       } else if (c.kind === 'reflection') {
         if (c.deleted) this.reflections.delete(id); else this.reflections.set(id, { ...c.data, id });
-      } else if (c.kind === 'course' || c.kind === 'study' || c.kind === 'note' || c.kind === 'reminder') {
-        const map = c.kind === 'course' ? this.courses : c.kind === 'study' ? this.studyLogs : c.kind === 'reminder' ? this.customReminders : this.notes;
+      } else if (c.kind === 'course' || c.kind === 'study' || c.kind === 'note' || c.kind === 'reminder' || c.kind === 'list') {
+        const map = c.kind === 'course' ? this.courses : c.kind === 'study' ? this.studyLogs : c.kind === 'reminder' ? this.customReminders : c.kind === 'list' ? this.lists : this.notes;
         if (c.deleted) map.delete(id); else map.set(id, { ...c.data, id });
       } else if (c.kind === 'project') {
         if (c.deleted) this.projects.delete(id); else this.projects.set(id, { ...c.data, id });
@@ -254,6 +257,17 @@ class Store {
     return [...this.notes.values()].sort((a, b) => (Boolean(b.pinned) - Boolean(a.pinned)) || String(b.updatedAt || b.createdAt).localeCompare(String(a.updatedAt || a.createdAt)));
   }
 
+  // ---------- lists (see M.listSections) ----------
+  upsertList(l) { return this.#put('list', this.lists, l); }
+  editList(id, fn) { const cur = this.lists.get(id); if (!cur) return; const copy = structuredClone(cur); this.upsertList(fn(copy) || copy); }
+  /** Deletes the list only: its tasks and habits stay where they are on Today, the calendars and Habits. */
+  deleteList(id) { this.lists.delete(id); this.#queue('list', id, null, true); }
+  /** Lists in the order they were made. */
+  get activeLists() { return [...this.lists.values()].filter(l => !l.archived).sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)) || a.title.localeCompare(b.title)); }
+  listOf(taskId) { return M.listOfTask(this.activeLists, taskId); }
+  /** Puts a task or habit in a list (taking it out of any other), or in none with a null `listId`. */
+  setList(taskId, listId) { for (const l of M.moveToList([...this.lists.values()], taskId, listId || null)) this.upsertList(l); }
+
   // ---------- projects ----------
   upsertProject(p) {
     const next = { ...p, updatedAt: M.iso(new Date()) };
@@ -290,6 +304,7 @@ class Store {
     if (t?.source) { this.upsertTask({ ...t, archived: true }); return; }
     this.tasks.delete(id);
     this.#queue('task', id, null, true);
+    this.setList(id, null);
   }
 
   /** Create/refresh imported tasks for one source in [from, to); archive ones that vanished upstream. */

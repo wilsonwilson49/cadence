@@ -247,6 +247,7 @@ async function route(req, res, url) {
       focusSessions: of('focus'),
       screenTime: of('screen'),
       projects: of('project'),
+      lists: of('list'),
       connections: {
         google: g ? { email: g.email, timeZone: g.time_zone, calendars: JSON.parse(g.calendar_ids || '[]') } : null,
         calendly: c.connected ? { name: c.name, schedulingUrl: c.schedulingUrl } : null,

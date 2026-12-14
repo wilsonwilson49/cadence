@@ -561,5 +561,34 @@ check(gtask.id === await stableUUID('gtasks:abc') && gtask.kind === 'task' && is
   check(!M6.nagDefaults(firm, { kind: 'event' }).nag && !M6.nagDefaults(firm, { kind: 'habit' }).nag && !M6.nagDefaults(firm, { channels: [] }).nag && !M6.nagDefaults(firm, { nag: 'strict' }).nag, 'pressure: not for events, habits, silent tasks or a level already chosen');
   check(M6.nagLevel(M6.newTask({ title: 'x', ...M6.nagDefaults(M6.applyPressure(d, 'maximum')) })) === 'pushy', 'pressure: a new task under Maximum is Pushy');
 }
+// To-do lists: a list holds tasks and habits by ID (same cases as the Swift test).
+{
+  const M7 = await import('../public/js/model.js');
+  const today = M7.startOfDay(new Date()), day = n => M7.iso(M7.addDays(today, n)), key = n => M7.dateKey(M7.addDays(today, n));
+  const daily = { frequency: 'daily', interval: 1, weekdays: [], end: { never: {} } };
+  const mk = f => M7.newTask({ kind: 'task', ...f });
+  const late = mk({ title: 'Late', startDate: day(-2) }), now = mk({ title: 'Now', startDate: day(0) }), soon = mk({ title: 'Soon', startDate: day(3) });
+  const ongoing = mk({ title: 'Ongoing', startDate: day(-1), mode: 'untilDone' });
+  const finished = mk({ title: 'Finished', startDate: day(-1), completions: { [key(-1)]: M7.iso(new Date()) } });
+  const waiting = mk({ title: 'Waiting', after: now.id });
+  const habit = mk({ title: 'Practice', kind: 'habit', habit: { style: 'build' }, recurrence: daily, startDate: day(-5) });
+  const weekly = mk({ title: 'Weekly', kind: 'habit', habit: { style: 'build' }, recurrence: { ...daily, frequency: 'weekly', weekdays: [M7.weekday(M7.addDays(today, 2))] }, startDate: day(-10) });
+  const event = mk({ title: 'Class', kind: 'event', startDate: day(0), timeMinutes: 600 });
+  const tasks = new Map([late, now, soon, ongoing, finished, waiting, habit, weekly, event].map(t => [t.id, t]));
+  const list = M7.newList({ title: 'Chemistry', taskIDs: [soon.id, habit.id, now.id, 'GONE', late.id, event.id, ongoing.id, finished.id, waiting.id, weekly.id, now.id] });
+  const s = M7.listSections(list, tasks);
+  check(s.habits.map(h => h.task.title).join() === 'Practice,Weekly' && s.habits[0].occ && M7.sameDay(s.habits[0].occ.day, today) && s.habits[1].occ === null, 'lists: habits, with today’s item when they come up today');
+  check(s.open.map(e => e.task.title).join() === 'Late,Now,Ongoing,Soon' && s.open[0].occ.overdue && M7.sameDay(s.open[2].occ.day, today) && M7.sameDay(s.open[3].occ.day, M7.addDays(today, 3)), 'lists: open tasks once each, overdue first, then by day');
+  check(s.done.map(e => e.task.title).join() === 'Finished' && s.waiting.map(e => e.task.title).join() === 'Waiting', 'lists: finished and not-yet-scheduled tasks');
+  check(![...s.habits, ...s.open, ...s.done, ...s.waiting].some(e => e.task.kind === 'event'), 'lists: events and missing tasks are left out');
+  check(M7.listLeft(list, tasks) === 5, 'lists: what is left (4 open tasks and 1 habit due today)');
+  const done = { ...habit, completions: { [key(0)]: M7.iso(new Date()) } };
+  check(M7.listLeft(list, new Map([...tasks, [habit.id, done]])) === 4, 'lists: a habit done today is not left');
+  const a = M7.newList({ title: 'A', taskIDs: [now.id, soon.id] }), b = M7.newList({ title: 'B', taskIDs: [late.id] });
+  const moved = M7.moveToList([a, b], now.id, b.id);
+  check(moved.length === 2 && moved.find(l => l.id === a.id).taskIDs.join() === soon.id && moved.find(l => l.id === b.id).taskIDs.join() === `${late.id},${now.id}`, 'lists: moving a task takes it out of the other list');
+  check(M7.moveToList([a, b], now.id, a.id).length === 0 && M7.moveToList([a, b], now.id, null).map(l => l.id).join() === a.id, 'lists: no change, and taking it out of every list');
+  check(M7.listOfTask([a, b], late.id)?.id === b.id && M7.listOfTask([{ ...b, archived: true }], late.id) === null && M7.listOfTask([a, b], 'X') === null, 'lists: which list a task is in');
+}
 console.log(fail ? `${fail} failed` : 'all passed');
 process.exit(fail ? 1 : 0);

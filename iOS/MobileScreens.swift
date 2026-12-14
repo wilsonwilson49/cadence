@@ -14,7 +14,9 @@ struct MobileRoot: View {
             MoreScreen().tabItem { Label("More", systemImage: "ellipsis.circle") }.tag(4)
         }
         .sheet(item: $model.reflecting) { ReflectionSheet(target: $0) }
-        .sheet(item: $model.editing) { t in EditorSheet(task: t, isNew: store.task(t.id) == nil) }
+        .sheet(item: $model.editing, onDismiss: { model.editingListID = nil }) { t in
+            EditorSheet(task: t, isNew: store.task(t.id) == nil, listID: store.listOf(t.id)?.id ?? model.editingListID)
+        }
         .fullScreenCover(isPresented: $model.onboarding) {
             OnboardingView(retake: model.onboardingRetake, page: model.onboardingPage).environmentObject(store)
         }
@@ -639,10 +641,21 @@ struct MoreScreen: View {
 
 struct TodoScreen: View {
     @EnvironmentObject private var store: Store
+    @State private var creating: TaskList?
     var body: some View {
         let today = Date().startOfDay
         let ongoing = store.checklist(on: today).filter { !$0.isHabit && $0.isOngoing && !$0.isResolved }
         List {
+            Section {
+                ForEach(store.activeLists) { l in
+                    NavigationLink { ListScreen(listID: l.id) } label: { ListLabel(list: l) }
+                }
+                Button { creating = TaskList(title: "", color: TaskColor.allCases[store.activeLists.count % TaskColor.allCases.count]) } label: {
+                    Label("New List", systemImage: "plus")
+                }
+            } header: { Text("Lists") } footer: {
+                if store.activeLists.isEmpty { Text("A list for one topic, project or class holds its tasks and habits in one place.") }
+            }
             let overdue = store.overdue()
             if !overdue.isEmpty { Section("Overdue") { ForEach(overdue) { MobileRow(occ: $0, showDate: true) } } }
             if !ongoing.isEmpty { Section("Until done") { ForEach(ongoing) { MobileRow(occ: $0) } } }
@@ -659,6 +672,7 @@ struct TodoScreen: View {
         }
         .navigationTitle("To-Do List")
         .toolbar { ToolbarItem(placement: .topBarTrailing) { NewMenu() } }
+        .sheet(item: $creating) { MobileListEditor(list: $0, isNew: true) }
     }
 }
 

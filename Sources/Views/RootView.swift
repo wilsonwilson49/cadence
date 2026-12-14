@@ -76,8 +76,8 @@ struct RootView: View {
                 model.reflectionTarget = nil
             }
         }
-        .sheet(item: $model.editingTask) { task in
-            TaskEditor(task: task, isNew: store.task(task.id) == nil)
+        .sheet(item: $model.editingTask, onDismiss: { model.editingListID = nil }) { task in
+            TaskEditor(task: task, isNew: store.task(task.id) == nil, listID: store.listOf(task.id)?.id ?? model.editingListID)
         }
         .sheet(isPresented: $model.finding) { FindView() }
         .sheet(isPresented: $model.onboarding) {

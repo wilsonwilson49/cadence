@@ -964,6 +964,72 @@ export function newTask(fields = {}) {
   };
 }
 
+// ---------- Lists: to-do lists for a topic, project or class, holding tasks and habits ----------
+// A list is its own synced record ("list"). It keeps the IDs of its tasks and habits in the order they
+// were added, so the tasks themselves don't change (and older apps that don't know about lists can't
+// drop the link). A task or habit is in at most one list.
+export function newList(fields = {}) {
+  return { id: uuid(), title: '', color: 'blue', notes: '', taskIDs: [], createdAt: iso(new Date()), ...fields };
+}
+
+/** Where a task in a list stands: overdue, today, or the next day it comes up. null when nothing is left. */
+export function listEntry(task, today = new Date()) {
+  if (!task || task.archived || isEvent(task)) return null;
+  const t0 = startOfDay(today);
+  if (isBonus(task)) return bonusListed(task, t0) ? makeOccurrence(task, t0) : null;
+  if (!isUntilDone(task) && task.recurrence.frequency === 'none' && !isOptional(task) && !isWaiting(task) && !hasHistory(task)
+    && startOfDay(task.startDate) < t0) return makeOccurrence(task, task.startDate);
+  const next = nextOccurrence(task, t0);
+  return next ? makeOccurrence(task, next) : null;
+}
+
+/** The newest day it was checked off or marked as not done ("yyyy-MM-dd"), or ''. */
+const lastSettled = t => [...Object.keys(t.completions || {}), ...Object.keys(t.missed || {})].map(k => k.slice(0, 10)).sort().pop() || '';
+
+/**
+ * A list's page: habits (with today's item if they come up today), open tasks (each once, at the day it
+ * stands on, soonest first), tasks with no day yet (a follow-up still waiting), and finished ones.
+ * `tasks` is a Map of id → task.
+ */
+export function listSections(list, tasks, today = new Date()) {
+  const seen = new Set(), habits = [], open = [], waiting = [], done = [];
+  const t0 = startOfDay(today);
+  (list?.taskIDs || []).forEach((id, i) => {
+    const t = tasks.get(id);
+    if (!t || seen.has(id) || t.archived || isEvent(t)) return;
+    seen.add(id);
+    if (isHabit(t)) { habits.push({ task: t, occ: occurs(t, t0) ? makeOccurrence(t, t0) : null, i }); return; }
+    const occ = listEntry(t, t0);
+    if (occ) open.push({ task: t, occ, i });
+    else if (hasHistory(t) || (isBonus(t) && bonusFinished(t, today))) done.push({ task: t, i, last: lastSettled(t) });
+    else waiting.push({ task: t, i });
+  });
+  open.sort((a, b) => a.occ.day - b.occ.day || a.i - b.i);
+  done.sort((a, b) => b.last.localeCompare(a.last) || a.i - b.i);
+  return { habits, open, waiting, done };
+}
+
+/** How many items on a list are still to do: open tasks not checked off, and habits due today. */
+export function listLeft(list, tasks, today = new Date()) {
+  const s = listSections(list, tasks, today);
+  return s.open.filter(e => !e.occ.resolved).length + s.habits.filter(h => h.occ && !h.occ.resolved).length;
+}
+
+/** The list a task is in (the first one, if a sync ever put it in two). `lists` is an array. */
+export const listOfTask = (lists, taskId) => lists.find(l => !l.archived && (l.taskIDs || []).includes(taskId)) || null;
+
+/** The lists after putting a task in `listId` (or in none): only the lists that changed are returned. */
+export function moveToList(lists, taskId, listId) {
+  const out = [];
+  for (const l of lists) {
+    const ids = l.taskIDs || [];
+    const has = ids.includes(taskId), want = l.id === listId;
+    if (has && !want) out.push({ ...l, taskIDs: ids.filter(x => x !== taskId) });
+    else if (!has && want) out.push({ ...l, taskIDs: [...ids, taskId] });
+  }
+  return out;
+}
+
 // ---------- settings (the synced subset; device-only settings live in localStorage) ----------
 export const DEFAULT_SETTINGS = {
   nudgeEnabled: true, nudgeIntervalMinutes: 30, nudgeChannels: ['notification', 'banner'], nudgeOnlyWhenIncomplete: true,

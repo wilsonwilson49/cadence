@@ -186,6 +186,8 @@ struct ChecklistRow: View {
     let occ: Occurrence
     var compact = false
     var showDate = false
+    /// On its own list's page: no list chip, and a habit shows its streak.
+    var inList = false
     /// Defaults to the main-window behaviour (reflection sheet).
     var onToggle: ((Occurrence) -> Void)?
     var onMiss: ((Occurrence) -> Void)?
@@ -279,6 +281,8 @@ struct ChecklistRow: View {
                     if occ.task.isPastDue { Text("Past due").foregroundStyle(.red).fontWeight(.medium) }
                     if occ.isOverdue { Text("Overdue").foregroundStyle(.red).fontWeight(.medium) }
                     if !compact { ForEach(occ.task.tagList, id: \.self) { TagChip(tag: $0) } }
+                    if !compact && !inList, let l = store.listOf(occ.task.id) { ListChip(list: l) }
+                    if inList && occ.task.isHabit, case let n = occ.task.habitStats().streak, n > 0 { Label("\(n) in a row", systemImage: "flame") }
                     if occ.task.source == "calendly" { Label("Calendly", systemImage: "person.2") }
                     if occ.task.source == "google" { Label("Google", systemImage: "calendar") }
                     if occ.task.isSilent && !occ.task.isBonus { Image(systemName: "bell.slash").help("No notifications") }
@@ -431,6 +435,24 @@ struct TagChip: View {
                 .background(Capsule().fill(Color.accentColor.opacity(0.12)))
         }
         .buttonStyle(.plain).help("Tasks tagged #\(tag)")
+    }
+}
+
+/// The list a task is in: opens it on the To-Do List screen.
+struct ListChip: View {
+    @EnvironmentObject private var model: AppModel
+    let list: TaskList
+    var body: some View {
+        Button { model.openList(list.id) } label: {
+            HStack(spacing: 4) {
+                Circle().fill(list.color.color).frame(width: 6, height: 6)
+                Text(list.title.isEmpty ? "Untitled list" : list.title)
+            }
+            .foregroundStyle(.primary)
+            .padding(.horizontal, 6).padding(.vertical, 1)
+            .background(Capsule().fill(Color.secondary.opacity(0.16)))
+        }
+        .buttonStyle(.plain).help("Open the list “\(list.title)”")
     }
 }
 

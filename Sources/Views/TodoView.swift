@@ -20,6 +20,14 @@ struct TodoView: View {
     @State private var search = ""
 
     var body: some View {
+        if let l = store.list(model.todoListID), l.archived != true {
+            ListPage(list: l)
+        } else {
+            everything
+        }
+    }
+
+    private var everything: some View {
         VStack(spacing: 0) {
             ScreenHeader(title: "To-Do List", subtitle: "Every task, in one list. Tasks that repeat are habits, and they are listed on the Habits page.") {
                 Picker("", selection: $mode) {
@@ -29,6 +37,7 @@ struct TodoView: View {
                 .frame(width: 280)
                 .labelsHidden()
             }
+            ListBar().padding(.bottom, 10)
             HStack(spacing: 12) {
                 TextField("Search", text: $search).textFieldStyle(.roundedBorder).frame(maxWidth: 260)
                 if mode == .checklist {

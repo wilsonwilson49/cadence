@@ -63,6 +63,8 @@ final class MobileModel: ObservableObject {
     @Published var tab = 0
     @Published var reflecting: ReflectTarget?
     @Published var editing: PlanTask?
+    /// A new task or habit started from a list goes in that list (the editor's List picker starts on it).
+    var editingListID: UUID?
     @Published var notificationsAllowed = false
     /// Onboarding (OnboardingView) is open; `onboardingRetake` when it was opened from Settings › Pressure.
     @Published var onboarding = false
@@ -173,17 +175,19 @@ final class MobileModel: ObservableObject {
         if occ.isMissed { store.unmiss(occ) } else { reflect(occ, missed: true) }
     }
 
-    func newTask(on day: Date = Date()) {
+    func newTask(on day: Date = Date(), list: UUID? = nil) {
         var t = PlanTask(title: "", startDate: day.startOfDay, channels: store.settings.defaultChannels)
         t.kind = "task"; t.busy = false
         t.applyDefaults(store.settings)
+        editingListID = list
         editing = t
     }
 
-    func newHabit() {
+    func newHabit(list: UUID? = nil) {
         var t = PlanTask(title: "", startDate: Date().startOfDay, recurrence: Recurrence(frequency: .daily),
-                         channels: store.settings.defaultChannels, color: .green)
+                         channels: store.settings.defaultChannels, color: store.list(list)?.color ?? .green)
         t.kind = "habit"; t.busy = false; t.habit = HabitInfo()
+        editingListID = list
         editing = t
     }
 

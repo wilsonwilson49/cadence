@@ -31,7 +31,7 @@ const ui = {
   weekStart: M.startOfWeek(new Date()),
   month: M.startOfMonth(new Date()),
   selectedDay: M.startOfDay(new Date()),
-  todo: { mode: 'checklist', range: 7, showCompleted: true, search: '', tag: '' },
+  todo: { mode: 'checklist', range: 7, showCompleted: true, search: '', tag: '', list: '', showDone: false },
   reflSearch: '',
   booking: { busy: [], loading: false, message: null, loadedFor: null, week: [] },
   modal: null,
@@ -70,6 +70,12 @@ function readRoute() {
   const projectId = ui.route === 'projects' ? (location.pathname.match(/^\/app\/projects\/([^/]+)/) || [])[1] || null : null;
   if (projectId !== ui.projectId) { proj.picked = new Set(); proj.anchor = null; }
   ui.projectId = projectId;
+  // A list's page has its own address (/app/todo/<list>), so it survives a reload and the back button works.
+  if (ui.route === 'todo') {
+    const listId = (location.pathname.match(/^\/app\/todo\/([^/]+)/) || [])[1] || '';
+    if (listId !== ui.todo.list) ui.todo.showDone = false;
+    ui.todo.list = listId;
+  }
   const params = new URLSearchParams(location.search);
   const google = params.get('google');
   if (google) {
@@ -131,6 +137,7 @@ function render() {
     const el = document.getElementById(focusId);
     if (el) { el.focus(); if (sel) try { el.setSelectionRange(...sel); } catch { /* not a text input */ } }
   }
+  if (ui.quickText) quickHint();
   if (ui.modal && ['checkin', 'detail'].includes(ui.modal.type) && !ui.modal.reflecting) renderModal();
   maybeOnboard();
 }
@@ -365,6 +372,9 @@ function crow(o, { compact = false, showDate = false, ctx = '' } = {}) {
   if (M.pastDue(t)) meta.push(`<span class="red"><b>Past due</b></span>`);
   if (o.overdue) meta.push('<span class="red"><b>Overdue</b></span>');
   for (const x of compact ? [] : M.tagsOf(t)) meta.push(`<button class="tag" data-act="tag-filter" data-tag="${esc(x)}" title="Tasks tagged #${esc(x)}">#${esc(x)}</button>`);
+  const inList = !compact && ctx !== 'list' && store.listOf(t.id);
+  if (inList) meta.push(`<button class="tag list-tag" data-act="open-list" data-id="${inList.id}" title="Open the list “${esc(inList.title)}”"><span class="ldot" style="background:${color(inList.color)}"></span>${esc(inList.title)}</button>`);
+  if (ctx === 'list' && M.isHabit(t)) { const st = M.habitStats(t); if (st.streak) meta.push(`<span>${ic('flame')}${st.streak} in a row</span>`); }
   if (t.source === 'calendly') meta.push(`<span>${ic('people')}Calendly</span>`);
   if (t.source === 'google') meta.push(`<span>${ic('cal')}Google</span>`);
   if (M.isSilent(t) && !o.bonus) meta.push(`<span title="No notifications">${ic('bell-off')}</span>`);
@@ -531,7 +541,7 @@ function todayView() {
     ${perm === 'default' && reminders.enabled ? `<div class="callout warn"><span class="big">${ic('bell')}</span>
       <div class="grow"><b>Turn on notifications</b><div class="small muted">Without them, reminders only appear while this tab is in front.</div></div>
       <button class="btn primary" data-act="ask-notify">Allow</button></div>` : ''}
-    <div><form class="quickadd" data-form="quick">${ic('plus')}<input id="quickAdd" placeholder="Add a task, e.g. Essay outline tomorrow 3pm !1 #school" autocomplete="off"></form>
+    <div><form class="quickadd" data-form="quick">${ic('plus')}<input id="quickAdd" placeholder="Add a task, e.g. Essay outline tomorrow 3pm !1 #school" autocomplete="off" value="${esc(ui.quickText || '')}"></form>
       <div class="small muted quick-hint" id="quickHint">Type a day (tomorrow, friday, dec 5), a time (3pm), a length (for 45m), a priority (!1 to !5, 1 the highest), how many times (x3), tags (#school), “optional” or “someday” (no deadline), and they are filled in.</div></div>
     ${overdue.length ? `<div><div class="section-title">${ic('alert')}Overdue <span class="count">${overdue.length}</span></div>
       <div class="card">${overdue.map(o => crow(o)).join('')}</div></div>` : ''}
@@ -1544,8 +1554,129 @@ function monthView() {
 }
 
 // ---------- To-Do ----------
+// ---------- To-do lists: one per topic, project or class, holding tasks and habits ----------
+function listBar() {
+  const cur = ui.todo.list;
+  return `<div class="list-bar" role="group" aria-label="Lists">
+    <button class="lchip ${cur ? '' : 'on'}" data-act="todo-list" data-id="" title="Tasks from every list, and ones in no list">${ic('list')}Everything</button>
+    ${store.activeLists.map(l => { const n = M.listLeft(l, store.tasks); return `<button class="lchip ${cur === l.id ? 'on' : ''}" data-act="todo-list" data-id="${l.id}" title="${n ? `${n} left to do` : 'Nothing left to do'}"><span class="ldot" style="background:${color(l.color)}"></span>${esc(l.title || 'Untitled list')}${n ? `<span class="lcount">${n}</span>` : ''}</button>`; }).join('')}
+    <button class="lchip add" data-act="list-new">${ic('plus')}New list</button></div>`;
+}
+
+const dayShort = d => M.fmtDay(d, { weekday: 'short', month: 'short', day: 'numeric' });
+
+/** A row for something in a list that has nothing to check off right now. */
+function listInfoRow(t, status) {
+  // The empty space is where the check and X boxes are on a row you can check off, so the titles line up.
+  return `<div class="crow"><span class="lspace"></span><span class="bar" style="background:${color(t.color)};opacity:.55"></span>
+    <div class="grow"><div class="title">${esc(t.title)}</div><div class="meta">${status}</div></div>
+    <button class="btn sm" data-act="edit" data-task="${t.id}">Edit</button></div>`;
+}
+
+function listBody(l) {
+  const s = M.listSections(l, store.tasks), today = M.startOfDay(new Date());
+  const habitsDue = s.habits.filter(h => h.occ), habitsDone = habitsDue.filter(h => h.occ.resolved).length;
+  const habitRow = ({ task: t, occ }) => {
+    if (occ) return crow(occ, { ctx: 'list' });
+    const st = M.habitStats(t), next = M.nextOccurrence(t, M.addDays(today, 1));
+    return listInfoRow(t, `<span>${ic('repeat')}${esc(M.planSummary(t) || 'Repeats')}</span>${next ? `<span>${ic('right')}Next: ${dayShort(next)}</span>` : '<span>Not coming up again</span>'}${st.streak ? `<span>${ic('flame')}${st.streak} in a row</span>` : ''}`);
+  };
+  const doneRow = ({ task: t, last }) => {
+    const missed = last && !Object.keys(t.completions || {}).some(k => k.startsWith(last));
+    return listInfoRow(t, last ? `<span class="${missed ? 'red' : 'green'}">${ic(missed ? 'x' : 'check')}${missed ? 'Not done' : 'Done'} ${M.fmtDay(M.parseKey(last), { month: 'short', day: 'numeric' })}</span>` : `<span class="green">${ic('check')}All done</span>`);
+  };
+  const waitRow = ({ task: t }) => {
+    const trig = t.after && store.tasks.get(t.after);
+    return listInfoRow(t, trig ? `<span class="ellipsis">${ic('right')}Comes up after “${esc(trig.title)}” is checked off</span>` : `<span>${ic('clock')}Nothing to check off for now</span>`);
+  };
+  const openLeft = s.open.filter(e => !e.occ.resolved).length;
+  let body = '';
+  if (s.habits.length) body += `<div><div class="section-title">${ic('habit')}Habits <span class="small muted" style="font-weight:400">${habitsDue.length ? `${habitsDone}/${habitsDue.length} done today` : 'none today'}</span></div>
+    <div class="card">${s.habits.map(habitRow).join('')}</div></div>`;
+  if (s.open.length) body += `<div><div class="section-title">${ic('list')}Tasks <span class="count">${openLeft}</span></div>
+    <div class="card">${s.open.map(e => crow(e.occ, { showDate: !M.isToday(e.occ.day), ctx: 'list' })).join('')}</div></div>`;
+  if (s.waiting.length) body += `<div><div class="section-title">${ic('clock')}Not scheduled yet <span class="count">${s.waiting.length}</span></div>
+    <div class="card">${s.waiting.map(waitRow).join('')}</div></div>`;
+  if (s.done.length) body += `<div><button class="section-title linkish" data-act="list-show-done" aria-expanded="${ui.todo.showDone}">${ic(ui.todo.showDone ? 'down' : 'right')}Finished <span class="count">${s.done.length}</span></button>
+    ${ui.todo.showDone ? `<div class="card">${s.done.map(doneRow).join('')}</div>` : ''}</div>`;
+  if (!body) body = empty('list', 'This list is empty', 'Add a task in the box above, make a new habit for this list, or use Add existing to move tasks and habits you already have into it.');
+  return `<div class="list-actions">
+      <form class="quickadd" data-form="list-quick" data-list="${l.id}">${ic('plus')}<input id="listQuick" placeholder="Add a task to ${esc(l.title)}, e.g. Lab report friday !2" autocomplete="off" value="${esc(ui.listQuickText || '')}"></form>
+      <button class="btn" data-act="list-new-task" data-id="${l.id}">${ic('plus')} New task</button>
+      <button class="btn" data-act="list-new-habit" data-id="${l.id}">${ic('habit')} New habit</button>
+      <button class="btn" data-act="list-add" data-id="${l.id}">${ic('list')} Add existing</button></div>
+    <div class="small muted" style="margin-top:-6px">The box understands the same words as the one on Today: a day, a time, a priority and tags.</div>
+    ${body}`;
+}
+
+function listDialog(m) {
+  const d = m.draft, l = store.lists.get(d.id), n = l ? (l.taskIDs || []).filter(id => store.tasks.has(id)).length : 0;
+  if (m.confirmDelete) return `<div class="dialog sm"><div class="body">
+    <div class="row" style="gap:12px"><span class="badge-icon" style="background:var(--red)">${ic('trash')}</span><h2>Delete “${esc(d.title)}”?</h2></div>
+    <div>Only the list is deleted. ${n === 1 ? 'The one task or habit in it stays on Today, the calendars and Habits, and can be added to another list.' : n ? `The ${n} tasks and habits in it stay on Today, the calendars and Habits, and can be added to another list.` : 'It is empty.'}</div></div>
+    <div class="foot"><span class="grow"></span><button class="btn" data-act="list-delete-cancel">Cancel</button>
+      <button class="btn primary" style="background:var(--red)" data-act="list-delete" data-id="${d.id}">Delete list</button></div></div>`;
+  return `<form class="dialog sm" data-form="list-edit"><div class="body">
+    <h2>${m.isNew ? 'New list' : 'Edit list'}</h2>
+    <div class="small muted">A list for one topic, project or class. It holds tasks and habits, which also appear on Today, the calendars and Habits as usual.</div>
+    <label class="field"><span>Name</span><input class="input" name="title" value="${esc(d.title)}" placeholder="e.g. AP Chemistry, Piano, Job search" required autofocus autocomplete="off"></label>
+    <div class="fieldset"><div class="legend">Color</div><div class="swatches">${Object.entries(M.COLORS).map(([k, v]) => `<button type="button" class="swatch ${d.color === k ? 'on' : ''}" style="background:${v}" data-act="list-color" data-color="${k}" title="${k}"></button>`).join('')}</div></div>
+    <label class="field"><span>Notes</span><textarea class="input" name="notes" rows="2" placeholder="Optional, e.g. the teacher, the room or the goal">${esc(d.notes || '')}</textarea></label>
+    ${m.error ? `<div class="error">${esc(m.error)}</div>` : ''}</div>
+    <div class="foot">${m.isNew ? '' : `<button type="button" class="btn ghost danger" data-act="list-delete-ask">${ic('trash')} Delete list</button>`}<span class="grow"></span>
+      <button type="button" class="btn" data-act="close">Cancel</button><button class="btn primary">${m.isNew ? 'Create list' : 'Save'}</button></div></form>`;
+}
+
+/** Tasks and habits that could be added to list `m.id`: everything except events, archived and finished ones. */
+function listAddRows(m) {
+  const q = (m.q || '').trim().toLowerCase(), today = new Date();
+  const l = store.lists.get(m.id);
+  const inThis = new Set(l?.taskIDs || []);
+  const all = [...store.tasks.values()].filter(t => !t.archived && !M.isEvent(t) && !inThis.has(t.id) && store.taskShown(t)
+    && (M.isHabit(t) || M.listEntry(t, today) || (!M.hasHistory(t) && M.isWaiting(t)))
+    && (!q || t.title.toLowerCase().includes(q) || M.tagsOf(t).some(g => g.includes(q))));
+  const habits = all.filter(M.isHabit).sort((a, b) => a.title.localeCompare(b.title));
+  const tasks = all.filter(t => !M.isHabit(t)).sort((a, b) => a.title.localeCompare(b.title));
+  const row = t => {
+    const other = store.listOf(t.id), on = m.picked.includes(t.id);
+    return `<label class="crow pick ${on ? 'on' : ''}"><input type="checkbox" data-act="list-add-pick" data-task="${t.id}" ${on ? 'checked' : ''}>
+      <span class="dot" style="width:10px;height:10px;border-radius:50%;background:${color(t.color)}"></span>
+      <span class="grow"><span class="title">${esc(t.title)}</span><span class="meta"><span>${esc(M.isHabit(t) ? (M.planSummary(t) || 'Habit') : (M.planSummary(t) || dayShort(new Date(t.startDate))))}</span>${other ? `<span>${ic('right')}moves from ${esc(other.title)}</span>` : ''}</span></span></label>`;
+  };
+  if (!all.length) return `<div class="muted small" style="padding:14px 4px">${q ? 'No matches.' : 'Every task and habit you have is already in this list.'}</div>`;
+  return `${habits.length ? `<div class="section-title">${ic('habit')}Habits</div><div class="card">${habits.map(row).join('')}</div>` : ''}
+    ${tasks.length ? `<div class="section-title">${ic('list')}Tasks</div><div class="card">${tasks.map(row).join('')}</div>` : ''}`;
+}
+
+function listAddDialog(m) {
+  const l = store.lists.get(m.id), n = m.picked.length;
+  return `<div class="dialog list-add"><div class="body">
+    <h2>Add to ${esc(l?.title || 'this list')}</h2>
+    <div class="small muted">Pick tasks and habits you already have. Finished tasks are not shown. One that is in another list moves to this one.</div>
+    <input class="input" id="listAddSearch" placeholder="Search by title or tag" value="${esc(m.q || '')}" autocomplete="off" autofocus>
+    <div id="listAddRows" class="stack" style="gap:8px">${listAddRows(m)}</div></div>
+    <div class="foot"><span class="grow"></span><button class="btn" data-act="close">Cancel</button>
+      <button class="btn primary" data-act="list-add-save" ${n ? '' : 'disabled'}>${n ? `Add ${n}` : 'Add'}</button></div></div>`;
+}
+
+function openListEditor(l, isNew) { openModal({ type: 'list-edit', isNew, draft: structuredClone(l), error: null, confirmDelete: false }); }
+function readListDialog() {
+  const f = $('#modal form[data-form="list-edit"]');
+  if (!f || ui.modal?.type !== 'list-edit') return;
+  ui.modal.draft.title = f.title.value; ui.modal.draft.notes = f.notes.value;
+}
+function openList(id) { navigate(id ? `todo/${id}` : 'todo'); }
+
 function todoView() {
   const t = ui.todo;
+  const list = t.list && store.lists.get(t.list);
+  if (t.list && (!list || list.archived) && store.syncState.lastSynced) { history.replaceState(null, '', '/app/todo'); t.list = ''; }
+  if (list && !list.archived) {
+    return `<div class="header"><div class="grow"><h1><span class="ldot big" style="background:${color(list.color)}"></span>${esc(list.title || 'Untitled list')}</h1>
+        <div class="sub">${list.notes ? esc(list.notes) : 'A to-do list. Its tasks and habits also appear on Today, the calendars and Habits.'}</div></div>
+        <button class="btn" data-act="list-edit" data-id="${list.id}">Edit list</button></div>
+      <div class="page stack">${listBar()}${listBody(list)}</div>`;
+  }
   // A task matches the search in its title or tags, and the picked tag if there is one.
   const q = t.search.toLowerCase().replace(/^#/, '');
   const match = x => typeof x === 'string' ? !q || x.toLowerCase().includes(q)
@@ -1621,6 +1752,7 @@ function todoView() {
     <button class="${t.mode === 'tasks' ? 'on' : ''}" data-act="todo-mode" data-mode="tasks">All tasks</button>
     <button class="${t.mode === 'events' ? 'on' : ''}" data-act="todo-mode" data-mode="events">Events</button></div></div>
     <div class="page stack">
+      ${listBar()}
       <div class="row" style="flex-wrap:wrap">
         <input id="todoSearch" class="input" style="max-width:260px" placeholder="Search" value="${esc(t.search)}" data-bind="todoSearch">
         ${t.mode !== 'tasks' ? `<select class="input" style="width:auto" data-bind="todoRange">
@@ -2063,6 +2195,8 @@ function renderModal() {
   if (m.type === 'reflection') html = reflectionDialog(m.occ, m.locked ? 'locked' : 'reflection', m.mode, m.minutes, m.left);
   else if (m.type === 'checkin') html = m.reflecting ? reflectionDialog(m.reflecting, 'checkin', m.reflectMode) : checkInDialog(m);
   else if (m.type === 'editor') html = editorDialog(m);
+  else if (m.type === 'list-edit') html = listDialog(m);
+  else if (m.type === 'list-add') html = listAddDialog(m);
   else if (m.type === 'find') html = findDialog(m);
   else if (m.type === 'detail') html = detailDialog(m);
   else if (m.type === 'delete-repeat') html = deleteRepeatDialog(m);
@@ -2618,10 +2752,12 @@ const DURATIONS = [5, 10, 15, 30, 45, 60, 90, 120, 180, 240];
 const BEFORE = [0, 5, 10, 15, 30, 60, 120, 1440];
 const DURING = [-10, -15, -30, -45, -60, -90];
 
-function openEditor(task, isNew) {
+function openEditor(task, isNew, { listId = '' } = {}) {
   const end = M.endOf(task.recurrence);
   openModal({
     type: 'editor', isNew, error: null, saving: false, addToGoogle: false,
+    // The list it's in (or, for a new one, the list it was started from).
+    listId: store.listOf(task.id)?.id ?? listId,
     // New events sync with Google Calendar by default when it's connected.
     syncGoogle: isNew && M.isEvent(task) && store.google.connected,
     draft: structuredClone(task),
@@ -2778,6 +2914,8 @@ function editorDialog(m) {
     <label class="field"><span>Title</span><input class="input" data-edit="title" value="${esc(d.title)}" placeholder="What do you need to do?" autofocus required></label>
     ${M.isEvent(d) ? '' : `<label class="field"><span>Tags <span class="muted" style="font-weight:400">optional, separated by spaces or commas</span></span><input class="input" data-edit="tags" value="${esc(M.tagsOf(d).join(' '))}" placeholder="e.g. school reading" list="tagList" autocomplete="off">
       <datalist id="tagList">${M.allTags([...store.tasks.values()]).map(x => `<option value="${esc(x)}">`).join('')}</datalist></label>`}
+    ${M.isEvent(d) || !store.activeLists.length ? '' : `<label class="field"><span>List <span class="muted" style="font-weight:400">the topic, project or class it belongs to</span></span><select class="input" data-edit="list">
+      <option value="">None</option>${store.activeLists.map(l => `<option value="${l.id}" ${m.listId === l.id ? 'selected' : ''}>${esc(l.title || 'Untitled list')}</option>`).join('')}</select></label>`}
     <label class="field"><span>Notes</span><textarea class="input" data-edit="notes" rows="2" placeholder="Optional details">${esc(d.notes)}</textarea></label>
     ${M.isEvent(d) || bonus ? '' : `<div class="fieldset"><div class="legend">How many times</div>
       <div class="row" style="gap:8px"><button type="button" class="btn sm icon" data-act="edit-times" data-n="-1" ${d.times > 1 ? '' : 'disabled'} aria-label="One time less">−</button>
@@ -2927,6 +3065,7 @@ function readEditorInputs() {
   if (val('presetName')) m.presetName = val('presetName').value;
   if (val('notes')) m.draft.notes = val('notes').value;
   if (val('tags')) { const tags = M.parseTags(val('tags').value); if (tags.length) m.draft.tags = tags; else delete m.draft.tags; }
+  if (val('list')) m.listId = val('list').value;
   if (val('date')?.value) {
     // A due date on the task's own day moves with it.
     const was = m.date; m.date = val('date').value;
@@ -3004,6 +3143,9 @@ async function saveEditor() {
   const m = ui.modal, t = structuredClone(m.draft);
   t.title = t.title.trim();
   if (!t.title) { m.error = 'Give the task a title.'; renderModal(); return; }
+  // Lists hold tasks and habits (not events). The list keeps the link, so the task itself doesn't change.
+  const listId = M.isEvent(t) ? null : m.listId || null;
+  if (store.listOf(t.id)?.id !== (listId ?? undefined)) store.setList(t.id, listId);
   t.startDate = M.iso(M.parseKey(m.date));
   if (m.hasTime) t.timeMinutes = editorStartMinutes(m); else delete t.timeMinutes;
   t.recurrence.end = m.endMode === 'onDate' ? { onDate: { _0: M.iso(M.parseKey(m.endDate)) } } : m.endMode === 'afterCount' ? { afterCount: { _0: m.endCount } } : { never: {} };
@@ -3079,8 +3221,10 @@ async function saveEditor() {
     m.saving = true; renderModal();
     try {
       const gt = await store.createGoogleTask({ title: t.title, notes: t.notes, due: M.dateKey(t.dueDate || t.startDate) });
-      store.upsertTask({ ...t, id: await M.stableUUID(`gtasks:${gt.id}`), source: 'gtasks', googleTaskID: gt.id, sourceCalendar: gt.listId,
+      const gid = await M.stableUUID(`gtasks:${gt.id}`);
+      store.upsertTask({ ...t, id: gid, source: 'gtasks', googleTaskID: gt.id, sourceCalendar: gt.listId,
         ...(gt.link ? { externalURL: gt.link } : {}) });
+      if (listId) { store.setList(t.id, null); store.setList(gid, listId); }
       closeModal(); toast('Added to Cadence and Google Tasks', { icon: 'sync', tone: 'good' });
     } catch (e) {
       store.upsertTask(t);
@@ -3229,6 +3373,7 @@ function findResults(text) {
   for (const t of tasks) out.push({ icon: M.isEvent(t) ? 'cal' : M.isHabit(t) ? 'habit' : 'list', title: t.title || 'Untitled',
     sub: [M.isEvent(t) ? 'Event' : M.isHabit(t) ? 'Habit' : 'Task', M.planSummary(t) || M.fmtDay(t.startDate, { month: 'short', day: 'numeric' }), ...M.tagsOf(t).map(x => `#${x}`)].join(' · '),
     go: () => openEditor(structuredClone(t), false) });
+  for (const l of store.activeLists) if (has(l.title) || has(l.notes)) out.push({ icon: 'list', title: l.title || 'Untitled list', sub: 'List', go: () => openList(l.id) });
   for (const p of store.activeProjects || []) {
     const items = M.projectRows(p).filter(r => has(r.item.title)).slice(0, 2);
     if (has(p.title) || items.length) out.push({ icon: 'layers', title: p.title || 'Untitled project', sub: items.length ? `Project · ${items.map(r => r.item.title).join(', ')}` : 'Project', go: () => navigate(`projects/${p.id}`) });
@@ -4664,6 +4809,39 @@ const actions = {
     ui.selectedDay = M.parseKey(el.dataset.day); render();
   },
   'todo-mode': el => { ui.todo.mode = el.dataset.mode; render(); },
+  'todo-list': el => openList(el.dataset.id),
+  'open-list': el => openList(el.dataset.id),
+  'list-new': () => openListEditor(M.newList({ color: Object.keys(M.COLORS)[store.activeLists.length % Object.keys(M.COLORS).length] }), true),
+  'list-edit': el => { const l = store.lists.get(el.dataset.id); if (l) openListEditor(l, false); },
+  'list-color': el => { readListDialog(); ui.modal.draft.color = el.dataset.color; renderModal(); },
+  'list-delete-ask': () => { readListDialog(); ui.modal.confirmDelete = true; renderModal(); },
+  'list-delete-cancel': () => { ui.modal.confirmDelete = false; renderModal(); },
+  'list-delete': el => {
+    const l = store.lists.get(el.dataset.id);
+    store.deleteList(el.dataset.id);
+    closeModal();
+    if (ui.todo.list === el.dataset.id) openList('');
+    if (l) toast(`Deleted the list “${l.title}”. Its tasks and habits are still on Today and Habits.`, { icon: 'trash' });
+  },
+  'list-show-done': () => { ui.todo.showDone = !ui.todo.showDone; render(); },
+  'list-new-task': el => openEditor(M.newTask({ ...taskDefaults(new Date()), busy: false, channels: [...store.settings.defaultChannels] }), true, { listId: el.dataset.id }),
+  'list-new-habit': el => openEditor(M.newTask({ kind: 'habit', busy: false, color: store.lists.get(el.dataset.id)?.color || 'green', startDate: M.iso(M.startOfDay(new Date())),
+    recurrence: { frequency: 'daily', interval: 1, weekdays: [], end: { never: {} } }, habit: { style: 'build' },
+    channels: [...store.settings.defaultChannels] }), true, { listId: el.dataset.id }),
+  'list-add': el => openModal({ type: 'list-add', id: el.dataset.id, q: '', picked: [] }),
+  'list-add-pick': el => {
+    const m = ui.modal, id = el.dataset.task;
+    m.picked = el.checked ? [...new Set([...m.picked, id])] : m.picked.filter(x => x !== id);
+    el.closest('.pick')?.classList.toggle('on', el.checked);
+    const b = $('#modal [data-act="list-add-save"]');
+    if (b) { b.disabled = !m.picked.length; b.textContent = m.picked.length ? `Add ${m.picked.length}` : 'Add'; }
+  },
+  'list-add-save': () => {
+    const m = ui.modal, l = store.lists.get(m.id);
+    for (const id of m.picked) store.setList(id, m.id);
+    closeModal();
+    if (l && m.picked.length) toast(`Added ${m.picked.length === 1 ? '1 item' : `${m.picked.length} items`} to ${l.title}`, { icon: 'plus' });
+  },
   'export-refl': () => {
     let md = '# Cadence Reflections\n\n', last = '';
     for (const r of store.sortedReflections()) {
@@ -4888,7 +5066,9 @@ document.addEventListener('input', e => {
   if (el.dataset.pfield === 'item-title') { projectEdit(el, p => M.updateItem(p, el.dataset.item, i => { i.title = el.value; }), `t-${el.dataset.item}`); return; }
   const bind = el.dataset.bind;
   if (bind === 'quickTitle') { ui.quickTitle = el.value; return; }
-  if (el.id === 'quickAdd') { quickHint(); return; }
+  if (el.id === 'quickAdd') { ui.quickText = el.value; quickHint(); return; }
+  if (el.id === 'listQuick') { ui.listQuickText = el.value; return; }
+  if (el.id === 'listAddSearch' && ui.modal?.type === 'list-add') { ui.modal.q = el.value; $('#listAddRows').innerHTML = listAddRows(ui.modal); return; }
   if (el.id === 'findInput' && ui.modal?.type === 'find') { ui.modal.q = el.value; ui.modal.sel = 0; $('#findList').innerHTML = findList(ui.modal); return; }
   if (bind === 'todoSearch') { ui.todo.search = el.value; render(); }
   if (bind === 'reflSearch') { ui.reflSearch = el.value; render(); }
@@ -5086,15 +5266,39 @@ document.addEventListener('submit', async e => {
     setTimeout(() => { const i = document.getElementById(`padd-${form.dataset.project}`); if (i) { i.value = ''; i.focus(); } }, 0);
     return;
   }
+  if (kind === 'list-edit') {
+    readListDialog();
+    const m = ui.modal, title = m.draft.title.trim();
+    if (!title) { m.error = 'Give the list a name.'; renderModal(); return; }
+    const saved = store.upsertList({ ...m.draft, title, notes: m.draft.notes.trim() });
+    closeModal();
+    if (m.isNew) openList(saved.id);
+    return;
+  }
+  if (kind === 'list-quick') {
+    const input = form.querySelector('input'), text = input.value.trim(), l = store.lists.get(form.dataset.list);
+    ui.listQuickText = '';   // before adding: adding re-renders the page, which fills the box from this
+    if (text && l) {
+      const t = quickTask(text);
+      store.upsertTask(t);
+      store.setList(t.id, l.id);
+      toast(`Added “${t.title}” to ${l.title}${M.sameDay(t.startDate, new Date()) ? '' : ` for ${M.fmtDay(t.startDate, { weekday: 'short', month: 'short', day: 'numeric' })}`}`, { icon: 'plus' });
+    }
+    setTimeout(() => { const i = $('#listQuick'); if (i) { i.value = ''; i.focus(); } }, 0);
+    return;
+  }
   if (kind === 'quick') {
     const input = form.querySelector('input');
     const text = input.value.trim();
+    ui.quickText = '';   // before adding: adding re-renders the page, which fills the box from this
     if (text) {
       const t = quickTask(text);
       store.upsertTask(t);
       toast(`Added “${t.title}”${M.sameDay(t.startDate, new Date()) ? ' to today' : ` for ${M.fmtDay(t.startDate, { weekday: 'short', month: 'short', day: 'numeric' })}`}`, { icon: 'plus' });
     }
     input.value = '';
+    const box = $('#quickAdd');
+    if (box) box.value = '';
     quickHint();
   } else if (kind === 'auth') {
     const fd = new FormData(form);

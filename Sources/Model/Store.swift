@@ -15,6 +15,8 @@ final class Store: ObservableObject {
     @Published var studyLogs: [StudyLog] = [] { didSet { stamp(\.studyLogs, oldValue, kind: "study"); scheduleSave() } }
     @Published var notes: [Note] = [] { didSet { stamp(\.notes, oldValue, kind: "note"); scheduleSave() } }
     @Published var customReminders: [CustomReminder] = [] { didSet { stamp(\.customReminders, oldValue, kind: "reminder"); scheduleSave() } }
+    /// To-do lists (a topic, project or class) holding tasks and habits by ID. See Lists.swift.
+    @Published var lists: [TaskList] = [] { didSet { stamp(\.lists, oldValue, kind: "list"); scheduleSave() } }
 
     /// Deleted records ("task|<id>" / "reflection|<id>") → when, so deletions sync too.
     private(set) var tombstones: [String: Date] = [:]
@@ -39,6 +41,7 @@ final class Store: ObservableObject {
         var studyLogs: [StudyLog]?
         var notes: [Note]?
         var customReminders: [CustomReminder]?
+        var lists: [TaskList]?
     }
 
     init(directory: URL) {
@@ -67,6 +70,7 @@ final class Store: ObservableObject {
             studyLogs = snap.studyLogs ?? []
             notes = snap.notes ?? []
             customReminders = snap.customReminders ?? []
+            lists = snap.lists ?? []
             settingsUpdatedAt = snap.settingsUpdatedAt
             isLoading = false
             correctEarlySessions()
@@ -98,7 +102,8 @@ final class Store: ObservableObject {
             let data = try encoder.encode(Snapshot(tasks: tasks, reflections: reflections, settings: settings,
                                                    tombstones: tombstones, settingsUpdatedAt: settingsUpdatedAt,
                                                    focusSessions: focusSessions, screenDays: screenDays, projects: projects,
-                                                   courses: courses, studyLogs: studyLogs, notes: notes, customReminders: customReminders))
+                                                   courses: courses, studyLogs: studyLogs, notes: notes, customReminders: customReminders,
+                                                   lists: lists))
             try data.write(to: fileURL, options: .atomic)
         } catch {
             NSLog("Cadence: save failed: %@", "\(error)")
@@ -271,6 +276,7 @@ final class Store: ObservableObject {
         pending(studyLogs, kind: "study", since: since, newer, into: &out)
         pending(notes, kind: "note", since: since, newer, into: &out)
         pending(customReminders, kind: "reminder", since: since, newer, into: &out)
+        pending(lists, kind: "list", since: since, newer, into: &out)
         for (key, when) in tombstones where newer(when) {
             let parts = key.split(separator: "|", maxSplits: 1).map(String.init)
             if parts.count == 2 { out.append(SyncChange(kind: parts[0], id: parts[1], updatedAt: when, deleted: true, data: nil)) }
@@ -293,7 +299,7 @@ final class Store: ObservableObject {
         var newReflections = reflections
         var newSettings = settings
         var newProjects = projects
-        var newCourses = courses, newLogs = studyLogs, newNotes = notes, newReminders = customReminders
+        var newCourses = courses, newLogs = studyLogs, newNotes = notes, newReminders = customReminders, newLists = lists
         for c in changes {
             switch c.kind {
             case "task":
@@ -360,6 +366,7 @@ final class Store: ObservableObject {
             case "study": merge(&newLogs, c)
             case "note": merge(&newNotes, c)
             case "reminder": merge(&newReminders, c)
+            case "list": merge(&newLists, c)
             default:
                 continue
             }
@@ -370,6 +377,7 @@ final class Store: ObservableObject {
         studyLogs = newLogs
         notes = newNotes
         customReminders = newReminders
+        lists = newLists
         reflections = newReflections.sorted { $0.createdAt > $1.createdAt }
         settings = newSettings
     }
@@ -377,6 +385,28 @@ final class Store: ObservableObject {
     // MARK: Queries
 
     func task(_ id: UUID) -> PlanTask? { tasks.first { $0.id == id } }
+
+    // MARK: Lists
+
+    /// Lists in the order they were made.
+    var activeLists: [TaskList] { lists.filter { $0.archived != true }.sorted { ($0.createdAt, $0.title) < ($1.createdAt, $1.title) } }
+    func list(_ id: UUID?) -> TaskList? { id.flatMap { i in lists.first { $0.id == i } } }
+    /// The list a task or habit is in.
+    func listOf(_ taskID: UUID) -> TaskList? { TaskList.of(taskID, in: activeLists) }
+    func upsert(_ l: TaskList) { if let i = lists.firstIndex(where: { $0.id == l.id }) { lists[i] = l } else { lists.append(l) } }
+    /// Deletes the list only: its tasks and habits stay on Today, the calendars and Habits.
+    func deleteList(_ id: UUID) { lists.removeAll { $0.id == id } }
+    /// Puts a task or habit in a list (taking it out of any other), or in none.
+    func setList(_ taskID: UUID, _ listID: UUID?) {
+        let changed = TaskList.moving(lists, task: taskID, to: listID)
+        guard !changed.isEmpty else { return }
+        var all = lists
+        for c in changed { if let i = all.firstIndex(where: { $0.id == c.id }) { all[i] = c } }
+        lists = all
+    }
+    func sections(of l: TaskList, today: Date = Date()) -> ListSections {
+        l.sections(tasks: Dictionary(tasks.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }), today: today)
+    }
 
     // MARK: Projects
 
@@ -552,6 +582,7 @@ final class Store: ObservableObject {
             tasks[i].archived = true
         } else {
             tasks.removeAll { $0.id == taskID }
+            setList(taskID, nil)
         }
     }
 

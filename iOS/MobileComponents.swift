@@ -9,6 +9,8 @@ struct MobileRow: View {
     var showDate = false
     /// In a list already grouped by day (Week), don't repeat the date on every row.
     var inDayList = false
+    /// On its own list's page: no list name, and a habit shows its streak.
+    var inList = false
     @State private var confirmDelete = false
 
     var body: some View {
@@ -66,6 +68,10 @@ struct MobileRow: View {
                     else if !occ.isResolved, let m = t.typicalMinutes { Label("~\(TaskStats.format(m))\(occ.times > 1 ? " each" : "")", systemImage: "stopwatch").accessibilityLabel("usually \(TaskStats.format(m))") }
                     if t.isPastDue { Text("Past due").foregroundStyle(.red) }
                     ForEach(t.tagList, id: \.self) { Text("#\($0)").foregroundStyle(Theme.accent) }
+                    if !inList && !inDayList, let l = model.store.listOf(t.id) {
+                        HStack(spacing: 3) { Circle().fill(l.color.color).frame(width: 6, height: 6); Text(l.title).lineLimit(1) }
+                    }
+                    if inList && t.isHabit, case let n = t.habitStats().streak, n > 0 { Label("\(n) in a row", systemImage: "flame") }
                     if t.isUrgent && t.isUntilDone && !occ.isResolved { Text("URGENT").font(.system(size: 9, weight: .heavy)).foregroundStyle(.red) }
                     if t.hasSteps {
                         let p = t.stepProgress(for: occ)
@@ -314,10 +320,13 @@ struct EditorSheet: View {
     @State private var due: Date
     @State private var confirmDelete = false
     @State private var newStep = ""
+    /// The list it's in (a topic, project or class). Lists keep the link, so it's saved with store.setList.
+    @State private var listID: UUID?
     private let isNew: Bool
 
-    init(task: PlanTask, isNew: Bool) {
+    init(task: PlanTask, isNew: Bool, listID: UUID? = nil) {
         _task = State(initialValue: task)
+        _listID = State(initialValue: listID)
         _hasTime = State(initialValue: task.timeMinutes != nil)
         _time = State(initialValue: dayAt(task.startDate, minutes: task.timeMinutes ?? 9 * 60))
         _hasDue = State(initialValue: task.dueDate != nil)
@@ -340,6 +349,12 @@ struct EditorSheet: View {
                         TextField("Tags, e.g. school reading", text: Binding(get: { task.tagList.joined(separator: " ") }, set: { v in
                             let t = PlanTask.parseTags(v); task.tags = t.isEmpty ? nil : t
                         })).textInputAutocapitalization(.never)
+                        if !store.activeLists.isEmpty {
+                            Picker("List", selection: $listID) {
+                                Text("None").tag(UUID?.none)
+                                ForEach(store.activeLists) { l in Text(l.title.isEmpty ? "Untitled list" : l.title).tag(Optional(l.id)) }
+                            }
+                        }
                     }
                     TextField("Notes", text: $task.notes, axis: .vertical).lineLimit(1...4)
                 } footer: {
@@ -716,6 +731,8 @@ struct EditorSheet: View {
             t.channels = []; t.nag = nil; t.nagEvery = nil; t.busy = false
         } else { t.bonusLimit = nil }
         store.upsert(t)
+        // Lists hold tasks and habits, not events.
+        store.setList(t.id, t.isEvent ? nil : listID)
         dismiss()
     }
 }

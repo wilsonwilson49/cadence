@@ -84,7 +84,8 @@ async function migrate() {
 }
 
 // focus: one record per focus session; screen: one screen-time summary per day per device.
-const KINDS = new Set(['task', 'reflection', 'settings', 'focus', 'screen', 'project', 'course', 'study', 'note', 'reminder']);
+// list: a to-do list (a topic, project or class) with the IDs of its tasks and habits.
+const KINDS = new Set(['task', 'reflection', 'settings', 'focus', 'screen', 'project', 'course', 'study', 'note', 'reminder', 'list']);
 
 /**
  * Applies a batch of client changes (last-writer-wins on updatedAt) and returns

@@ -47,6 +47,9 @@ struct FindView: View {
             out.append(Row(id: "t-\(t.id)", symbol: t.isEvent ? "calendar" : t.isHabit ? "arrow.triangle.2.circlepath" : "checklist",
                            title: t.title.isEmpty ? "Untitled" : t.title, sub: ([kind, when] + t.tagList.map { "#\($0)" }).joined(separator: " · ")) { model.edit(t) })
         }
+        for l in store.activeLists where has(l.title) || has(l.notes) {
+            out.append(Row(id: "l-\(l.id)", symbol: "checklist", title: l.title.isEmpty ? "Untitled list" : l.title, sub: "List") { model.openList(l.id) })
+        }
         for p in store.projects where p.archived != true && (has(p.title) || p.rows().contains { has($0.item.title) }) {
             out.append(Row(id: "p-\(p.id)", symbol: "square.stack.3d.up", title: p.title.isEmpty ? "Untitled project" : p.title, sub: "Project") {
                 model.openProjectID = p.id; model.screen = .projects
