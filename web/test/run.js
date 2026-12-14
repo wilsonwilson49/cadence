@@ -543,5 +543,23 @@ check(gtask.id === await stableUUID('gtasks:abc') && gtask.kind === 'task' && is
   check(mo.total === 31 * 1440 && mo.taken === 480 * 31 + 2100 * 31 / 7 + 520 && M5.periodDays('month', new Date(2027, 1, 3)) === 28, 'time: a month has its own number of days');
   check(M5.fmtHours(90) === '1 h 30 min' && M5.fmtHours(-120) === '2 h' && M5.fmtHours(45) === '45 min' && M5.parseHours('1,5') === 90 && M5.parseHours('0') === null && M5.parseHours('x') === null && M5.hoursText(90) === '1.5', 'time: formatting and typing hours');
 }
+// Pressure modes and onboarding (same cases as the Swift test).
+{
+  const M6 = await import('../public/js/model.js');
+  const d = structuredClone(M6.DEFAULT_SETTINGS);
+  check(M6.currentPressure(d)?.id === 'steady' && d.pressureMode === '' && d.defaultNag === 'normal', 'pressure: the defaults are Steady');
+  check(M6.PRESSURE_MODES.every(m => M6.currentPressure(M6.applyPressure(d, m.id))?.id === m.id && M6.applyPressure(d, m.id).pressureMode === m.id), 'pressure: each mode matches itself');
+  check(M6.currentPressure({ ...M6.applyPressure(d, 'firm'), nudgeIntervalMinutes: 45 }) === null, 'pressure: changed by hand is Custom');
+  check(M6.currentPressure({ ...M6.applyPressure(d, 'light'), nudgeIntervalMinutes: 90 })?.id === 'light' && M6.currentPressure({ ...d, defaultNagEvery: 30 })?.id === 'steady', 'pressure: settings that don’t apply are ignored');
+  check(M6.currentPressure({ ...M6.applyPressure(d, 'firm'), nudgeChannels: ['banner', 'notification'] })?.id === 'firm', 'pressure: channel order doesn’t matter');
+  const max = M6.applyPressure({ ...d, minReflectionWords: 40, blockedSites: ['youtube.com'], defaultUntilDone: false }, 'maximum');
+  check(max.minReflectionWords === 40 && max.blockedSites.join() === 'youtube.com' && max.defaultUntilDone === false && max.blockDuringFocus && max.defaultNag === 'pushy' && max.defaultNagEvery === 5, 'pressure: a mode changes only its own settings');
+  check([[[0, 0, 0, 0], 'light'], [[1, 1, 0, 0], 'light'], [[1, 1, 1, 0], 'steady'], [[2, 1, 1, 1], 'steady'], [[2, 2, 2, 0], 'firm'], [[2, 2, 2, 2], 'firm'], [[3, 3, 3, 0], 'maximum'], [[3, 3, 3, 3], 'maximum'], [[], 'firm']]
+    .every(([a, id]) => M6.pressureSuggestion(a) === id) && M6.PRESSURE_QUESTIONS.every(q => q.answers.length === 4), 'pressure: the questions suggest a mode');
+  const firm = M6.applyPressure(d, 'firm');
+  check(M6.nagDefaults(firm).nag === 'persistent' && M6.nagDefaults(firm).nagEvery === 10 && !M6.nagDefaults(d).nag, 'pressure: new tasks keep after you as the mode says');
+  check(!M6.nagDefaults(firm, { kind: 'event' }).nag && !M6.nagDefaults(firm, { kind: 'habit' }).nag && !M6.nagDefaults(firm, { channels: [] }).nag && !M6.nagDefaults(firm, { nag: 'strict' }).nag, 'pressure: not for events, habits, silent tasks or a level already chosen');
+  check(M6.nagLevel(M6.newTask({ title: 'x', ...M6.nagDefaults(M6.applyPressure(d, 'maximum')) })) === 'pushy', 'pressure: a new task under Maximum is Pushy');
+}
 console.log(fail ? `${fail} failed` : 'all passed');
 process.exit(fail ? 1 : 0);

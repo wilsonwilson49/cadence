@@ -7,6 +7,7 @@ import SwiftUI
 ///   -demo             seed sample tasks/reflections into an empty store
 ///   -noBlock          never hide apps or redirect browser tabs (use for every test copy)
 ///   -screen <name>    open a sidebar screen (today|week|month|todo|reflections|booking|settings)
+///   -onboarding [n]   show onboarding (at page n: 0 welcome, 1–4 questions, 5 the modes); test copies skip it otherwise
 ///   -checkin          show the check-in window
 ///   -banner           show a sample on-screen banner
 ///   -reflect          open the reflection sheet for the first open item today
@@ -123,6 +124,13 @@ enum DebugDriver {
             model.store.settings.timeTakers = Array(TimeBudget.common.prefix(4)) + [TimeTaker(name: "Tutoring", minutes: 390, per: "month")]
         }
         if let s = LaunchOptions.value("-screen"), let screen = Screen(rawValue: s) { model.screen = screen }
+        // Test copies skip onboarding (it would cover every screenshot) unless -onboarding [page] asks for it.
+        if LaunchOptions.has("-onboarding") {
+            model.store.settings.pressureMode = ""
+            model.onboardingPage = LaunchOptions.value("-onboarding").flatMap(Int.init)
+        } else if LaunchOptions.value("-dataDir") != nil && model.store.settings.pressureMode.isEmpty {
+            model.store.settings.pressureMode = PressureMode.current(model.store.settings)?.rawValue ?? "custom"
+        }
         // -exportIcons <dir> [font family]: writes the icon PNGs (mac, ios, web) in that font, then quits.
         if let i = LaunchOptions.args.firstIndex(of: "-exportIcons"), i + 1 < LaunchOptions.args.count {
             let dir = URL(fileURLWithPath: LaunchOptions.args[i + 1])

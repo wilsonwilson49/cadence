@@ -15,7 +15,11 @@ struct MobileRoot: View {
         }
         .sheet(item: $model.reflecting) { ReflectionSheet(target: $0) }
         .sheet(item: $model.editing) { t in EditorSheet(task: t, isNew: store.task(t.id) == nil) }
-        .onAppear { model.start() }
+        .fullScreenCover(isPresented: $model.onboarding) {
+            OnboardingView(retake: model.onboardingRetake, page: model.onboardingPage).environmentObject(store)
+        }
+        .onAppear { model.start(); model.checkOnboarding() }
+        .onReceive(model.sync.$lastSynced) { _ in model.checkOnboarding() }
     }
 }
 
@@ -716,6 +720,7 @@ struct SettingsScreen: View {
             } header: { Text("Today's progress ring") } footer: {
                 Text("With “what's left”, the ring starts full and empties as you check things off. With “what's done”, it fills up instead. Tapping the ring on Today also switches between them.")
             }
+            pressureSection
             Section {
                 Toggle("Morning check-in notification (8:30)", isOn: $store.settings.checkInOnLaunch)
                 Picker("Remind me about tasks without a time at", selection: $store.settings.untimedReminderMinutes) {
@@ -727,8 +732,16 @@ struct SettingsScreen: View {
             }
             Section {
                 Toggle("Keep new tasks on my list until they are done", isOn: $store.settings.defaultUntilDone)
+                Picker("Until it's checked off", selection: $store.settings.defaultNag) {
+                    ForEach(NagLevel.allCases) { l in Text(l == .normal ? "Remind me once" : l.title).tag(l.rawValue) }
+                }
+                if store.settings.defaultNag != NagLevel.normal.rawValue {
+                    Picker("Every", selection: $store.settings.defaultNagEvery) {
+                        ForEach(NagLevel.everyChoices, id: \.self) { Text("\($0) minutes").tag($0) }
+                    }
+                }
             } header: { Text("New tasks") } footer: {
-                Text("A new task is due on its day. If it is not done by then, it stays on your list every day, marked “Past due”, until you check it off or mark it “didn't do it”. Tasks you already have are not changed.")
+                Text("A new task is due on its day. If it is not done by then, it stays on your list every day, marked “Past due”, until you check it off or mark it “didn't do it”. \((NagLevel(rawValue: store.settings.defaultNag) ?? .normal).detail) Tasks you already have are not changed.")
             }
             Section {
                 Stepper("At least \(store.settings.minReflectionWords) words", value: $store.settings.minReflectionWords, in: 20...200, step: 5)
@@ -739,6 +752,35 @@ struct SettingsScreen: View {
             }
         }
         .navigationTitle("Settings")
+    }
+
+    /// How hard Cadence keeps after you: one of the pressure modes, or Custom once a setting is changed by hand.
+    private var pressureSection: some View {
+        let current = PressureMode.current(store.settings)
+        return Section {
+            Picker("Mode", selection: Binding(get: { current?.rawValue ?? "custom" }, set: { v in
+                guard let m = PressureMode(rawValue: v) else { return }
+                var s = store.settings; m.apply(to: &s); store.settings = s
+            })) {
+                ForEach(PressureMode.allCases) { Text($0.title).tag($0.rawValue) }
+                if current == nil { Text("Custom").tag("custom") }
+            }
+            .pickerStyle(.segmented)
+            VStack(alignment: .leading, spacing: 6) {
+                if let current {
+                    Text(current.who).font(.app(.callout))
+                    ForEach(current.does, id: \.self) { line in
+                        Label(line, systemImage: "checkmark").font(.app(.caption)).foregroundStyle(.secondary)
+                    }
+                } else {
+                    Text("Custom: some of these settings were changed by hand. Picking a mode sets them all again.").font(.app(.callout))
+                }
+            }
+            .padding(.vertical, 2)
+            Button("Answer the questions again") { model.retakeOnboarding() }
+        } header: { Text("Pressure") } footer: {
+            Text("How hard Cadence keeps after you. It syncs, so the Mac app and the website use the same mode. Tasks you already have are not changed.")
+        }
     }
 }
 

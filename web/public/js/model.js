@@ -998,6 +998,11 @@ export const DEFAULT_SETTINGS = {
   focusMusic: [],
   // Time management: what takes your time [{id, name, minutes, per: 'day' | 'week' | 'month'}] (see timeSummary).
   timeTakers: [],
+  // Pressure (see PRESSURE_MODES): the mode picked in onboarding or Settings, '' until one has been picked (which is
+  // what shows the onboarding), 'custom' after skipping it. New tasks keep after you as defaultNag says.
+  pressureMode: '',
+  defaultNag: 'normal',
+  defaultNagEvery: 10,
   // Project subtasks join today's list (and its progress ring) when due within this many days (0 = due today,
   // overdue included). -1 = only ones marked urgent. Urgent ones are always on.
   projectTodayDays: 0,
@@ -1554,6 +1559,79 @@ export const NAG_LEVELS = [
   ['strict', 'Strict', 'A window covers the screen and asks for a reason when you put it off, and the Mac app blocks your distracting apps and sites until the task is done.'],
 ];
 export const NAG_EVERY = [3, 5, 10, 15, 20, 30, 60];
+/** A new task's nag fields from Settings: none for a silent task, an event, a habit or a bonus task. Same as
+ *  PlanTask.applyNagDefault. */
+export function nagDefaults(s, t = {}) {
+  const level = s?.defaultNag;
+  if (!['persistent', 'pushy', 'strict'].includes(level) || t.nag || isEvent(t) || isBonus(t) || isHabit(t)) return {};
+  if (t.channels && !t.channels.length) return {};
+  return { nag: level, nagEvery: Math.max(1, Number(s.defaultNagEvery) || 10) };
+}
+
+// ---------- pressure ----------
+// How hard Cadence keeps after you. Onboarding asks four questions about how often you put things off and suggests
+// one of four modes; Settings › Pressure changes it later. A mode is a set of ordinary settings, so changing any of
+// them afterwards makes it "Custom". Same modes, wording and questions as Pressure.swift.
+export const PRESSURE_MODES = [
+  { id: 'light', title: 'Light', level: 0,
+    who: 'For people who rarely put things off and want Cadence to stay quiet.',
+    does: ['Task reminders come once, as a notification.', 'There is no checklist reminder while you use your computer.',
+      'A check-in opens when Cadence starts, only if something is left.', 'New tasks remind you once and then leave it to you.'],
+    preset: { nudgeEnabled: false, nudgeIntervalMinutes: 60, nudgeChannels: ['notification'], nudgeOnlyWhenIncomplete: true,
+      checkInOnLaunch: true, checkInOnWake: false, checkInOnUnlock: false, checkInOnlyWhenIncomplete: true, checkInChannels: ['checkIn'],
+      defaultChannels: ['notification'], defaultNag: 'normal', defaultNagEvery: 10, blockDuringFocus: false } },
+  { id: 'steady', title: 'Steady', level: 1,
+    who: 'For people who sometimes put things off. These are Cadence’s usual settings.',
+    does: ['Task reminders come as a notification and an on-screen banner.', 'A checklist reminder comes every 30 minutes while something is left.',
+      'A check-in opens when you start, wake or unlock your computer.', 'New tasks remind you once and then leave it to you.'],
+    preset: { nudgeEnabled: true, nudgeIntervalMinutes: 30, nudgeChannels: ['notification', 'banner'], nudgeOnlyWhenIncomplete: true,
+      checkInOnLaunch: true, checkInOnWake: true, checkInOnUnlock: true, checkInOnlyWhenIncomplete: false, checkInChannels: ['checkIn', 'sound'],
+      defaultChannels: ['notification', 'banner'], defaultNag: 'normal', defaultNagEvery: 10, blockDuringFocus: false } },
+  { id: 'firm', title: 'Firm', level: 2,
+    who: 'For people who often put things off and find reminders easy to ignore.',
+    does: ['Task reminders come as a notification, a banner and a sound.', 'A checklist reminder comes every 20 minutes while something is left.',
+      'A check-in opens when you start, wake or unlock your computer.', 'New tasks remind you again every 10 minutes until they are checked off (Persistent).'],
+    preset: { nudgeEnabled: true, nudgeIntervalMinutes: 20, nudgeChannels: ['notification', 'banner'], nudgeOnlyWhenIncomplete: true,
+      checkInOnLaunch: true, checkInOnWake: true, checkInOnUnlock: true, checkInOnlyWhenIncomplete: false, checkInChannels: ['checkIn', 'sound'],
+      defaultChannels: ['notification', 'banner', 'sound'], defaultNag: 'persistent', defaultNagEvery: 10, blockDuringFocus: false } },
+  { id: 'maximum', title: 'Maximum', level: 3,
+    who: 'For people who put off most things and need reminders they can’t brush aside.',
+    does: ['Task reminders come as a notification, a banner and a sound.', 'A checklist reminder comes every 15 minutes, with a sound, while something is left.',
+      'A check-in opens when you start, wake or unlock your computer.', 'New tasks open a window in the middle of the screen every 5 minutes until they are checked off (Pushy).',
+      'On the Mac, your distracting apps and sites are blocked during focus and study sessions.'],
+    preset: { nudgeEnabled: true, nudgeIntervalMinutes: 15, nudgeChannels: ['notification', 'banner', 'sound'], nudgeOnlyWhenIncomplete: true,
+      checkInOnLaunch: true, checkInOnWake: true, checkInOnUnlock: true, checkInOnlyWhenIncomplete: false, checkInChannels: ['checkIn', 'sound'],
+      defaultChannels: ['notification', 'banner', 'sound'], defaultNag: 'pushy', defaultNagEvery: 5, blockDuringFocus: true } },
+];
+export const pressureMode = id => PRESSURE_MODES.find(m => m.id === id) || null;
+/** What a mode decides, leaving out what doesn't matter: how often and how a nudge comes when nudges are off, and how
+ *  often a task keeps after you when it doesn't. */
+function pressureSignature(s) {
+  const set = c => [...new Set(c || [])].sort().join(',');
+  const nag = ['persistent', 'pushy', 'strict'].includes(s.defaultNag) ? s.defaultNag : 'normal';
+  return [String(!!s.nudgeEnabled), s.nudgeEnabled ? `${s.nudgeIntervalMinutes} ${set(s.nudgeChannels)} ${!!s.nudgeOnlyWhenIncomplete}` : '',
+    `${!!s.checkInOnLaunch} ${!!s.checkInOnWake} ${!!s.checkInOnUnlock} ${!!s.checkInOnlyWhenIncomplete} ${set(s.checkInChannels)}`,
+    set(s.defaultChannels), nag, nag === 'normal' ? '' : String(s.defaultNagEvery), String(!!s.blockDuringFocus)].join('|');
+}
+/** The settings with a mode applied (and remembered as picked). Tasks you already have are not changed. */
+export const applyPressure = (s, id) => ({ ...s, ...structuredClone(pressureMode(id).preset), pressureMode: id });
+/** The mode the settings match now, or null if some of them were changed by hand ("Custom"). */
+export const currentPressure = s => PRESSURE_MODES.find(m => pressureSignature(applyPressure(s, m.id)) === pressureSignature(s)) || null;
+
+/** The onboarding questions. Each answer counts 0 to 3 (the first is the least prone to putting things off). */
+export const PRESSURE_QUESTIONS = [
+  { text: 'When something is due in a week, when do you usually start it?',
+    answers: ['Within a day or two', 'A few days before it’s due', 'The day before', 'The night before, or after it’s due'] },
+  { text: 'How often do you put off something you planned to do that day?', answers: ['Rarely', 'Sometimes', 'Often', 'Almost every day'] },
+  { text: 'When a reminder goes off while you’re busy with something else, what usually happens?',
+    answers: ['I do the task soon after', 'I get to it later that day', 'I forget about it until much later', 'I dismiss it and carry on'] },
+  { text: 'Once you start scrolling, watching videos or gaming, how hard is it to stop?', answers: ['Easy', 'Usually fine', 'Hard', 'Very hard'] },
+];
+/** 0–2 Light, 3–5 Steady, 6–8 Firm, 9–12 Maximum. Unanswered questions count as the middle (1.5). */
+export function pressureSuggestion(answers = []) {
+  const total = PRESSURE_QUESTIONS.reduce((n, _, i) => n + (Number.isInteger(answers[i]) ? answers[i] : 1.5), 0);
+  return total < 3 ? 'light' : total < 6 ? 'steady' : total < 9 ? 'firm' : 'maximum';
+}
 /** An optional task never keeps after you. */
 export const nagLevel = t => (!isOptional(t) && ['persistent', 'pushy', 'strict'].includes(t?.nag) ? t.nag : 'normal');
 export const nagMinutes = t => Math.max(1, Number(t?.nagEvery) || 10);

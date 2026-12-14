@@ -80,6 +80,11 @@ struct RootView: View {
             TaskEditor(task: task, isNew: store.task(task.id) == nil)
         }
         .sheet(isPresented: $model.finding) { FindView() }
+        .sheet(isPresented: $model.onboarding) {
+            OnboardingView(retake: model.onboardingRetake, page: model.onboardingPage).environmentObject(store)
+        }
+        .onAppear { model.checkOnboarding() }
+        .onReceive(model.sync.$lastSynced) { _ in model.checkOnboarding() }
         .background { Button("") { model.finding.toggle() }.keyboardShortcut("k", modifiers: .command).hidden() }
     }
 

@@ -132,6 +132,7 @@ function render() {
     if (el) { el.focus(); if (sel) try { el.setSelectionRange(...sel); } catch { /* not a text input */ } }
   }
   if (ui.modal && ['checkin', 'detail'].includes(ui.modal.type) && !ui.modal.reflecting) renderModal();
+  maybeOnboard();
 }
 
 // Sidebar sections fold (click the heading) and can be hidden (Settings › Sidebar). Both stay on this device.
@@ -1863,6 +1864,15 @@ function settingsView() {
       <div class="srow"><div class="small muted" style="font-family:var(--sans)">The quick brown fox jumps over the lazy dog. 0123456789</div></div>
     </div></div>
 
+    <div><h3>Pressure</h3><div class="card">${(() => {
+      const cur = M.currentPressure(s);
+      return `<div class="srow" style="flex-wrap:wrap"><div class="grow">How hard Cadence keeps after you<div class="small muted">A mode sets the checklist reminder, the check-in, how task reminders alert you, how new tasks keep after you and blocking during focus. Each of those can still be changed below. Tasks you already have are not changed.</div></div>
+        <div class="seg" role="group" aria-label="Pressure mode">${M.PRESSURE_MODES.map(x => `<button type="button" class="${cur?.id === x.id ? 'on' : ''}" data-act="pressure-set" data-mode="${x.id}">${x.title}</button>`).join('')}${cur ? '' : '<button type="button" class="on" disabled>Custom</button>'}</div></div>
+      <div class="srow"><div class="grow">${cur ? `<div class="row" style="gap:10px;align-items:flex-start">${pressureMeter(cur.level)}<div class="grow">${esc(cur.who)}${pressureDoes(cur)}</div></div>`
+        : '<div>Custom: some of the settings below were changed by hand. Picking a mode sets them all again.</div>'}</div></div>
+      <div class="srow"><button type="button" class="btn" data-act="pressure-retake">Answer the questions again</button></div>`;
+    })()}</div></div>
+
     <div><h3>Tough love</h3><div class="card">
       <div class="srow"><div class="grow">For things you’d rather put off<div class="small muted">In a task’s editor, set <b>Persistent</b>, <b>Pushy</b> or <b>Strict</b> and it keeps reminding you until it is checked off. Strict covers the screen and asks for a reason when you put it off.</div></div></div>
       <div class="srow">${tog('blockDuringFocus', 'Block distracting apps and sites during focus and study sessions (Mac app)', s.blockDuringFocus)}</div>
@@ -1931,6 +1941,9 @@ function settingsView() {
 
     <div><h3>New tasks</h3><div class="card">
       <div class="srow">${tog('defaultUntilDone', 'Keep new tasks on my list until they are done', s.defaultUntilDone !== false)}</div>
+      <div class="srow"><span>Until a new task is checked off</span>${sel('defaultNag', M.NAG_LEVELS.map(([v, l]) => [v, v === 'normal' ? 'Remind me once' : l]), s.defaultNag || 'normal')}</div>
+      ${s.defaultNag && s.defaultNag !== 'normal' ? `<div class="srow"><span>Every</span>${sel('defaultNagEvery', M.NAG_EVERY.map(n => [n, `${n} minutes`]), s.defaultNagEvery || 10)}</div>` : ''}
+      <div class="small muted" style="padding-top:6px">${esc((M.NAG_LEVELS.find(x => x[0] === (s.defaultNag || 'normal')) || M.NAG_LEVELS[0])[2])} Each task can still be set differently in its editor.</div>
       <div class="small muted" style="padding-bottom:8px">A new task is due on its day. If it is not done by then, it stays on your list every day, marked “Past due”, until you check it off or mark it “didn’t do it”. You can change this for each task when you make it. Tasks you already have are not changed.</div>
     </div></div>
 
@@ -2070,6 +2083,7 @@ function renderModal() {
       <button class="btn" data-act="google-hide">Hide in Cadence</button>
       <button class="btn primary" style="background:var(--red)" data-act="google-delete" ${m.working ? 'disabled' : ''}>${m.working ? 'Deleting…' : 'Delete from Google too'}</button></div></div>`;
   else if (m.type === 'nag') html = nagDialog(m);
+  else if (m.type === 'onboarding') html = onboardingDialog(m);
   else if (m.type === 'pj-keys') html = `<div class="dialog sm"><div class="body"><h2>Keyboard shortcuts</h2>
       <table class="keys">${PROJECT_KEYS.map(([k, v]) => `<tr><td><kbd>${esc(k)}</kbd></td><td class="muted">${esc(v)}</td></tr>`).join('')}</table>
       <div class="small muted" style="margin-top:10px">None of these are required: the + boxes add subtasks, the bar above the list changes the picked rows, and each row has its own buttons. On Windows, use Ctrl in place of ⌘.</div></div>
@@ -2103,6 +2117,54 @@ function renderModal() {
   animateRings();
   const focus = root.querySelector('[autofocus]');
   if (focus) setTimeout(() => focus.focus(), 0);
+}
+
+// ---------- Onboarding: how often you put things off, then the pressure mode that suits you ----------
+// Shown once, until a pressure mode has been picked on any device (settings.pressureMode), and only after the first
+// sync so a mode picked elsewhere arrives first. Settings › Pressure opens it again. Same pages as OnboardingView in
+// the Mac and iPhone apps.
+/** Four bars, filled up to a mode's level (Light 1 … Maximum 4). */
+const pressureMeter = level => `<span class="pmeter" aria-hidden="true">${[0, 1, 2, 3].map(i => `<i class="${i <= level ? 'on' : ''}"></i>`).join('')}</span>`;
+const pressureDoes = x => `<span class="ob-does">${x.does.map(d => `<span>${esc(d)}</span>`).join('')}</span>`;
+
+function maybeOnboard() {
+  if (!store.user || !booted || !store.syncState.lastSynced) return;
+  const m = ui.modal;
+  // Picked on another device while this one waited on the welcome page: nothing to ask any more.
+  if (m?.type === 'onboarding' && !m.retake && m.page === 0 && store.settings.pressureMode) { closeModal(); return; }
+  if (m || store.settings.pressureMode || ui.onboardShown) return;
+  ui.onboardShown = true;
+  openModal({ type: 'onboarding', page: 0, answers: [], picked: null, locked: true });
+}
+const openOnboarding = () => openModal({ type: 'onboarding', page: 1, answers: [], picked: null, retake: true });
+
+function onboardingDialog(m) {
+  const qs = M.PRESSURE_QUESTIONS, n = qs.length, p = m.page, sug = M.pressureSuggestion(m.answers), choice = m.picked || sug;
+  const progress = p > 0 ? `<div class="ob-progress">${Array.from({ length: n + 1 }, (_, i) => `<span class="${i < p ? 'on' : ''}"></span>`).join('')}</div>` : '';
+  let body, next;
+  if (p === 0) {
+    body = `<span class="ob-icon">${ic('gauge')}</span><h2 class="ob-title">Welcome to Cadence</h2>
+      <div>Cadence keeps your tasks, calendar, focus sessions and habits in one place, and reminds you about them.</div>
+      <div class="muted">First, four questions about how you work. Your answers decide how often Cadence reminds you and how hard it keeps after you when you put something off.</div>
+      <div class="small muted">You can change this at any time in Settings › Pressure.</div>`;
+    next = '<button type="button" class="btn primary" data-act="ob-next" autofocus>Start</button>';
+  } else if (p <= n) {
+    const q = qs[p - 1], a = m.answers[p - 1];
+    body = `<div class="small muted">Question ${p} of ${n}</div><h2 class="ob-title">${esc(q.text)}</h2>
+      <div class="ob-list" role="radiogroup" aria-label="${esc(q.text)}">${q.answers.map((t, i) => `<button type="button" class="ob-opt ${a === i ? 'on' : ''}" role="radio" aria-checked="${a === i}" data-act="ob-answer" data-i="${i}"><span class="ob-radio"></span><span>${esc(t)}</span></button>`).join('')}</div>`;
+    next = `<button type="button" class="btn primary" data-act="ob-next" ${Number.isInteger(a) ? '' : 'disabled'}>Next</button>`;
+  } else {
+    body = `<div class="small muted">Your pressure mode</div><h2 class="ob-title">Based on your answers, ${M.pressureMode(sug).title} suits you best.</h2>
+      <div class="small muted">You can pick a different one. Each says what it does.</div>
+      <div class="ob-list" role="radiogroup" aria-label="Pressure mode">${M.PRESSURE_MODES.map(x => `<button type="button" class="ob-opt mode ${x.id === choice ? 'on' : ''}" role="radio" aria-checked="${x.id === choice}" data-act="ob-pick" data-mode="${x.id}">
+        <span class="ob-head">${pressureMeter(x.level)}<span class="grow"><b>${x.title}</b>${x.id === sug ? '<span class="ob-tag">Suggested</span>' : ''}<span class="small muted ob-who">${esc(x.who)}</span></span><span class="ob-radio"></span></span>
+        ${x.id === choice ? pressureDoes(x) : ''}</button>`).join('')}</div>
+      <div class="small muted">Tasks you already have are not changed. You can switch modes, or change any of these settings, at any time in Settings › Pressure.</div>`;
+    next = `<button type="button" class="btn primary" data-act="ob-finish">Use ${M.pressureMode(choice).title}</button>`;
+  }
+  const back = p === 0 ? '<button type="button" class="btn ghost" data-act="ob-skip">Skip for now</button>'
+    : `<button type="button" class="btn ghost" data-act="ob-back">${m.retake && p === 1 ? 'Cancel' : 'Back'}</button>`;
+  return `<div class="dialog onboarding" role="dialog" aria-label="Pressure mode">${progress}<div class="body">${body}</div><div class="foot">${back}<span class="grow"></span>${next}</div></div>`;
 }
 
 const PROMPTS = ['What went well, and why?', 'What got in the way or felt harder than expected?', 'What will you do differently next time?',
@@ -3226,8 +3288,9 @@ function quickHint() {
   el.innerHTML = p?.parts.length ? `${ic('check')} ${esc(p.title || v)} · ${esc(p.parts.join(' · '))}`
     : 'Type a day (tomorrow, friday, dec 5), a time (3pm), a length (for 45m), a priority (!1 to !5, 1 the highest), how many times (x3), tags (#school), “optional” or “someday” (no deadline), and they are filled in.';
 }
-/** A new task for `day` stays on the list until it's done, unless that's turned off in Settings. */
-const taskDefaults = (day = new Date()) => (store.settings.defaultUntilDone === false ? {} : M.untilDoneFrom(day));
+/** A new task for `day` stays on the list until it's done, unless that's turned off in Settings, and keeps after you
+ *  as the pressure mode says (Settings › New tasks). */
+const taskDefaults = (day = new Date()) => ({ ...(store.settings.defaultUntilDone === false ? {} : M.untilDoneFrom(day)), ...M.nagDefaults(store.settings) });
 function newTaskAt(day, minutes) {
   openEditor(M.newTask({ ...taskDefaults(day), busy: false, startDate: M.iso(M.startOfDay(day)), ...(minutes != null ? { timeMinutes: minutes } : {}), channels: [...store.settings.defaultChannels] }), true);
 }
@@ -4105,6 +4168,24 @@ function customRemindersView() {
 const remNew = over => { const r = store.upsertCustomReminder(M.newCustomReminder(over)); ui.remSel = r.id; render(); };
 
 const actions = {
+  'ob-next': () => { ui.modal.page++; renderModal(); },
+  'ob-back': () => { const m = ui.modal; if (m.retake && m.page === 1) closeModal(); else { m.page--; renderModal(); } },
+  'ob-answer': el => {
+    const m = ui.modal, p = m.page;
+    m.answers[p - 1] = Number(el.dataset.i); renderModal();
+    // On to the next page a moment later, so the pick shows first.
+    setTimeout(() => { if (ui.modal === m && m.page === p) { m.page++; renderModal(); } }, 180);
+  },
+  'ob-pick': el => { ui.modal.picked = el.dataset.mode; renderModal(); },
+  'ob-finish': () => {
+    const m = ui.modal, id = m.picked || M.pressureSuggestion(m.answers);
+    store.updateSettings(M.applyPressure(store.settings, id));
+    closeModal();
+    toast(`Pressure: ${M.pressureMode(id).title}. You can change it in Settings.`);
+  },
+  'ob-skip': () => { store.updateSettings({ pressureMode: M.currentPressure(store.settings)?.id || 'custom' }); closeModal(); },
+  'pressure-set': el => { store.updateSettings(M.applyPressure(store.settings, el.dataset.mode)); },
+  'pressure-retake': () => openOnboarding(),
   'time-period': el => { store.setDevice('timePeriod', el.dataset.p); render(); },
   'tt-remove': el => { const before = timeTakers(); setTimeTakers(before.filter(t => t.id !== el.dataset.id)); toast('Removed', { icon: 'trash', undo: () => setTimeTakers(before) }); },
   'tt-common': el => { const c = M.COMMON_TIME_TAKERS.find(x => x.name === el.dataset.name); if (c) setTimeTakers([...timeTakers(), { ...c, id: M.uuid() }]); },
@@ -4368,6 +4449,9 @@ const actions = {
     // A new task starts out kept until it's done (the default); the other kinds don't.
     if (m.isNew && k !== 'task' && d.mode === 'untilDone' && !M.isCycle(d)) delete d.mode;
     if (m.isNew && k === 'task' && !d.mode && store.settings.defaultUntilDone !== false) { d.mode = 'untilDone'; m.hasDue = true; m.dueDate = m.date; }
+    // How new tasks keep after you (the pressure mode) is for tasks only.
+    if (m.isNew && k !== 'task' && d.nag && d.nag === store.settings.defaultNag) { delete d.nag; delete d.nagEvery; }
+    if (m.isNew && k === 'task') Object.assign(d, M.nagDefaults(store.settings, d));
     if (k === 'event' || k === 'bonus') delete d.times;
     if (k === 'habit') {
       // Habits repeat; they start out daily and as building something new.
@@ -4677,7 +4761,7 @@ const actions = {
     readEditorInputs();
     const id = ui.modal.draft.id;
     await saveEditor();
-    if (!ui.modal) openEditor(M.newTask({ after: id, ...(store.settings.defaultUntilDone === false ? {} : { mode: 'untilDone' }) }), true);
+    if (!ui.modal) openEditor(M.newTask({ after: id, ...(store.settings.defaultUntilDone === false ? {} : { mode: 'untilDone' }), ...M.nagDefaults(store.settings) }), true);
   },
   'edit-times': el => {
     readEditorInputs();

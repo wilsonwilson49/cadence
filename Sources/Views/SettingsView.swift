@@ -44,6 +44,7 @@ struct SettingsView: View {
         Form {
             appearanceSection
             syncSection
+            pressureSection
             notificationsSection
             ringSection
             sidebarSection
@@ -421,10 +422,48 @@ struct SettingsView: View {
         }
     }
 
+    /// How hard Cadence keeps after you: one of the pressure modes, or Custom once a setting below is changed by hand.
+    private var pressureSection: some View {
+        Section {
+            let current = PressureMode.current(store.settings)
+            Picker("Mode", selection: Binding(get: { current?.rawValue ?? "custom" }, set: { v in
+                guard let m = PressureMode(rawValue: v) else { return }
+                var s = store.settings; m.apply(to: &s); store.settings = s
+            })) {
+                ForEach(PressureMode.allCases) { Text($0.title).tag($0.rawValue) }
+                if current == nil { Text("Custom").tag("custom") }
+            }
+            .pickerStyle(.segmented)
+            VStack(alignment: .leading, spacing: 4) {
+                if let current {
+                    Text(current.who).font(.app(.callout))
+                    ForEach(current.does, id: \.self) { line in
+                        Label(line, systemImage: "checkmark").font(.app(.caption)).foregroundStyle(.secondary)
+                    }
+                } else {
+                    Text("Custom: some of the settings below were changed by hand. Picking a mode sets them all again.").font(.app(.callout))
+                }
+            }
+            Button("Answer the questions again…") { model.retakeOnboarding() }
+        } header: { Text("Pressure") } footer: {
+            Text("How hard Cadence keeps after you. A mode sets the checklist reminder, the check-in, how task reminders alert you, how new tasks keep after you and blocking during focus. Each of those can still be changed below. Tasks you already have are not changed.")
+        }
+    }
+
     private var newTaskSection: some View {
         Section {
             Toggle("Keep new tasks on my list until they are done", isOn: $store.settings.defaultUntilDone)
             Text("A new task is due on its day. If it is not done by then, it stays on your list every day, marked “Past due”, until you check it off or mark it “didn't do it”. You can change this for each task when you make it. Tasks you already have are not changed.")
+                .font(.app(.caption)).foregroundStyle(.secondary)
+            Picker("Until a new task is checked off", selection: $store.settings.defaultNag) {
+                ForEach(NagLevel.allCases) { l in Text(l == .normal ? "Remind me once" : l.title).tag(l.rawValue) }
+            }
+            if store.settings.defaultNag != NagLevel.normal.rawValue {
+                Picker("Every", selection: $store.settings.defaultNagEvery) {
+                    ForEach(NagLevel.everyChoices, id: \.self) { Text("\($0) minutes").tag($0) }
+                }
+            }
+            Text((NagLevel(rawValue: store.settings.defaultNag) ?? .normal).detail + " Each task can still be set differently in its editor.")
                 .font(.app(.caption)).foregroundStyle(.secondary)
         } header: {
             Text("New tasks")

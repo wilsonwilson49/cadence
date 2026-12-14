@@ -27,11 +27,21 @@ extension PlanTask {
         guard isUntilDone, !isCycle, after == nil || armedAt != nil, !recurrence.isRepeating, let due = dueDate else { return false }
         return due.startOfDay == startDate.startOfDay
     }
-    /// Makes a new task that kind, unless it's turned off in Settings.
+    /// Makes a new task that kind, unless it's turned off in Settings, and has it keep after you as the pressure
+    /// mode says (Settings › New tasks).
     mutating func applyDefaults(_ settings: AppSettings) {
-        guard settings.defaultUntilDone, !isEvent, !isBonus, !isHabit else { return }
+        guard !isEvent, !isBonus, !isHabit else { return }
+        applyNagDefault(settings)
+        guard settings.defaultUntilDone else { return }
         mode = "untilDone"
         dueDate = after == nil ? startDate.startOfDay : nil
+    }
+    /// A new task's nag level from Settings (a silent task, an event, a habit or a bonus task keeps quiet).
+    mutating func applyNagDefault(_ settings: AppSettings) {
+        guard nag == nil, !channels.isEmpty, !isEvent, !isBonus, !isHabit,
+              let level = NagLevel(rawValue: settings.defaultNag), level != .normal else { return }
+        nag = level.rawValue
+        nagEvery = max(1, settings.defaultNagEvery)
     }
     func withDefaults(_ settings: AppSettings) -> PlanTask { var t = self; t.applyDefaults(settings); return t }
 }

@@ -554,6 +554,12 @@ struct AppSettings: Codable {
     var defaultUntilDone = true
     /// Time management: what takes your time each day, week or month (see TimeBudget).
     var timeTakers: [TimeTaker] = []
+    /// The pressure mode picked in onboarding or Settings (see PressureMode); "" until one has been picked, which is
+    /// what shows the onboarding. "custom" after skipping it.
+    var pressureMode = ""
+    /// How new tasks keep after you: a NagLevel raw value, and how often in minutes (see PlanTask.applyDefaults).
+    var defaultNag = "normal"
+    var defaultNagEvery = 10
 
     init() {}
 
@@ -599,6 +605,9 @@ struct AppSettings: Codable {
         syncGoogleTasks = c.value(.syncGoogleTasks, d.syncGoogleTasks)
         defaultUntilDone = c.value(.defaultUntilDone, d.defaultUntilDone)
         timeTakers = c.value(.timeTakers, d.timeTakers)
+        pressureMode = c.value(.pressureMode, d.pressureMode)
+        defaultNag = c.value(.defaultNag, d.defaultNag)
+        defaultNagEvery = max(1, c.value(.defaultNagEvery, d.defaultNagEvery))
     }
 }
 
@@ -642,6 +651,9 @@ struct SyncedSettings: Codable, Equatable {
     var syncGoogleTasks: Bool
     var defaultUntilDone: Bool
     var timeTakers: [TimeTaker]
+    var pressureMode: String
+    var defaultNag: String
+    var defaultNagEvery: Int
 
     init(_ s: AppSettings) {
         nudgeEnabled = s.nudgeEnabled; nudgeIntervalMinutes = s.nudgeIntervalMinutes
@@ -662,6 +674,7 @@ struct SyncedSettings: Codable, Equatable {
         focusMinutes = s.focusMinutes; focusLengths = s.focusLengths; projectTodayDays = s.projectTodayDays; ringShowsLeft = s.ringShowsLeft; syncGoogleTasks = s.syncGoogleTasks
         defaultUntilDone = s.defaultUntilDone
         timeTakers = s.timeTakers
+        pressureMode = s.pressureMode; defaultNag = s.defaultNag; defaultNagEvery = s.defaultNagEvery
     }
 
     init(from decoder: Decoder) throws {
@@ -701,6 +714,9 @@ struct SyncedSettings: Codable, Equatable {
         syncGoogleTasks = c.value(.syncGoogleTasks, syncGoogleTasks)
         defaultUntilDone = c.value(.defaultUntilDone, defaultUntilDone)
         timeTakers = c.value(.timeTakers, timeTakers)
+        pressureMode = c.value(.pressureMode, pressureMode)
+        defaultNag = c.value(.defaultNag, defaultNag)
+        defaultNagEvery = max(1, c.value(.defaultNagEvery, defaultNagEvery))
     }
 
     func apply(to s: inout AppSettings) {
@@ -722,6 +738,7 @@ struct SyncedSettings: Codable, Equatable {
         s.focusMinutes = focusMinutes; s.focusLengths = focusLengths; s.projectTodayDays = projectTodayDays; s.ringShowsLeft = ringShowsLeft; s.syncGoogleTasks = syncGoogleTasks
         s.defaultUntilDone = defaultUntilDone
         s.timeTakers = timeTakers
+        s.pressureMode = pressureMode; s.defaultNag = defaultNag; s.defaultNagEvery = defaultNagEvery
     }
 }
 

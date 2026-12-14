@@ -100,6 +100,10 @@ final class AppModel: ObservableObject {
     @Published var editingTask: PlanTask?
     /// The project open on the Projects screen (nil = the list of projects).
     @Published var openProjectID: UUID?
+    /// Onboarding (OnboardingView) is open; `onboardingRetake` when it was opened from Settings › Pressure.
+    @Published var onboarding = false
+    var onboardingRetake = false
+    var onboardingPage: Int?
 
     private init() {
         store = Store(directory: LaunchOptions.dataDirectory)
@@ -141,7 +145,8 @@ final class AppModel: ObservableObject {
         // A copy that just took over from another opens the window, since you were using it.
         let quiet = LaunchOptions.has("-background") || (AppDelegate.launchedAtLogin && StayRunning.dockMode != .always)
         if StayRunning.tookOver || !quiet { windows.showMain() } else { windows.updateDockIcon() }
-        if store.settings.checkInOnLaunch && !LaunchOptions.has("-noCheckIn") {
+        // (Not the first time: onboarding comes first.)
+        if store.settings.checkInOnLaunch && !store.settings.pressureMode.isEmpty && !LaunchOptions.has("-noCheckIn") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.engine.triggerCheckIn(reason: .launch) }
         }
         #if DEBUG
@@ -150,6 +155,22 @@ final class AppModel: ObservableObject {
     }
 
     // MARK: Actions used across views
+
+    /// Opens onboarding once, until a pressure mode has been picked on any device. When signed in it waits for the
+    /// first sync, so a mode picked on another device arrives first.
+    func checkOnboarding() {
+        guard !onboarding, store.settings.pressureMode.isEmpty, !LaunchOptions.has("-noOnboarding") else { return }
+        guard !sync.isSignedIn || sync.lastSynced != nil else { return }
+        onboardingRetake = false
+        onboarding = true
+    }
+
+    /// The onboarding questions again, from Settings › Pressure.
+    func retakeOnboarding() {
+        onboardingRetake = true; onboardingPage = nil
+        onboarding = true
+        windows.showMain()
+    }
 
     func newTask(on day: Date = Date(), minutes: Int? = nil) {
         editingTask = PlanTask(title: "", startDate: day.startOfDay, timeMinutes: minutes,

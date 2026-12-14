@@ -576,6 +576,8 @@ struct EditorSheet: View {
         if k == "event" { task.mode = nil; if !hasTime { hasTime = true }; task.busy = true }
         // A new task starts out kept until it's done (the default); the other kinds don't.
         if isNew && k != "task" && task.isUntilDone && !task.isCycle { task.mode = nil }
+        // How new tasks keep after you (the pressure mode) is for tasks only.
+        if isNew && k != "task" && task.nag == store.settings.defaultNag { task.nag = nil; task.nagEvery = nil }
         if k == "event" || k == "bonus" { task.times = nil }
         if k == "habit" {
             if !task.recurrence.isRepeating { task.recurrence.frequency = .daily }
@@ -587,6 +589,7 @@ struct EditorSheet: View {
             if task.recurrence.isRepeating { task.recurrence = Recurrence() }
             if task.isLongTerm { task.mode = nil }
             if isNew && task.mode == nil && store.settings.defaultUntilDone { task.mode = "untilDone"; hasDue = true; due = task.startDate.startOfDay }
+            if isNew { task.applyNagDefault(store.settings) }
             task.busy = false
         }
     }

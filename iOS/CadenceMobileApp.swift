@@ -64,6 +64,10 @@ final class MobileModel: ObservableObject {
     @Published var reflecting: ReflectTarget?
     @Published var editing: PlanTask?
     @Published var notificationsAllowed = false
+    /// Onboarding (OnboardingView) is open; `onboardingRetake` when it was opened from Settings › Pressure.
+    @Published var onboarding = false
+    var onboardingRetake = false
+    var onboardingPage: Int?
 
     private var cancellables = Set<AnyCancellable>()
     private var started = false
@@ -75,6 +79,17 @@ final class MobileModel: ObservableObject {
         study = MobileStudy(store: store)
         focus.model = nil
     }
+
+    /// Opens onboarding once, until a pressure mode has been picked on any device. When signed in it waits for the
+    /// first sync, so a mode picked on another device arrives first.
+    func checkOnboarding() {
+        guard !onboarding, store.settings.pressureMode.isEmpty, !LaunchOptions.has("-noOnboarding") else { return }
+        guard !sync.isSignedIn || sync.lastSynced != nil else { return }
+        onboardingRetake = false
+        onboarding = true
+    }
+
+    func retakeOnboarding() { onboardingRetake = true; onboardingPage = nil; onboarding = true }
 
     func start() {
         guard !started else { return }
@@ -95,6 +110,13 @@ final class MobileModel: ObservableObject {
         }
         if LaunchOptions.has("-demo") && store.projects.isEmpty { store.projects = [Project.demo()] }
         if LaunchOptions.has("-demo") && store.courses.isEmpty { store.courses = Course.demo() }
+        // Test runs skip onboarding unless -onboarding [page] asks for it.
+        if LaunchOptions.has("-onboarding") {
+            store.settings.pressureMode = ""
+            onboardingPage = LaunchOptions.value("-onboarding").flatMap(Int.init)
+        } else if LaunchOptions.has("-demo") && store.settings.pressureMode.isEmpty {
+            store.settings.pressureMode = PressureMode.current(store.settings)?.rawValue ?? "custom"
+        }
         if LaunchOptions.has("-demo") && store.notes.isEmpty { store.notes = [Note(title: "Chem test topics", body: "Moles and molar mass\nLimiting reagent\nPercent yield")] }
         if let t = LaunchOptions.value("-tab").flatMap(Int.init) { tab = t }
         if let what = LaunchOptions.value("-open") {
