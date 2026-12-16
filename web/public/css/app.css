@@ -692,6 +692,7 @@ main.enter > * { animation: rise .26s cubic-bezier(.2, .8, .2, 1) both; }
 .st-app.dis .st-track > div { background: var(--red); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip-x { display: inline-flex; align-items: center; gap: 4px; padding: 3px 4px 3px 10px; border-radius: 3px; background: color-mix(in srgb, var(--accent) 12%, transparent); font-size: 13px; }
+.chip-x.allowed { background: color-mix(in srgb, var(--green) 14%, transparent); }
 .chip-x button { border: 0; background: none; cursor: pointer; color: var(--muted); display: inline-flex; padding: 2px; }
 
 /* ---------- Habit tracker grid ---------- */

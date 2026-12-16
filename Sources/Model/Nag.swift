@@ -17,7 +17,7 @@ enum NagLevel: String, CaseIterable, Identifiable {
         case .normal: return "One reminder at the times you choose."
         case .persistent: return "The reminder comes back every few minutes until the task is checked off."
         case .pushy: return "A window opens in the middle of the screen, again and again."
-        case .strict: return "A window covers the screen and asks for a reason when you put it off, and the Mac blocks your distracting apps and sites until the task is done."
+        case .strict: return "A window covers every screen, keeps other apps out of reach and asks for a reason when you put it off, and the Mac blocks your distracting apps and sites until the task is done."
         }
     }
     var symbol: String {

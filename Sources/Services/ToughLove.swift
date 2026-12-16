@@ -27,7 +27,7 @@ final class NagEngine: ObservableObject {
     /// A preview from Settings or the task editor: not a real item, so it isn't closed for "no longer due".
     private var isPreview = false
     private var panel: NSWindow?
-    private var covers: [NSWindow] = []
+    private var cover: ScreenCover?
     let blocker: DistractionBlocker
 
     init(model: AppModel) {
@@ -134,7 +134,7 @@ final class NagEngine: ObservableObject {
 
     private func dismiss() {
         panel?.orderOut(nil); panel = nil
-        covers.forEach { $0.orderOut(nil) }; covers = []
+        cover?.hide(); cover = nil
         showing = nil
         isPreview = false
     }
@@ -171,28 +171,12 @@ final class NagEngine: ObservableObject {
     private func showCovers(_ occ: Occurrence, preview: Bool = false) {
         dismiss()
         showing = occ
-        let main = NSScreen.main ?? NSScreen.screens.first
-        for screen in NSScreen.screens {
-            let w = KeyWindow(contentRect: screen.frame, styleMask: [.borderless], backing: .buffered, defer: false)
-            // Above everything, including full-screen apps and the menu bar.
-            w.level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue - 1)
-            w.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
-            w.isReleasedWhenClosed = false
-            w.backgroundColor = NSColor(srgbRed: 0.06, green: 0.07, blue: 0.09, alpha: 0.97)
-            w.isOpaque = false
-            if screen == main {
-                w.contentViewController = NSHostingController(rootView: view(occ, strict: true, preview: preview)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity).preferredColorScheme(.dark))
-            } else {
-                w.contentViewController = NSHostingController(rootView: Text("Still not done: \(occ.task.title)")
-                    .font(Theme.heading(28)).foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity).preferredColorScheme(.dark))
-            }
-            w.setFrame(screen.frame, display: true)
-            covers.append(w)
-        }
-        NSApp.activate(ignoringOtherApps: true)
-        covers.forEach { $0.orderFrontRegardless() }
-        covers.first { $0.screen == main }?.makeKey()
+        // Covers every screen and keeps other apps out of reach until it's dealt with (ScreenCover).
+        let note = "Still not done: \(occ.task.title)"
+        let c = ScreenCover(main: AnyView(view(occ, strict: true, preview: preview).frame(maxWidth: .infinity, maxHeight: .infinity).preferredColorScheme(.dark)),
+                            other: { here in AnyView(CoverNote(text: note, moveHere: here)) })
+        cover = c
+        c.show()
         NSSound(named: "Sosumi")?.play()
     }
 }
@@ -329,20 +313,17 @@ final class DistractionBlocker {
             return
         }
         guard let id = app.bundleIdentifier else { return }
-        let sites = model.store.settings.blockedSites.map { $0.lowercased().trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        let sites = model.store.settings.blockedSites, allowed = model.store.settings.allowedSites
         guard !sites.isEmpty else { return }
-        if FirefoxControl.handles(id) { checkFirefox(app, sites: sites, reason: reason); return }
+        if FirefoxControl.handles(id) { checkFirefox(app, sites: sites, allowed: allowed, reason: reason); return }
         guard let safari = Self.browsers[id], !denied.contains(id) else { return }
         let tab = safari ? "current tab of front window" : "active tab of front window"
         guard let url = run("tell application id \"\(id)\" to if (count of windows) > 0 then get URL of \(tab)", browser: id),
-              let host = URL(string: url)?.host?.lowercased(), let site = Self.match(host, sites) else { return }
+              let host = URL(string: url)?.host?.lowercased(),
+              let site = SiteRules.blocked(host, blocked: sites, allowed: allowed) else { return }
         let page = blockedPage(site: site, reason: reason)
         _ = run("tell application id \"\(id)\" to set URL of \(tab) to \"\(page)\"", browser: id)
         showHUD("\(site) is blocked \(reason).")
-    }
-
-    private static func match(_ host: String, _ sites: [String]) -> String? {
-        sites.first { host == $0 || host.hasSuffix("." + $0) }
     }
 
     /// Firefox can't be scripted like the others (see FirefoxControl): the page is read, and sent to the blocked page,
@@ -350,7 +331,7 @@ final class DistractionBlocker {
     private var firefoxBusyUntil = Date.distantPast
     private var askedFirefoxAccess = false
 
-    private func checkFirefox(_ app: NSRunningApplication, sites: [String], reason: String) {
+    private func checkFirefox(_ app: NSRunningApplication, sites: [String], allowed: [String], reason: String) {
         guard FirefoxControl.allowed else {
             if !askedFirefoxAccess {
                 askedFirefoxAccess = true
@@ -363,7 +344,7 @@ final class DistractionBlocker {
         }
         // Give Firefox a moment to load the blocked page before looking again.
         guard Date() >= firefoxBusyUntil, let host = FirefoxControl.currentHost(pid: app.processIdentifier),
-              let site = Self.match(host, sites), let page = URL(string: blockedPage(site: site, reason: reason)) else { return }
+              let site = SiteRules.blocked(host, blocked: sites, allowed: allowed), let page = URL(string: blockedPage(site: site, reason: reason)) else { return }
         firefoxBusyUntil = Date().addingTimeInterval(2.5)
         FirefoxControl.sendFrontTab(pid: app.processIdentifier, appURL: app.bundleURL, to: page)
         showHUD("\(site) is blocked \(reason).")

@@ -1941,14 +1941,12 @@ function nagDialog(m) {
   </div></div>`;
 }
 
-/** Settings › Tough love: a domain from whatever was typed ("https://www.youtube.com/watch…" → "youtube.com"). */
-function addBlockedSite(raw) {
-  let d = String(raw || '').trim().toLowerCase();
-  try { d = new URL(d.includes('://') ? d : `https://${d}`).hostname; } catch { return; }
-  d = d.replace(/^www\./, '');
-  const list = store.settings.blockedSites || [];
-  if (!d.includes('.') || list.includes(d)) return;
-  store.updateSettings({ blockedSites: [...list, d] }); render();
+/** Settings › Tough love: a domain from whatever was typed ("https://www.youtube.com/watch…" → "youtube.com"),
+ *  added to blockedSites or allowedSites. */
+function addSite(raw, key = 'blockedSites') {
+  const d = M.siteDomain(raw), list = store.settings[key] || [];
+  if (!d || list.includes(d)) return;
+  store.updateSettings({ [key]: [...list, d] }); render();
 }
 
 /** The app's typeface. Stored on this device and applied before first paint (see app.html); same choices as the Mac and iPhone. */
@@ -2012,6 +2010,9 @@ function settingsView() {
         <div class="chips" style="margin-top:8px">${(s.blockedSites || []).map(x => `<span class="chip-x">${esc(x)}<button data-act="site-remove" data-site="${esc(x)}" title="Remove">${ic('x')}</button></span>`).join('') || '<span class="small muted">None yet.</span>'}</div>
         <form class="row" data-form="site-add" style="margin-top:8px"><input class="input" id="siteNew" placeholder="e.g. youtube.com" style="max-width:240px" autocomplete="off"><button class="btn">Add</button>
           <select class="input" data-site-suggest style="width:auto"><option value="">Suggestions…</option>${['youtube.com', 'instagram.com', 'tiktok.com', 'reddit.com', 'x.com', 'facebook.com', 'netflix.com', 'twitch.tv'].filter(x => !(s.blockedSites || []).includes(x)).map(x => `<option>${x}</option>`).join('')}</select></form></div></div>
+      <div class="srow" style="flex-wrap:wrap"><div class="grow">Allowed websites<div class="small muted">These always open, even inside a blocked site. For example, block youtube.com and allow music.youtube.com.</div>
+        <div class="chips" style="margin-top:8px">${(s.allowedSites || []).map(x => `<span class="chip-x allowed">${esc(x)}<button data-act="allowed-remove" data-site="${esc(x)}" title="Remove">${ic('x')}</button></span>`).join('') || '<span class="small muted">None yet.</span>'}</div>
+        <form class="row" data-form="allowed-add" style="margin-top:8px"><input class="input" id="allowedNew" placeholder="e.g. music.youtube.com" style="max-width:240px" autocomplete="off"><button class="btn">Add</button></form></div></div>
       <div class="srow"><div class="small muted">Blocked apps are the ones marked distracting on the Screen Time page.</div><a class="btn sm" href="/app/screentime">Screen Time</a></div>
     </div></div>
 
@@ -4334,6 +4335,7 @@ const actions = {
   'time-period': el => { store.setDevice('timePeriod', el.dataset.p); render(); },
   'tt-remove': el => { const before = timeTakers(); setTimeTakers(before.filter(t => t.id !== el.dataset.id)); toast('Removed', { icon: 'trash', undo: () => setTimeTakers(before) }); },
   'tt-common': el => { const c = M.COMMON_TIME_TAKERS.find(x => x.name === el.dataset.name); if (c) setTimeTakers([...timeTakers(), { ...c, id: M.uuid() }]); },
+  'allowed-remove': el => { store.updateSettings({ allowedSites: (store.settings.allowedSites || []).filter(x => x !== el.dataset.site) }); render(); },
   'site-remove': el => { store.updateSettings({ blockedSites: (store.settings.blockedSites || []).filter(x => x !== el.dataset.site) }); render(); },
   'sel-toggle': () => { ui.weekSelecting = !ui.weekSelecting; if (!ui.weekSelecting) ui.weekSel = new Map(); render(); },
   'sel-done': () => { ui.weekSelecting = false; ui.weekSel = new Map(); render(); },
@@ -5099,7 +5101,7 @@ document.addEventListener('change', e => {
     if (el.value === 'custom') { ui.fontCustom = true; render(); setTimeout(() => $('#fontName')?.focus(), 0); return; }
     ui.fontCustom = false; setFont(el.value); render(); return;
   }
-  if (el.dataset.siteSuggest !== undefined) { if (el.value) addBlockedSite(el.value); return; }
+  if (el.dataset.siteSuggest !== undefined) { if (el.value) addSite(el.value); return; }
   if (el.dataset.pjDue !== undefined) { const v = el.value; if (v) projOps.setDue(v === 'none' ? null : M.dateKey(M.addDays(new Date(), Number(v)))); return; }
   if (el.dataset.aiModel !== undefined) { ai.model = el.value; return; }
   if (el.dataset.workSwitch !== undefined) { const o = el.value && findOcc(el.value); if (o) startWork(o); return; }
@@ -5259,7 +5261,8 @@ document.addEventListener('submit', async e => {
     if (name) { setFont(`custom:${name}`); ui.fontCustom = false; render(); toast(`Font: ${name}`, { icon: 'check' }); }
     return;
   }
-  if (kind === 'site-add') { addBlockedSite($('#siteNew')?.value); setTimeout(() => $('#siteNew')?.focus(), 0); return; }
+  if (kind === 'site-add') { addSite($('#siteNew')?.value); setTimeout(() => $('#siteNew')?.focus(), 0); return; }
+  if (kind === 'allowed-add') { addSite($('#allowedNew')?.value, 'allowedSites'); setTimeout(() => $('#allowedNew')?.focus(), 0); return; }
   if (kind === 'project-add') {
     const input = form.querySelector('input'), title = input.value.trim();
     if (title) store.editProject(form.dataset.project, p => M.insertItem(p, M.newProjectItem({ title })));

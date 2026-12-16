@@ -1030,6 +1030,22 @@ export function moveToList(lists, taskId, listId) {
   return out;
 }
 
+// ---------- blocked and allowed websites (the Mac app does the blocking; same rules as SiteRules.swift) ----------
+/** "https://www.YouTube.com/watch?v=1" → "youtube.com"; '' if it isn't a domain. */
+export function siteDomain(raw) {
+  let d = String(raw || '').trim().toLowerCase();
+  try { d = new URL(d.includes('://') ? d : `https://${d}`).hostname; } catch { return ''; }
+  d = d.replace(/^www\./, '');
+  return d.includes('.') ? d : '';
+}
+const siteCovers = (site, host) => host === site || host.endsWith('.' + site);
+/** The blocked site `host` falls under, unless an allowed site lets it through ('' if it isn't blocked). */
+export function siteBlocked(host, blocked = [], allowed = []) {
+  const h = String(host).toLowerCase(), clean = l => l.map(x => String(x).trim().toLowerCase()).filter(Boolean);
+  const site = clean(blocked).find(s => siteCovers(s, h));
+  return site && !clean(allowed).some(a => siteCovers(a, h)) ? site : '';
+}
+
 // ---------- settings (the synced subset; device-only settings live in localStorage) ----------
 export const DEFAULT_SETTINGS = {
   nudgeEnabled: true, nudgeIntervalMinutes: 30, nudgeChannels: ['notification', 'banner'], nudgeOnlyWhenIncomplete: true,
@@ -1048,6 +1064,8 @@ export const DEFAULT_SETTINGS = {
   distractingApps: [],
   // Websites the Mac app blocks while a strict task is overdue (and during focus/study sessions if blockDuringFocus).
   blockedSites: [],
+  // Always open, even inside a blocked site: block youtube.com and allow music.youtube.com (siteBlocked).
+  allowedSites: [],
   blockDuringFocus: false,
   screenLimitMinutes: 0,
   distractingLimitMinutes: 0,
@@ -1622,7 +1640,7 @@ export const NAG_LEVELS = [
   ['normal', 'Normal', 'One reminder at the times you choose.'],
   ['persistent', 'Persistent', 'The reminder comes back every few minutes until the task is checked off.'],
   ['pushy', 'Pushy', 'A window opens in the middle of the screen, again and again.'],
-  ['strict', 'Strict', 'A window covers the screen and asks for a reason when you put it off, and the Mac app blocks your distracting apps and sites until the task is done.'],
+  ['strict', 'Strict', 'A window covers every screen, keeps other apps out of reach and asks for a reason when you put it off, and the Mac app blocks your distracting apps and sites until the task is done.'],
 ];
 export const NAG_EVERY = [3, 5, 10, 15, 20, 30, 60];
 /** A new task's nag fields from Settings: none for a silent task, an event, a habit or a bonus task. Same as

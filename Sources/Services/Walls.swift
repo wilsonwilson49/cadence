@@ -1,7 +1,8 @@
 import AppKit
 import SwiftUI
 
-// Full-screen walls: they cover every screen, above full-screen apps and the menu bar, until you deal with them.
+// Full-screen walls: they cover every screen, above full-screen apps and the menu bar, and keep other apps out of
+// reach until you deal with them (ScreenCover).
 // - Reflections: when a focus session ends, write the reflection for each thing you finished (Focus).
 // - Decision: the minutes you gave yourself after opening your Mac are up; pick what's next (Screen time walls).
 // - Away: you were away a while during the day; write what happened before carrying on (Screen time walls).
@@ -24,7 +25,9 @@ final class Walls: ObservableObject {
     }
 
     private unowned let model: AppModel
+    /// Only for -wallPreview (an ordinary window).
     private var windows: [NSWindow] = []
+    private var cover: ScreenCover?
     @Published private(set) var showing: Kind?
     /// From Settings' preview buttons: answers aren't kept, and there's a way out.
     @Published private(set) var previewing = false
@@ -34,10 +37,10 @@ final class Walls: ObservableObject {
     var isShowing: Bool { showing != nil }
 
     func show(_ kind: Kind, preview: Bool = false) {
-        hide()
+        windows.forEach { $0.orderOut(nil) }
+        windows = []
         showing = kind
         previewing = preview
-        let main = NSScreen.main ?? NSScreen.screens.first
         let content = WallView(kind: kind, walls: self)
             .environmentObject(model).environmentObject(model.store).environmentObject(model.focus)
             .tint(Theme.accent).modifier(AppFontScope())
@@ -51,31 +54,25 @@ final class Walls: ObservableObject {
             windows = [w]
             return
         }
-        for screen in NSScreen.screens {
-            let w = KeyWindow(contentRect: screen.frame, styleMask: [.borderless], backing: .buffered, defer: false)
-            w.level = NSWindow.Level(rawValue: NSWindow.Level.screenSaver.rawValue - 1)
-            w.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
-            w.isReleasedWhenClosed = false
-            w.backgroundColor = NSColor(srgbRed: 0.06, green: 0.07, blue: 0.09, alpha: 0.98)
-            w.isOpaque = false
-            if screen == main {
-                w.contentViewController = NSHostingController(rootView: content.frame(maxWidth: .infinity, maxHeight: .infinity).preferredColorScheme(.dark))
-            } else {
-                w.contentViewController = NSHostingController(rootView: Text("Cadence: \(Self.otherScreenText(kind))")
-                    .font(Theme.heading(26)).foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity).preferredColorScheme(.dark))
-            }
-            w.setFrame(screen.frame, display: true)
-            windows.append(w)
+        let wall = AnyView(content.frame(maxWidth: .infinity, maxHeight: .infinity).preferredColorScheme(.dark))
+        let note = "Cadence: \(Self.otherScreenText(kind))"
+        let other = { (here: @escaping () -> Void) in AnyView(CoverNote(text: note, moveHere: here)) }
+        if let cover, cover.isUp {
+            // The next reflection: same cover, new wall.
+            cover.update(main: wall, other: other)
+        } else {
+            let c = ScreenCover(main: wall, other: other)
+            cover = c
+            c.show()
+            NSSound(named: "Glass")?.play()
         }
-        NSApp.activate(ignoringOtherApps: true)
-        windows.forEach { $0.orderFrontRegardless() }
-        windows.first { $0.screen == main }?.makeKey()
-        NSSound(named: "Glass")?.play()
     }
 
     func hide() {
         windows.forEach { $0.orderOut(nil) }
         windows = []
+        cover?.hide()
+        cover = nil
         showing = nil
         previewing = false
     }

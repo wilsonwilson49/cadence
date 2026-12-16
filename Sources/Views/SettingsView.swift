@@ -24,6 +24,7 @@ struct SettingsView: View {
     @AppStorage(AppearanceMode.key) private var appearance = AppearanceMode.dark.rawValue
     @AppStorage(AppFont.key) private var fontFamily = AppFont.defaultFamily
     @State private var newSite = ""
+    @State private var newAllowed = ""
     @State private var newApp = ""
     // Screen time walls (local to this Mac; ScreenGuard reads the same keys).
     @AppStorage("allowanceOn") private var allowanceOn = false
@@ -41,6 +42,17 @@ struct SettingsView: View {
     @State private var aiTesting = false
 
     var body: some View {
+        ScrollViewReader { proxy in form.onAppear {
+            #if DEBUG
+            // -settingsAt toughLove: opens Settings scrolled to that section (for screenshots).
+            if let at = LaunchOptions.value("-settingsAt") {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { proxy.scrollTo(at, anchor: .top) }
+            }
+            #endif
+        } }
+    }
+
+    private var form: some View {
         Form {
             appearanceSection
             syncSection
@@ -49,8 +61,8 @@ struct SettingsView: View {
             ringSection
             sidebarSection
             nudgeSection
-            toughLoveSection
-            wallsSection
+            toughLoveSection.id("toughLove")
+            wallsSection.id("walls")
             aiSection
             checkInSection
             newTaskSection
@@ -92,11 +104,13 @@ struct SettingsView: View {
     private static let siteSuggestions = ["youtube.com", "instagram.com", "tiktok.com", "reddit.com", "x.com", "facebook.com", "netflix.com", "twitch.tv"]
 
     private func addSite(_ raw: String) {
-        var d = raw.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
-        if let host = URL(string: d.contains("://") ? d : "https://" + d)?.host { d = host }
-        if d.hasPrefix("www.") { d = String(d.dropFirst(4)) }
-        guard !d.isEmpty, d.contains("."), !store.settings.blockedSites.contains(d) else { return }
+        guard let d = SiteRules.domain(raw), !store.settings.blockedSites.contains(d) else { return }
         store.settings.blockedSites.append(d)
+    }
+
+    private func addAllowed(_ raw: String) {
+        guard let d = SiteRules.domain(raw), !store.settings.allowedSites.contains(d) else { return }
+        store.settings.allowedSites.append(d)
     }
 
     /// For people who put things off: what gets blocked, and when.
@@ -137,6 +151,22 @@ struct SettingsView: View {
                     }.fixedSize()
                 }
                 if FirefoxControl.installed { firefoxAccess }
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Allowed websites").font(.app(.callout).weight(.medium))
+                Text("These always open, even inside a blocked site. For example, block youtube.com and allow music.youtube.com.")
+                    .font(.app(.caption)).foregroundStyle(.secondary)
+                FlowRow(store.settings.allowedSites.map { site in
+                    AnyView(HStack(spacing: 3) {
+                        Text(site)
+                        Button { store.settings.allowedSites.removeAll { $0 == site } } label: { Image(systemName: "xmark") }.buttonStyle(.borderless)
+                    }.font(.app(.callout)).padding(.horizontal, 8).padding(.vertical, 2)
+                     .background(RoundedRectangle(cornerRadius: 3).fill(Color.green.opacity(0.14))))
+                })
+                HStack {
+                    TextField("Website, e.g. music.youtube.com", text: $newAllowed).onSubmit { addAllowed(newAllowed); newAllowed = "" }
+                    Button("Add") { addAllowed(newAllowed); newAllowed = "" }.disabled(newAllowed.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
             }
             HStack {
                 Button("Try blocking for a minute") { model.nag.blocker.testUntil = Date().addingTimeInterval(60) }
@@ -212,7 +242,7 @@ struct SettingsView: View {
                 Button("Preview the away wall") { model.walls.show(.away(from: Date().addingTimeInterval(-47 * 60), to: Date()), preview: true) }
             }
         } header: { Text("Screen time walls") } footer: {
-            Text("Walls cover every screen until you answer. To get out of one, ⌥⌘Q quits Cadence completely. Your answers are kept under Reflections.")
+            Text("Walls cover every screen until you answer. While one is up, other apps, ⌘-Tab, the Dock and the menu bar are out of reach, and an app that comes forward is sent back. To get out of one, ⌥⌘Q quits Cadence completely. Your answers are kept under Reflections.")
                 .font(.app(.caption)).foregroundStyle(.secondary)
         }
     }

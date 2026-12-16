@@ -8,6 +8,7 @@ import SwiftUI
 ///   -noBlock          never hide apps or redirect browser tabs (use for every test copy)
 ///   -screen <name>    open a sidebar screen (today|week|month|todo|reflections|booking|settings)
 ///   -list [n]         open list n (from 0) on the To-Do List screen; -demo adds two sample lists
+///   -coverTest        checks the full-screen cover with invisible windows, prints the results, then quits with ⌥⌘Q
 ///   -onboarding [n]   show onboarding (at page n: 0 welcome, 1–4 questions, 5 the modes); test copies skip it otherwise
 ///   -checkin          show the check-in window
 ///   -banner           show a sample on-screen banner
@@ -125,6 +126,10 @@ enum DebugDriver {
             model.store.settings.timeTakers = Array(TimeBudget.common.prefix(4)) + [TimeTaker(name: "Tutoring", minutes: 390, per: "month")]
         }
         if LaunchOptions.has("-demo") && model.store.lists.isEmpty { seedLists(model.store) }
+        if LaunchOptions.has("-demo") && model.store.settings.blockedSites.isEmpty {
+            model.store.settings.blockedSites = ["youtube.com", "reddit.com"]
+            model.store.settings.allowedSites = ["music.youtube.com"]
+        }
         if let s = LaunchOptions.value("-screen"), let screen = Screen(rawValue: s) { model.screen = screen }
         if LaunchOptions.has("-list") {
             let lists = model.store.activeLists, i = LaunchOptions.value("-list").flatMap(Int.init) ?? 0
@@ -355,11 +360,19 @@ enum DebugDriver {
                 }
             }
         }
-        // -wallPreview decision|away|reflect: shows that wall in an ordinary window (never over the screen).
+        if LaunchOptions.has("-coverTest") { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { coverTest() } }
+        // -wallPreview decision|away|reflect|note: shows that wall (or what the other screens show) in an ordinary window.
         if let w = LaunchOptions.value("-wallPreview") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
                 switch w {
                 case "skip": break
+                case "note":
+                    let win = KeyWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 500), styleMask: [.titled], backing: .buffered, defer: false)
+                    win.contentViewController = NSHostingController(rootView: CoverNote(text: "Cadence: time to decide what's next", moveHere: {})
+                        .frame(width: 900, height: 500).background(Color(nsColor: ScreenCover.color)).modifier(AppFontScope()))
+                    win.title = "Other screen preview"; win.isReleasedWhenClosed = false
+                    win.center(); win.orderFrontRegardless()
+                    keep.append(win)
                 case "decision": model.walls.show(.decision)
                 case "away": model.walls.show(.away(from: Date().addingTimeInterval(-47 * 60), to: Date()))
                 default:
@@ -682,6 +695,60 @@ enum DebugDriver {
         }
         let url = LaunchOptions.dataDirectory.appendingPathComponent("windows.txt")
         try? lines.joined(separator: "\n").write(to: url, atomically: true, encoding: .utf8)
+    }
+
+    /// Windows a debug flag opened, kept alive.
+    private static var keep: [NSWindow] = []
+
+    /// -coverTest: the cover's layout on the real screens, with invisible click-through windows, then ⌥⌘Q from the cover.
+    private static func coverTest() {
+        func say(_ s: String) { print(s); fflush(stdout) }
+        func check(_ name: String, _ c: ScreenCover) {
+            let covers = c.testCovers, screens = NSScreen.screens
+            let ids = Set(screens.map(ScreenCover.id))
+            let framesOK = covers.allSatisfy { cv in screens.first { ScreenCover.id($0) == cv.screen }?.frame == cv.frame }
+            let ok = covers.count == screens.count && Set(covers.map(\.screen)) == ids && covers.filter(\.isMain).count == 1
+                && framesOK && covers.allSatisfy(\.visible)
+            say("\(ok ? "PASS" : "FAIL") \(name): \(covers.count) covers on \(screens.count) screens, wall on \(covers.first(where: \.isMain)?.screen ?? 0), active \(NSApp.isActive)")
+            if !ok { for cv in covers { say("  cover \(cv.screen) main \(cv.isMain) visible \(cv.visible) frame \(cv.frame) screen \(screens.first { ScreenCover.id($0) == cv.screen }?.frame ?? .zero)") } }
+        }
+        say("before: active \(NSApp.isActive)")
+        ScreenCover.invisibleForTests = true
+        let options = NSApp.presentationOptions
+        let c = ScreenCover(main: AnyView(Text("wall")), other: { _ in AnyView(Text("other")) })
+        c.show()
+        check("show", c)
+        let main = NSScreen.main.map(ScreenCover.id)
+        say("\(c.testCovers.first(where: \.isMain)?.screen == main ? "PASS" : "FAIL") the wall is on the main screen")
+        if let i = c.testCovers.firstIndex(where: { !$0.isMain }) {
+            let target = c.testCovers[i].screen
+            c.testMoveWall(to: i)
+            check("move the wall to another screen", c)
+            say("\(c.testCovers.first(where: \.isMain)?.screen == target ? "PASS" : "FAIL") the wall moved to screen \(target)")
+        } else { say("SKIP moving the wall (one screen)") }
+        c.testLoseWallScreen()
+        check("the wall's screen goes away", c)
+        c.update(main: AnyView(Text("wall 2")), other: { _ in AnyView(Text("other 2")) })
+        check("new content", c)
+        NotificationCenter.default.post(name: NSApplication.didChangeScreenParametersNotification, object: NSApp)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { check("screens changed, after 0.5 s", c) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+            check("screens changed, after 2.5 s", c)
+            say("\(NSApp.presentationOptions == options ? "PASS" : "FAIL") -noBlock leaves the Dock, menu bar and ⌘-Tab alone")
+            say("\(NSApp.isActive ? "FAIL" : "PASS") -noBlock doesn't bring the app forward")
+            let windows = c.testWindows
+            c.hide()
+            say("\(!c.isUp && windows.allSatisfy { !$0.isVisible } ? "PASS" : "FAIL") hide takes every cover down")
+            let d = ScreenCover(main: AnyView(Text("wall")), other: { _ in AnyView(Text("other")) })
+            d.show()
+            guard let w = d.testWindows.first,
+                  let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [.command, .option], timestamp: 0,
+                                           windowNumber: w.windowNumber, context: nil, characters: "œ", charactersIgnoringModifiers: "q",
+                                           isARepeat: false, keyCode: 12) else { say("FAIL no key event"); return }
+            say("pressing ⌥⌘Q on the cover (the app should quit now)")
+            _ = w.performKeyEquivalent(with: e)
+            say("FAIL still running after ⌥⌘Q")
+        }
     }
 
     /// Two sample lists for screenshots: a class with tasks and habits, and an instrument.

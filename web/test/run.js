@@ -590,5 +590,19 @@ check(gtask.id === await stableUUID('gtasks:abc') && gtask.kind === 'task' && is
   check(M7.moveToList([a, b], now.id, a.id).length === 0 && M7.moveToList([a, b], now.id, null).map(l => l.id).join() === a.id, 'lists: no change, and taking it out of every list');
   check(M7.listOfTask([a, b], late.id)?.id === b.id && M7.listOfTask([{ ...b, archived: true }], late.id) === null && M7.listOfTask([a, b], 'X') === null, 'lists: which list a task is in');
 }
+{ // Blocked and allowed websites (same cases as SiteRules in the Swift tests)
+  const M8 = await import('../public/js/model.js');
+  for (const [host, b, a, want, name] of [
+  ['youtube.com', ['youtube.com'], [], 'youtube.com', 'a blocked site'],
+  ['m.youtube.com', ['youtube.com'], [], 'youtube.com', 'its subdomains are blocked too'],
+  ['music.youtube.com', ['youtube.com'], ['music.youtube.com'], '', 'an allowed subdomain opens'],
+  ['www.music.youtube.com', ['youtube.com'], ['music.youtube.com'], '', 'and its own subdomains'],
+  ['youtube.com', ['youtube.com'], ['music.youtube.com'], 'youtube.com', 'the rest of the site stays blocked'],
+  ['notyoutube.com', ['youtube.com'], [], '', 'a different site that ends the same way is not blocked'],
+  ['YouTube.com', [' YouTube.com '], [], 'youtube.com', 'capitals and spaces'],
+  ['reddit.com', ['youtube.com'], ['reddit.com'], '', 'an allowed site that was never blocked'],
+]) check(M8.siteBlocked(host, b, a) === want, `sites: ${name}`);
+  check(M8.siteDomain('https://www.Music.YouTube.com/watch?v=1') === 'music.youtube.com' && M8.siteDomain('hello') === '' && M8.siteDomain('music.youtube.com') === 'music.youtube.com', 'sites: a domain from what was typed');
+}
 console.log(fail ? `${fail} failed` : 'all passed');
 process.exit(fail ? 1 : 0);

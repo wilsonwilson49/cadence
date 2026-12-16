@@ -531,6 +531,8 @@ struct AppSettings: Codable {
     /// Websites blocked (on the Mac) while a strict task is overdue, and during focus and study sessions if
     /// blockDuringFocus is on. Domains, e.g. "youtube.com" (subdomains count).
     var blockedSites: [String] = []
+    /// Always open, even inside a blocked site: block youtube.com and allow music.youtube.com (SiteRules).
+    var allowedSites: [String] = []
     var blockDuringFocus = false
     var screenLimitMinutes = 0
     var distractingLimitMinutes = 0
@@ -593,6 +595,7 @@ struct AppSettings: Codable {
         habitScorecard = c.value(.habitScorecard, d.habitScorecard)
         distractingApps = c.value(.distractingApps, d.distractingApps)
         blockedSites = c.value(.blockedSites, d.blockedSites)
+        allowedSites = c.value(.allowedSites, d.allowedSites)
         blockDuringFocus = c.value(.blockDuringFocus, d.blockDuringFocus)
         screenLimitMinutes = c.value(.screenLimitMinutes, d.screenLimitMinutes)
         distractingLimitMinutes = c.value(.distractingLimitMinutes, d.distractingLimitMinutes)
@@ -637,6 +640,7 @@ struct SyncedSettings: Codable, Equatable {
     var habitScorecard: [ScoreItem]
     var distractingApps: [String]
     var blockedSites: [String]
+    var allowedSites: [String]
     var blockDuringFocus: Bool
     var screenLimitMinutes: Int
     var distractingLimitMinutes: Int
@@ -668,7 +672,7 @@ struct SyncedSettings: Codable, Equatable {
         hiddenCalendars = s.hiddenCalendars
         taskPresets = s.taskPresets
         habitScorecard = s.habitScorecard; distractingApps = s.distractingApps
-        blockedSites = s.blockedSites; blockDuringFocus = s.blockDuringFocus
+        blockedSites = s.blockedSites; allowedSites = s.allowedSites; blockDuringFocus = s.blockDuringFocus
         screenLimitMinutes = s.screenLimitMinutes; distractingLimitMinutes = s.distractingLimitMinutes
         focusGoals = s.focusGoals; focusGoal = s.focusGoal; focusDrivesOff = s.focusDrivesOff; focusMusic = s.focusMusic
         focusMinutes = s.focusMinutes; focusLengths = s.focusLengths; projectTodayDays = s.projectTodayDays; ringShowsLeft = s.ringShowsLeft; syncGoogleTasks = s.syncGoogleTasks
@@ -703,6 +707,7 @@ struct SyncedSettings: Codable, Equatable {
         habitScorecard = c.value(.habitScorecard, habitScorecard)
         distractingApps = c.value(.distractingApps, distractingApps)
         blockedSites = c.value(.blockedSites, blockedSites)
+        allowedSites = c.value(.allowedSites, allowedSites)
         blockDuringFocus = c.value(.blockDuringFocus, blockDuringFocus)
         screenLimitMinutes = c.value(.screenLimitMinutes, screenLimitMinutes)
         distractingLimitMinutes = c.value(.distractingLimitMinutes, distractingLimitMinutes)
@@ -732,7 +737,7 @@ struct SyncedSettings: Codable, Equatable {
         s.hiddenCalendars = hiddenCalendars
         s.taskPresets = taskPresets
         s.habitScorecard = habitScorecard; s.distractingApps = distractingApps
-        s.blockedSites = blockedSites; s.blockDuringFocus = blockDuringFocus
+        s.blockedSites = blockedSites; s.allowedSites = allowedSites; s.blockDuringFocus = blockDuringFocus
         s.screenLimitMinutes = screenLimitMinutes; s.distractingLimitMinutes = distractingLimitMinutes
         s.focusGoals = focusGoals; s.focusGoal = focusGoal; s.focusDrivesOff = focusDrivesOff; s.focusMusic = focusMusic
         s.focusMinutes = focusMinutes; s.focusLengths = focusLengths; s.projectTodayDays = projectTodayDays; s.ringShowsLeft = ringShowsLeft; s.syncGoogleTasks = syncGoogleTasks
