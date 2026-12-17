@@ -310,6 +310,8 @@ struct ChecklistRow: View {
         }
         .padding(.vertical, compact ? 3 : 6)
         .contentShape(Rectangle())
+        // Double-click opens the editor (not in the check-in, which handles its own rows).
+        .onTapGesture(count: 2) { if onToggle == nil { model.edit(occ.task) } }
         .contextMenu { OccurrenceMenu(occ: occ) }
     }
 }

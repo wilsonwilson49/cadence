@@ -181,14 +181,18 @@ struct HabitsScreen: View {
     @EnvironmentObject private var model: MobileModel
     @EnvironmentObject private var store: Store
     @AppStorage("habitTrackerDays") private var range = 7
+    /// Also show habits that haven't come up in over a month (PlanTask.isDormantHabit).
+    @State private var showQuiet = false
 
     var body: some View {
-        let habits = store.tasks.filter { $0.isHabit && $0.archived != true }.sorted { $0.title < $1.title }
+        let all = store.tasks.filter { $0.isHabit && $0.archived != true }.sorted { $0.title < $1.title }
+        let quiet = Set(all.filter { $0.isDormantHabit() }.map(\.id))
+        let habits = showQuiet ? all : all.filter { !quiet.contains($0.id) }
         let stats = Dictionary(uniqueKeysWithValues: habits.map { ($0.id, $0.habitStats()) })
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    if habits.isEmpty {
+                    if all.isEmpty {
                         VStack(spacing: 8) {
                             Image(systemName: "arrow.triangle.2.circlepath.circle").font(.system(size: 40)).foregroundStyle(.secondary)
                             Text("No habits yet").font(.app(.title3).weight(.semibold))
@@ -197,7 +201,8 @@ struct HabitsScreen: View {
                         }
                         .frame(maxWidth: .infinity).padding(.top, 60)
                     } else {
-                        tracker(habits, stats)
+                        if !habits.isEmpty { tracker(habits, stats) }
+                        if !quiet.isEmpty { quietNote(quiet.count) }
                         ForEach(habits) { t in card(t, stats[t.id] ?? t.habitStats()) }
                     }
                 }
@@ -206,6 +211,17 @@ struct HabitsScreen: View {
             .navigationTitle("Habits")
             .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { model.newHabit() } label: { Image(systemName: "plus.circle.fill").font(.app(.title3)) } } }
         }
+    }
+
+    private func quietNote(_ n: Int) -> some View {
+        let habits = n == 1 ? "1 habit" : "\(n) habits"
+        return VStack(alignment: .leading, spacing: 4) {
+            Text(showQuiet ? "Including \(habits) that haven't come up in over a month."
+                           : "\(habits) that haven't come up in over a month \(n == 1 ? "is" : "are") hidden.")
+                .foregroundStyle(.secondary)
+            Button(showQuiet ? "Hide them" : "Show them") { showQuiet.toggle() }
+        }
+        .font(.app(.footnote))
     }
 
     /// The tracker grid: a row per habit, a column per day (newest on the right).

@@ -75,6 +75,37 @@ extension PlanTask {
     /// repeating non-event item, so older repeating tasks became habits. Same rule as isHabit() on the web.
     var isHabit: Bool { !isEvent && !isBonus && (kind == "habit" || recurrence.isRepeating) }
 
+    /// Repeats less often than once a month (yearly, every 2 months, every 5 weeks…), so long gaps are normal.
+    var repeatsLessThanMonthly: Bool {
+        let n = max(1, recurrence.interval)
+        switch recurrence.frequency {
+        case .none: return false
+        case .daily: return n > 31
+        case .weekly: return n > 4
+        case .monthly: return n > 1
+        case .yearly: return true
+        }
+    }
+
+    /// A habit that hasn't come up in more than a month: it ended, or it only came up once. The Habits page leaves
+    /// these out unless you ask to see them. Habits that repeat less often than monthly never count. Same as
+    /// habitDormant() on the web.
+    func isDormantHabit(today: Date = Date()) -> Bool {
+        guard isHabit, !repeatsLessThanMonthly else { return false }
+        let t0 = today.startOfDay
+        guard let cutoff = Calendar.current.date(byAdding: .month, value: -1, to: t0)?.startOfDay,
+              startDate.startOfDay < cutoff else { return false }
+        let from = DateKey.string(cutoff)
+        if completions.keys.contains(where: { $0 >= from }) || (missed ?? [:]).keys.contains(where: { $0 >= from }) { return false }
+        var c = cutoff
+        while c <= t0 {
+            // A skipped day still counts as coming up: skipping isn't stopping.
+            if occursByPattern(c, ignoringSkips: true) { return false }
+            c = c.adding(days: 1)
+        }
+        return true
+    }
+
     /// "After I pour my coffee, I will meditate." and friends.
     var habitSentence: String? {
         let h = habit ?? HabitInfo()

@@ -34,8 +34,8 @@ struct TodoView: View {
                     ForEach(Mode.allCases) { Text($0.rawValue).tag($0) }
                 }
                 .pickerStyle(.segmented)
-                .frame(width: 280)
                 .labelsHidden()
+                .fixedSize()
             }
             ListBar().padding(.bottom, 10)
             HStack(spacing: 12) {
@@ -108,13 +108,18 @@ struct TodoView: View {
         if !ongoing.isEmpty {
             group(title: "Until done", symbol: "flame", items: ongoing, showDate: false)
         }
+        // Bonus tasks aren't on any day, so they get their own group (as on the web).
+        let bonus = store.bonusTasks().filter { matches($0.task) && (showCompleted || !$0.isDone) }
+        if !bonus.isEmpty {
+            group(title: "Bonus (optional)", symbol: "star", items: bonus, showDate: false)
+        }
         let groups = days.map { day in
             (day, store.checklist(on: day).filter { o in
                 !o.isHabit && matches(o.task) && (showCompleted || !o.isResolved)
                     && (!o.isUntilDone || (o.task.isDayTask && !o.isOngoing) || (!day.isToday && o.task.repStart(on: day).map { $0.isSameDay(day) } == true))
             })
         }.filter { !$0.1.isEmpty }
-        if groups.isEmpty && overdue.isEmpty && ongoing.isEmpty {
+        if groups.isEmpty && overdue.isEmpty && ongoing.isEmpty && bonus.isEmpty {
             emptyState
         }
         ForEach(groups, id: \.0) { day, items in

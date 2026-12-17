@@ -679,7 +679,11 @@ function habitTable(habits, stats) {
 }
 
 function habitsView() {
-  const habits = [...store.tasks.values()].filter(t => M.isHabit(t) && !t.archived && store.taskShown(t)).sort((a, b) => a.title.localeCompare(b.title));
+  const all = [...store.tasks.values()].filter(t => M.isHabit(t) && !t.archived && store.taskShown(t)).sort((a, b) => a.title.localeCompare(b.title));
+  // Habits that haven't come up in over a month are left out unless asked for (M.habitDormant).
+  const quiet = new Set(all.filter(t => M.habitDormant(t)).map(t => t.id));
+  const habits = ui.showQuietHabits ? all : all.filter(t => !quiet.has(t.id));
+  const quietN = quiet.size === 1 ? '1 habit' : `${quiet.size} habits`;
   const stats = new Map(habits.map(t => [t.id, M.habitStats(t)]));
   const dueToday = habits.filter(t => stats.get(t.id).today);
   const doneToday = dueToday.filter(t => stats.get(t.id).today === 'done').length;
@@ -692,11 +696,13 @@ function habitsView() {
       <button class="btn primary" data-act="new-habit">${ic('plus')} New habit</button></div>
     <div class="page stack">
       ${habits.length ? habitTable(habits, stats) : ''}
+      ${quiet.size ? `<div class="row small muted" style="gap:6px">${ui.showQuietHabits ? `Including ${quietN} that haven’t come up in over a month.` : `${quietN} that haven’t come up in over a month ${quiet.size === 1 ? 'is' : 'are'} hidden.`}
+        <button type="button" class="btn ghost sm" data-act="habits-quiet">${ui.showQuietHabits ? 'Hide them' : 'Show them'}</button></div>` : ''}
       <div class="stats">${stat(`${doneToday}/${dueToday.length}`, 'done today', 'check', '#30d158')}${stat(Math.max(0, ...[...stats.values()].map(s => s.streak)), 'best current streak', 'flame', '#ff9f0a')}
         ${stat(votes, 'votes cast', 'habit', '#5e5ce6')}${stat(habits.length, habits.length === 1 ? 'habit' : 'habits', 'repeat', '#30b0c7')}</div>
       ${identities.size ? `<div class="identities">${[...identities].map(([id, n]) => `<span class="identity">${ic('quote')} I am someone who ${esc(id)} <b>${n} vote${n === 1 ? '' : 's'}</b></span>`).join('')}</div>` : ''}
       ${habits.length ? `<div class="habit-grid">${habits.map(t => habitCard(t, stats.get(t.id))).join('')}</div>`
-        : empty('habit', 'No habits yet', 'Add one thing you want to do every day, together with a 2-minute version of it for days with little time.')}
+        : all.length ? '' : empty('habit', 'No habits yet', 'Add one thing you want to do every day, together with a 2-minute version of it for days with little time.')}
       <div><div class="section-title">${ic('list')}Habit scorecard <span class="small muted" style="font-weight:400">what you already do, rated</span></div>
         <div class="card">
           ${card.map(c => `<div class="crow"><span class="grow">${esc(c.text)}</span>
@@ -4686,6 +4692,7 @@ const actions = {
     if (c) newHabitAt(new Date(), { habit: { style: 'replace', replaces: c.text[0].toLowerCase() + c.text.slice(1) } });
   },
   'habit-range': el => { ui.habitRange = Number(el.dataset.n); render(); },
+  'habits-quiet': () => { ui.showQuietHabits = !ui.showQuietHabits; render(); },
   'step-add': () => {
     readEditorInputs();
     const m = ui.modal, title = (m.stepNew || '').trim();

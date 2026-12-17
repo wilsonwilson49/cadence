@@ -603,6 +603,23 @@ check(gtask.id === await stableUUID('gtasks:abc') && gtask.kind === 'task' && is
   ['reddit.com', ['youtube.com'], ['reddit.com'], '', 'an allowed site that was never blocked'],
 ]) check(M8.siteBlocked(host, b, a) === want, `sites: ${name}`);
   check(M8.siteDomain('https://www.Music.YouTube.com/watch?v=1') === 'music.youtube.com' && M8.siteDomain('hello') === '' && M8.siteDomain('music.youtube.com') === 'music.youtube.com', 'sites: a domain from what was typed');
+  // Habits that haven't come up in over a month are left off the Habits page (yearly and the like never are).
+  const T = d('2026-12-17'), hab = (start, rec, extra = {}) => Object.assign(task(start, rec), extra);
+  const until = day => ({ onDate: { _0: iso(d(day)) } });
+  for (const [h, want, name] of [
+    [hab('2026-10-01', { frequency: 'daily' }), false, 'a daily habit still going'],
+    [hab('2026-09-01', { frequency: 'daily', end: until('2026-10-31') }), true, 'one that ended over a month ago'],
+    [hab('2026-09-01', { frequency: 'daily', end: until('2026-11-20') }), false, 'one that ended within the month'],
+    [hab('2026-10-01', { frequency: 'none' }, { kind: 'habit' }), true, 'a one-time habit from over a month ago'],
+    [hab('2026-12-01', { frequency: 'none' }, { kind: 'habit' }), false, 'a one-time habit from this month'],
+    [hab('2025-03-01', { frequency: 'yearly' }), false, 'a yearly habit'],
+    [hab('2026-01-05', { frequency: 'monthly', interval: 2, end: until('2026-06-01') }), false, 'every 2 months counts as less often than monthly'],
+    [hab('2026-09-01', { frequency: 'daily', end: until('2026-10-31') }, { completions: { '2026-12-01': iso(T) } }), false, 'checked off within the month'],
+    [hab('2026-11-02', { frequency: 'weekly', weekdays: [2] }, { skipped: ['2026-11-23', '2026-11-30', '2026-12-07', '2026-12-14'] }), false, 'skipped days still count as coming up'],
+    [hab('2026-09-01', { frequency: 'daily' }, { kind: 'bonus' }), false, 'a bonus task is never a habit'],
+  ]) check(M8.habitDormant(h, T) === want, `quiet habits: ${name}`);
+  const endOn = day => hab('2026-01-01', { frequency: 'daily', end: until(day) });
+  check(!M8.habitDormant(endOn('2026-02-28'), d('2026-03-31')) && M8.habitDormant(endOn('2026-02-27'), d('2026-03-31')), 'quiet habits: a month before Mar 31 is Feb 28');
 }
 console.log(fail ? `${fail} failed` : 'all passed');
 process.exit(fail ? 1 : 0);

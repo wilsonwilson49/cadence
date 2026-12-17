@@ -413,6 +413,26 @@ function occursByPattern(task, d, ignoringSkips = false) {
   if (repeating && end.type === 'afterCount' && patternIndex(task, d, s) >= end.count) return false;
   return ignoringSkips || !(task.skipped || []).includes(dateKey(d));
 }
+/** Repeats less often than once a month (yearly, every 2 months, every 5 weeks…), so long gaps are normal. */
+export function repeatsLessThanMonthly(task) {
+  const n = Math.max(1, task.recurrence?.interval || 1);
+  return { daily: n > 31, weekly: n > 4, monthly: n > 1, yearly: true }[task.recurrence?.frequency] ?? false;
+}
+/** A habit that hasn't come up in more than a month: it ended, or it only came up once. The Habits page leaves these
+ *  out unless you ask to see them. Habits that repeat less often than monthly never count. Same as
+ *  PlanTask.isDormantHabit in Swift. */
+export function habitDormant(task, today = new Date()) {
+  if (!isHabit(task) || repeatsLessThanMonthly(task)) return false;
+  const t0 = startOfDay(today), y = t0.getFullYear(), m = t0.getMonth() - 1;
+  // A month back, on the last day of that month if it's shorter (Mar 31 → Feb 28), like Calendar in Swift.
+  const cutoff = new Date(y, m, Math.min(t0.getDate(), new Date(y, m + 1, 0).getDate()));
+  if (startOfDay(task.startDate) >= cutoff) return false;
+  const from = dateKey(cutoff);
+  if ([...Object.keys(task.completions || {}), ...Object.keys(task.missed || {})].some(k => k >= from)) return false;
+  // A skipped day still counts as coming up: skipping isn't stopping.
+  for (let c = cutoff; c <= t0; c = addDays(c, 1)) if (occursByPattern(task, c, true)) return false;
+  return true;
+}
 /** A deleted round of an until-done task (its repeat day is in `skipped`) is gone; don't fall back to the round before it. */
 const roundDeleted = (task, d, rep) => { const raw = repStartOn(task, d, true); return Boolean(raw) && +raw !== +rep; };
 

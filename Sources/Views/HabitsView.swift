@@ -7,13 +7,17 @@ struct HabitsView: View {
     @EnvironmentObject private var store: Store
     @EnvironmentObject private var google: GoogleCalendar
     @State private var newScore = ""
+    /// Also show habits that haven't come up in over a month (PlanTask.isDormantHabit).
+    @State private var showQuiet = LaunchOptions.has("-showQuietHabits")
 
     private var habits: [PlanTask] {
         store.tasks.filter { $0.isHabit && $0.archived != true && google.isShown($0) }.sorted { $0.title < $1.title }
     }
 
     var body: some View {
-        let list = habits
+        let all = habits
+        let quiet = Set(all.filter { $0.isDormantHabit() }.map(\.id))
+        let list = showQuiet ? all : all.filter { !quiet.contains($0.id) }
         let stats = Dictionary(uniqueKeysWithValues: list.map { ($0.id, $0.habitStats()) })
         let due = list.filter { stats[$0.id]?.today != nil }
         let doneToday = due.filter { stats[$0.id]?.today == .done }.count
@@ -29,6 +33,7 @@ struct HabitsView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     if !list.isEmpty { HabitTable(habits: list, stats: stats) }
+                    if !quiet.isEmpty { quietNote(quiet.count) }
                     HStack(spacing: 12) {
                         stat("\(doneToday)/\(due.count)", "done today", "checkmark", .green)
                         stat("\(stats.values.map(\.streak).max() ?? 0)", "best current streak", "flame", .orange)
@@ -43,14 +48,14 @@ struct HabitsView: View {
                                 .background(Capsule().fill(Color.accentColor.opacity(0.1))))
                         })
                     }
-                    if list.isEmpty {
+                    if all.isEmpty {
                         VStack(spacing: 8) {
                             Image(systemName: "arrow.triangle.2.circlepath.circle").font(.system(size: 36)).foregroundStyle(.secondary)
                             Text("No habits yet").font(.app(.title3).weight(.semibold))
                             Text("Add one thing you want to do every day, together with a 2-minute version of it for days with little time.").foregroundStyle(.secondary)
                         }
                         .frame(maxWidth: .infinity).padding(.vertical, 30)
-                    } else {
+                    } else if !list.isEmpty {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 14)], spacing: 14) {
                             ForEach(list) { t in HabitCard(task: t, stats: stats[t.id] ?? t.habitStats()) }
                         }
@@ -61,6 +66,17 @@ struct HabitsView: View {
                 .padding(22)
             }
         }
+    }
+
+    private func quietNote(_ n: Int) -> some View {
+        let habits = n == 1 ? "1 habit" : "\(n) habits"
+        return HStack(spacing: 6) {
+            Text(showQuiet ? "Including \(habits) that haven't come up in over a month."
+                           : "\(habits) that haven't come up in over a month \(n == 1 ? "is" : "are") hidden.")
+                .foregroundStyle(.secondary)
+            Button(showQuiet ? "Hide them" : "Show them") { showQuiet.toggle() }.buttonStyle(.link)
+        }
+        .font(.app(.caption))
     }
 
     private func stat(_ value: String, _ label: String, _ symbol: String, _ tint: Color) -> some View {
