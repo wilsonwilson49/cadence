@@ -31,8 +31,9 @@ extension PlanTask {
         return start.adding(days: r)
     }
     /// Whether its reminders go off on `day`: always, except a task with no deadline that isn't urgent, whose reminders
-    /// come less and less often.
+    /// come less and less often, and one that a part of was done that day (see restsAfterPart).
     func remindsOn(_ day: Date) -> Bool {
+        if restsAfterPart(on: day) { return false }
         guard isNoDeadline, !isUrgent else { return true }
         return day.startOfDay >= startDate.startOfDay && fadingReminderDay(from: day).isSameDay(day)
     }

@@ -98,12 +98,13 @@ struct ReflectionsView: View {
                 HStack(spacing: 8) {
                     Circle().fill(color).frame(width: 8, height: 8)
                     Text(r.taskTitle).font(.app(.callout).weight(.semibold))
-                    Label(r.isMissed ? "Didn't do it" : r.isAway ? "Away" : r.isDecision ? "Kept going" : r.units.map { "Done ×\($0.count)" } ?? "Done",
-                          systemImage: r.isMissed ? "xmark" : r.isAway ? "moon.zzz" : r.isDecision ? "hourglass" : "checkmark")
+                    Label(r.isMissed ? "Didn't do it" : r.isAway ? "Away" : r.isDecision ? "Kept going" : r.isPart ? "Partly done"
+                          : r.units.map { r.inParts == true ? "Done in \($0.count) parts" : "Done ×\($0.count)" } ?? "Done",
+                          systemImage: r.isMissed ? "xmark" : r.isAway ? "moon.zzz" : r.isDecision ? "hourglass" : r.isPart ? "circle.lefthalf.filled" : "checkmark")
                         .font(.app(.caption2).weight(.semibold))
-                        .foregroundStyle(r.isMissed ? Color.red : Color.green)
+                        .foregroundStyle(r.isMissed ? Color.red : r.isPart ? Color.accentColor : Color.green)
                         .padding(.horizontal, 7).padding(.vertical, 2)
-                        .background(Capsule().fill((r.isMissed ? Color.red : Color.green).opacity(0.14)))
+                        .background(Capsule().fill((r.isMissed ? Color.red : r.isPart ? Color.accentColor : Color.green).opacity(0.14)))
                     if let d = DateKey.date(r.occurrenceKey), !d.isSameDay(r.createdAt) {
                         Text("for \(d.formatted(.dateTime.month(.abbreviated).day()))").font(.app(.caption)).foregroundStyle(.secondary)
                     }

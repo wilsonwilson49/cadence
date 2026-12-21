@@ -85,7 +85,9 @@ export class Reminders {
     const now = new Date(), items = this.nagging(now);
     if (this.ui.nagShowing()) { this.ui.nagRefresh(items); return; }
     for (const o of items) {
-      const due = this.nagNext.get(o.id) ?? +M.nagStart(o, store.settings.untimedReminderMinutes, now);
+      // (After a part of it, it waits as long as between two reminders.)
+      const part = M.partAt(o.task, o.day);
+      const due = Math.max(this.nagNext.get(o.id) ?? +M.nagStart(o, store.settings.untimedReminderMinutes, now), part ? +part + M.nagMinutes(o.task) * 60_000 : 0);
       if (+now < due) continue;
       if (!this.ui.canInterrupt() && M.nagLevel(o.task) !== 'persistent') return;   // wait until the open dialog is closed
       this.nagNext.set(o.id, +now + M.nagMinutes(o.task) * 60_000);

@@ -426,7 +426,7 @@ check(gtask.id === await stableUUID('gtasks:abc') && gtask.kind === 'task' && is
   check(refl(a).length === 1 && refl(a)[0].text.startsWith('1 of 5: word0') && refl(a)[0].text.includes('\n\n2 of 5: word0') && refl(a)[0].units.length === 2, 'times: both in one reflection');
   check(st.tasks.get(a).timeTaken[`${dk}#1`] === 15 && st.tasks.get(a).timeTaken[`${dk}#2`] === 15 && M3.typicalMinutes(st.tasks.get(a)) === 15, 'times: the time is split evenly');
   check(st.complete(occ(a), words(20)) && occ(a).unitsDone === 3 && refl(a).length === 1 && refl(a)[0].text.includes('3 of 5:'), 'times: a plain check-off is one of them');
-  check(JSON.stringify(M3.dayCount([occ(a), { times: 1, unitsDone: 1 }, { times: 2, unitsDone: 0, missed: true }])) === '{"done":4,"settled":6,"total":8}', 'times: counted with multiplicity');
+  check(JSON.stringify(M3.dayCount([occ(a), { times: 1, unitsDone: 1 }, { times: 2, unitsDone: 0, missed: true }])) === '{"done":4,"settled":6,"total":8,"part":0}', 'times: counted with multiplicity');
   st.upsertTask({ ...st.tasks.get(a), startDate: M3.iso(day(2)), dueDate: M3.iso(day(2)) });
   check(occ(a, day(2)).unitsDone === 3, 'times: moving it to another day keeps the count');
   st.upsertTask({ ...st.tasks.get(a), startDate: M3.iso(t0), dueDate: M3.iso(t0) });
@@ -622,6 +622,74 @@ check(gtask.id === await stableUUID('gtasks:abc') && gtask.kind === 'task' && is
   ]) check(M8.habitDormant(h, T) === want, `quiet habits: ${name}`);
   const endOn = day => hab('2026-01-01', { frequency: 'daily', end: until(day) });
   check(!M8.habitDormant(endOn('2026-02-28'), d('2026-03-31')) && M8.habitDormant(endOn('2026-02-27'), d('2026-03-31')), 'quiet habits: a month before Mar 31 is Feb 28');
+}
+// Partly done: a longer task done a part at a time, each with its own reflection, kept as one entry. Same as Parts.swift.
+{
+  const M9 = await import('../public/js/model.js'), { store: st } = await import('../public/js/store.js');
+  const words = Array.from({ length: 20 }, (_, i) => `word${i}`).join(' '), t0 = M9.startOfDay(new Date()), dk = M9.dateKey(t0), day = n => M9.addDays(t0, n);
+  const put = f => { const t = M9.newTask({ title: 'Calculus', ...f }); st.upsertTask(t); return t.id; };
+  const get = id => st.tasks.get(id), occ = (id, x = t0) => M9.makeOccurrence(get(id), x), refl = id => [...st.reflections.values()].filter(r => r.taskID === id);
+  const daily = { frequency: 'daily', interval: 1, weekdays: [], end: { never: {} } }, today = M9.untilDoneFrom(t0);
+  const size = { of: 24, unit: 'problems' }, a = put({ ...today });
+  check(M9.canDoPart(get(a)) && !M9.canDoPart({ ...get(a), kind: 'event' }) && !M9.canDoPart({ ...get(a), kind: 'bonus' }) && !M9.canDoPart({ ...get(a), times: 3 }), 'parts: tasks and habits, not events, bonus tasks or ×N');
+  check(M9.progressLabel(occ(a)) === null && !st.completePart(occ(a), 40, {}, 'too short') && !st.completePart(occ(a), 0, {}, words) && !get(a).part, 'parts: needs a reflection and a number');
+  check(st.completePart(occ(a), 40, {}, words, 25) && occ(a).partDone === 40 && !occ(a).done && M9.progressLabel(occ(a)) === '40%' && M9.partAt(get(a), t0) instanceof Date, 'parts: 40% done and still open');
+  check(refl(a).length === 1 && refl(a)[0].text === `40%: ${words}` && refl(a)[0].inParts && refl(a)[0].outcome === 'part' && !M9.hasHistory(get(a)), 'parts: a reflection of its own');
+  const n = M9.dayCount([occ(a), { times: 1, unitsDone: 1, resolved: true }]);
+  check(n.done === 1 && n.total === 2 && n.settled === 1 && Math.abs(n.part - 0.4) < 1e-9, 'parts: the ring moves, the counts do not');
+  check(st.completePart(occ(a), 12, size, words, 40) && occ(a).partDone === 12 && M9.progressLabel(occ(a)) === '12 of 24 problems' && get(a).part.done.once.join() === '10,12' && M9.partMinutes(get(a), t0) === 65, 'parts: from a percentage to a count');
+  check(refl(a).length === 1 && refl(a)[0].text === `40%: ${words}\n\n12 of 24 problems: ${words}` && refl(a)[0].units.length === 2, 'parts: kept as one entry');
+  check(!occ(a, day(1)).done && occ(a, day(1)).partDone === 12, 'parts: an until-done task keeps its progress from day to day');
+  st.takeBackPart(occ(a));
+  check(occ(a).partDone === 10 && M9.partMinutes(get(a), t0) === 25 && M9.partAt(get(a), t0) === null && refl(a)[0].units.length === 2, 'parts: taking the last one back');
+  check(st.completePart(occ(a), 8, size, words) && occ(a).partDone === 8, 'parts: a lower number than before is allowed');
+  check(st.completePart(occ(a), 24, size, words, 15) && occ(a).done && get(a).timeTaken[dk] === 40 && refl(a).length === 1 && !refl(a)[0].outcome && refl(a)[0].inParts && refl(a)[0].text.endsWith(`\n\nThe rest: ${words}`) && refl(a)[0].occurrenceKey === dk, 'parts: all of it checks it off, with the times added up');
+  check(M9.progressLabel(occ(a)) === null && M9.dayCount([occ(a)]).part === 0, 'parts: nothing left to show once done');
+  st.uncomplete(occ(a)); check(!occ(a).done && occ(a).partDone === 8 && get(a).part, 'parts: unchecking goes back to partly done');
+  const b = put({ ...today }); st.completePart(occ(b), 50, {}, words, 30); st.complete(occ(b), words, 20);
+  check(occ(b).done && get(b).timeTaken[dk] === 50 && refl(b).length === 1 && refl(b)[0].text === `50%: ${words}\n\nThe rest: ${words}`, 'parts: a plain check-off finishes the rest');
+  // A habit starts over each day.
+  const h = put({ kind: 'habit', startDate: M9.iso(day(-3)), recurrence: daily }); st.completePart(occ(h), 30, {}, words);
+  check(occ(h).partDone === 30 && occ(h, day(-1)).partDone === 0, 'parts: a habit starts over each day');
+  // How much there is.
+  const p = (t, of, unit) => M9.setPartSize(t, of, unit).part, some = { part: { done: { once: [30, 60] } } };
+  check(p({}, null) === undefined && p({}, 1) === undefined && JSON.stringify(p({}, 24, ' pages ')) === '{"of":24,"unit":"pages"}' && JSON.stringify(p({ part: { of: 24, unit: 'pages' } }, null)) === '{}' && p({}, 1e6).of === M9.MAX_PART, 'parts: setting how much there is');
+  check(p(some, 24).done.once.join() === '7,14' && p({ part: { of: 24, done: { once: [6, 12] } } }, null).done.once.join() === '25,50' && p({ part: { of: 24, done: { once: [6, 12] } } }, 10).done.once.join() === '6,9', 'parts: progress carries over');
+  check(M9.partGuess(100, 0) === 50 && M9.partGuess(100, 40) === 70 && M9.partGuess(24, 12) === 18 && M9.partGuess(24, 23) === 23 && M9.partGuess(2, 0) === 1 && M9.rescalePart(1, 100, 24) === 1 && M9.rescalePart(99, 100, 24) === 23, 'parts: where the form starts');
+  const old = M9.addPart({ ...M9.newTask({ kind: 'habit', recurrence: daily }), part: { done: { '2020-01-01': [10] }, at: { '2020-01-01': 'x' } } }, t0, 20);
+  check(Object.keys(old.part.done).join() === dk && Object.keys(old.part.at).join() === dk, 'parts: old rounds are dropped');
+  const f = M9.armFollowUp({ ...get(a), after: 'Z' }, 'Z', dk);
+  check(JSON.stringify(f.part) === '{"of":24,"unit":"problems"}' && JSON.stringify(M9.armFollowUp({ ...get(b), after: 'Z' }, 'Z', dk).part) === '{}' && M9.freshPart(get(b)).part === undefined, 'parts: a follow-up or a copy starts with nothing done');
+  // Reminders rest until tomorrow after a part of something that isn't due today.
+  const later = M9.newTask({ mode: 'untilDone', startDate: M9.iso(day(-2)), dueDate: M9.iso(day(5)) }), did = (t, at = new Date()) => M9.addPart(t, t0, 30, null, at);
+  check(M9.remindsOn(later, t0) && !M9.remindsOn(did(later), t0) && M9.remindsOn(did(later), day(1)) && M9.remindsOn(did(later, day(-1)), t0), 'parts: reminders rest for the day');
+  check(M9.remindsOn(did(M9.newTask({ ...today })), t0) && M9.remindsOn(did({ ...later, urgent: true }), t0), 'parts: but not for something due today or urgent');
+  // Focus: the points for finishing it come when it is finished.
+  const g = put({ ...today }), now = new Date();
+  st.saveFocusSession({ id: 'P1', startedAt: M9.iso(new Date(+now - 4e6)), endedAt: M9.iso(now), actualMinutes: 25, picked: 1, finished: 0, finishedIds: [], finishedTitles: [], focusPercent: 100, points: 0, pendingIds: [occ(g).id] });
+  st.completePart(occ(g), 50, {}, words); const s1 = st.focus.get('P1');
+  check(!s1.pendingIds?.length && !s1.finishedIds.length && s1.finished === 0, 'parts: a part does not finish it in a focus session');
+}
+// The server puts back progress that an app from before parts leaves out.
+{
+  const { mkdtempSync, rmSync } = await import('node:fs'), { tmpdir } = await import('node:os'), { join } = await import('node:path'), { spawnSync } = await import('node:child_process');
+  const dir = mkdtempSync(join(tmpdir(), 'cadence-parts-'));
+  const code = `import * as D from ${JSON.stringify(new URL('../server/db.js', import.meta.url).href)};
+    await D.ready();
+    await D.db.execute({ sql: 'INSERT INTO users (id, username, password_hash, created_at) VALUES (?, ?, ?, 0)', args: ['u1', 'u1', 'x'] });
+    const id = 'AAAAAAAA-0000-4000-8000-000000000001', at = Date.now(), save = async (n, data, extra) => { await D.sync('u1', 0, [{ kind: 'task', id, updatedAt: at + n, data, ...extra }]); const r = await D.sync('u1', 0, []); return r.changes.find(c => c.id === id); };
+    const part = { of: 24, done: { once: [12] } }, out = [];
+    await save(0, { id, title: 'A', part });
+    out.push((await save(1, { id, title: 'B' })).data);
+    out.push((await save(2, { id, title: 'C', part: {} })).data);
+    out.push((await save(3, { id, title: 'D' })).data);
+    out.push(Boolean((await save(4, null, { deleted: true })).deleted));
+    console.log('RESULT' + JSON.stringify(out));`;
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { cwd: dir, encoding: 'utf8', env: { ...process.env, TURSO_DATABASE_URL: `file:${join(dir, 't.db')}`, TURSO_AUTH_TOKEN: '' } });
+  const out = JSON.parse(r.stdout.match(/RESULT(.*)/)?.[1] ?? 'null');
+  if (!out) console.log((r.stderr || r.stdout).slice(0, 800));
+  check(out?.[0].title === 'B' && out[0].part?.done.once[0] === 12 && JSON.stringify(out[1].part) === '{}' && out[2].title === 'D' && JSON.stringify(out[2].part) === '{}' && out[3], 'parts: an older app does not wipe the progress');
+  rmSync(dir, { recursive: true, force: true });
 }
 console.log(fail ? `${fail} failed` : 'all passed');
 process.exit(fail ? 1 : 0);

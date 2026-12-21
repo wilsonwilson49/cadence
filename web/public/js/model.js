@@ -188,8 +188,9 @@ export function fadingReminderDay(t, day) {
   return addDays(start, r);
 }
 /** Whether its reminders go off on `day`: always, except a task with no deadline that isn't urgent, whose reminders
- *  come less and less often. */
+ *  come less and less often, and one that a part of was done that day (see restsAfterPart). */
 export function remindsOn(t, day) {
+  if (restsAfterPart(t, day)) return false;
   if (!isNoDeadline(t) || t.urgent) return true;
   const d = startOfDay(day);
   return d >= dayOf(t.startDate) && sameDay(fadingReminderDay(t, d), d);
@@ -673,11 +674,104 @@ export function roundKey(t, day) {
 const unitsDoneOf = (t, day, done, n = timesOf(t)) => (done ? n : n > 1 ? Math.min(n - 1, Math.max(0, t.timesDone?.[roundKey(t, day)] || 0)) : 0);
 /** The focus id of one of its times ("task|round#3"): the same one whichever day it was done. */
 export const unitId = (t, day, k) => `${t.id}|${roundKey(t, day)}#${k}`;
-/** The ring and "x of y" counts: every item counts as many times as it's done. */
+/** The ring and "x of y" counts: every item counts as many times as it's done. `part`: what the open ones that are
+ *  partly done add up to (0.4 for a task that is 40% done), which moves the ring but not the counts. */
 export function dayCount(items) {
-  const n = { done: 0, settled: 0, total: 0 };
-  for (const o of items) { n.total += o.times; n.done += o.unitsDone; n.settled += o.missed ? o.times : o.unitsDone; }
+  const n = { done: 0, settled: 0, total: 0, part: 0 };
+  for (const o of items) { n.total += o.times; n.done += o.unitsDone; n.settled += o.missed ? o.times : o.unitsDone; n.part += o.resolved ? 0 : partFraction(o); }
   return n;
+}
+
+// ---------- partly done ----------
+// A longer task (a calculus problem set) can be done a part at a time. Each part says how much is done by now and gets
+// its own reflection, kept together as one entry; the task is checked off when the rest is done.
+// task.part = { of, unit, done: { round: [30, 60] }, minutes: { round: [25, 40] }, at: { round: time } }
+//   of, unit  what there is to do ("24", "problems"); without `of`, progress is a percentage
+//   done      how much was done after each part; the last one is where it stands
+//   minutes   how long each part took (0 = not written down); added up when the task is checked off
+//   at        when the last part was done
+// Once a task has `part` it keeps it, if only as {}: a task without it was saved by an app that doesn't know about
+// parts, and the server puts back what it left out (keepParts in db.js). Same as Parts.swift.
+export const MAX_PART = 9999;
+/** Whether it can be done in parts (not events, bonus tasks, tasks done several times or habits with steps). */
+export const canDoPart = t => Boolean(t) && !isEvent(t) && !isBonus(t) && timesOf(t) === 1 && !habitSteps(t).length;
+const cleanOf = n => { const x = Math.round(Number(n)); return x >= 2 ? Math.min(MAX_PART, x) : null; };
+/** How much there is to do: a number of things, or null for a percentage. */
+export const partSize = t => cleanOf(t?.part?.of);
+export const partUnit = t => (partSize(t) ? String(t.part.unit || '').trim() : '');
+/** The number that means all of it. */
+export const partTotal = t => partSize(t) ?? 100;
+const partList = (t, round, k) => (Array.isArray(t.part?.[k]?.[round]) ? t.part[k][round].map(n => Math.round(Number(n)) || 0) : []);
+/** How much is done so far in the round `day` is in (0 = nothing yet). */
+export function partDone(t, day) {
+  if (!t?.part || !canDoPart(t)) return 0;
+  const log = partList(t, roundKey(t, day), 'done');
+  return log.length ? Math.min(partTotal(t) - 1, Math.max(0, log[log.length - 1])) : 0;
+}
+/** How many parts it has been done in, and the minutes written down for them. */
+export const partCount = (t, day) => (canDoPart(t) ? partList(t, roundKey(t, day), 'done').length : 0);
+export const partMinutes = (t, day) => (canDoPart(t) ? partList(t, roundKey(t, day), 'minutes').reduce((a, n) => a + Math.max(0, n), 0) : 0);
+/** "12 of 24 problems", or "40%". */
+export const partLabel = (t, n) => (partSize(t) ? `${n} of ${partSize(t)}${partUnit(t) ? ` ${partUnit(t)}` : ''}` : `${n}%`);
+/** An open item's share done, 0 to 1. */
+export const partFraction = o => (o.done || !o.partDone ? 0 : o.partDone / partTotal(o.task));
+/** What a row says about how far along it is: "3 of 5", "12 of 24 problems", "40%", or null. */
+export const progressLabel = o => (o.times > 1 ? `${o.unitsDone} of ${o.times}`
+  : o.done || !canDoPart(o.task) || !(o.partDone || partSize(o.task)) ? null : partLabel(o.task, o.partDone));
+/** Where the form starts: halfway through what's left. */
+export const partGuess = (total, had) => { const n = had + Math.ceil((total - had) / 2); return Math.min(total - 1, Math.max(1, total === 100 ? Math.round(n / 5) * 5 : n)); };
+/** The same share of a different whole (never all of it, and never nothing once something is done). */
+export const rescalePart = (n, from, to) => (n <= 0 ? 0 : Math.min(to - 1, Math.max(1, Math.round((n / from) * to))));
+
+/** A copy with what there is to do changed. Changing between a percentage and a number of things carries the progress
+ *  over; changing the number keeps how many are done. */
+export function setPartSize(t, of, unit = '') {
+  const size = cleanOf(of), had = partSize(t), name = size ? String(unit || '').trim().slice(0, 40) : '';
+  if (!t.part && !size) return t;
+  const part = { ...t.part };
+  if (size) part.of = size; else delete part.of;
+  if (name) part.unit = name; else delete part.unit;
+  if (part.done && size !== had) {
+    const to = size ?? 100;
+    part.done = Object.fromEntries(Object.entries(part.done).map(([k, log]) => [k, log.map(n => (Boolean(size) === Boolean(had) ? Math.min(to - 1, n) : rescalePart(n, had ?? 100, to)))]));
+  }
+  return { ...t, part };
+}
+/** A copy with one more part done: `n` is how much is done by now. Rounds from more than 60 days ago are dropped. */
+export function addPart(t, day, n, minutes = null, now = new Date()) {
+  const round = roundKey(t, day), cutoff = dateKey(addDays(now, -60)), part = { ...t.part };
+  const keep = map => Object.fromEntries(Object.entries(map || {}).filter(([k]) => k >= cutoff || k === round));
+  part.done = { ...keep(part.done), [round]: [...partList(t, round, 'done'), Math.min(partTotal(t) - 1, Math.max(1, Math.round(n)))] };
+  part.minutes = { ...keep(part.minutes), [round]: [...partList(t, round, 'minutes'), minutes > 0 ? Math.round(minutes) : 0] };
+  part.at = { ...keep(part.at), [round]: iso(now) };
+  return { ...t, part };
+}
+/** A copy with the last part taken back. */
+export function dropPart(t, day) {
+  const round = roundKey(t, day), part = { ...t.part }, done = partList(t, round, 'done').slice(0, -1);
+  part.done = { ...part.done }; part.minutes = { ...part.minutes }; part.at = { ...part.at };
+  if (done.length) { part.done[round] = done; part.minutes[round] = partList(t, round, 'minutes').slice(0, done.length); } else { delete part.done[round]; delete part.minutes[round]; }
+  // (When the part before it was done isn't known any more, so reminders carry on as usual.)
+  delete part.at[round];
+  for (const k of ['done', 'minutes', 'at']) if (!Object.keys(part[k]).length) delete part[k];
+  return { ...t, part };
+}
+/** A new copy of a task starts with nothing done, but there is as much to do. */
+export function freshPart(t) {
+  if (!t.part) return t;
+  const { of, unit } = t.part, next = { ...t };
+  if (cleanOf(of)) next.part = { of, ...(unit ? { unit } : {}) }; else delete next.part;
+  return next;
+}
+/** When the last part was done, if the item is still partly done. */
+export const partAt = (t, day) => (partDone(t, day) && t.part.at?.[roundKey(t, day)] ? new Date(t.part.at[roundKey(t, day)]) : null);
+/** After a part of something that isn't due that day (and isn't urgent), its reminders stop until the next day. */
+export function restsAfterPart(t, day) {
+  if (!isUntilDone(t) || t.urgent) return false;
+  const at = partAt(t, day);
+  if (!at || !sameDay(at, day)) return false;
+  const due = untilDoneDeadline(t, day);
+  return !due || due > addDays(startOfDay(day), 1);
 }
 
 // ---------- occurrences ----------
@@ -704,7 +798,7 @@ export function makeOccurrence(task, day, fixedKey = null) {
     bonus,
     done, missed, resolved: done || missed,
     overdue: !bonus && !event && !done && !missed && !isOptional(task) && d < startOfDay(new Date()),
-    times: timesOf(task), unitsDone: unitsDoneOf(task, d, done),
+    times: timesOf(task), unitsDone: unitsDoneOf(task, d, done), partDone: partDone(task, d),
   };
 }
 
@@ -873,6 +967,7 @@ export function armFollowUp(f, triggerId, key, now = new Date()) {
     recurrence: { frequency: 'none', interval: 1, weekdays: [], end: { never: {} } }, armedAt: iso(now), armedBy: `${triggerId}|${key}` };
   if (next.mode === 'longTerm') delete next.mode;
   delete next.cycleGapDays; delete next.cycleTimes; delete next.dueDate; delete next.timesDone;
+  if (next.part) next.part = freshPart(next).part ?? {};
   // Kept until it's done, it's due the day it comes up (so it's on that day's list, not "Due later").
   if (isUntilDone(next)) next.dueDate = next.startDate;
   next.completions = { ...next.completions }; delete next.completions[dk];

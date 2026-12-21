@@ -59,7 +59,7 @@ extension AppModel {
             let copyID = t.id
             t = src
             t.id = copyID; t.createdAt = Date(); t.updatedAt = nil
-            t.completions = [:]; t.missed = nil; t.skipped = []; t.stepsDone = nil; t.timesDone = nil
+            t.completions = [:]; t.missed = nil; t.skipped = []; t.stepsDone = nil; t.timesDone = nil; t.part = t.freshPart
             t.googleEventID = nil; t.googleTaskID = nil; t.source = nil; t.externalURL = nil; t.sourceCalendar = nil; t.archived = nil
             let moved = when(src).addingTimeInterval(shift)
             t.startDate = moved.startOfDay

@@ -59,24 +59,27 @@ extension Occurrence {
     var isOngoing: Bool { isUntilDone && !(task.isDayTask && day.startOfDay <= task.startDate.startOfDay) }
 }
 
-/// The ring and "x of y" counts: every item counts as many times as it's done.
+/// The ring and "x of y" counts: every item counts as many times as it's done. `part`: what the open ones that are
+/// partly done add up to (0.4 for a task that is 40% done), which moves the ring but not the counts.
 struct DayCount {
-    var done = 0, settled = 0, total = 0
+    var done = 0, settled = 0, total = 0, part = 0.0
     var left: Int { total - settled }
     init(_ items: [Occurrence]) {
         for o in items {
             total += o.times
             done += o.unitsDone
             settled += o.isMissed ? o.times : o.unitsDone
+            if !o.isResolved { part += o.partFraction }
         }
     }
 }
 
 extension Store {
     /// One reflection for each time done now; the last time checks the task off. `minutes` is for all of them, split
-    /// evenly. Every reflection needs the minimum number of words, or nothing is saved.
-    @discardableResult func completeSome(_ occ: Occurrence, reflections texts: [String], minutes: Int? = nil) -> Bool {
+    /// evenly. Every reflection needs the minimum number of words, or nothing is saved. `part`: only part of it was done.
+    @discardableResult func completeSome(_ occ: Occurrence, reflections texts: [String], minutes: Int? = nil, part: PartAnswer? = nil) -> Bool {
         guard var t = task(occ.task.id) else { return false }
+        if let part { return completePart(occ, part, reflection: texts.joined(separator: "\n\n"), minutes: minutes) }
         if t.timesCount == 1 {
             let before = reflections.count
             complete(occ, reflection: texts.joined(separator: "\n\n"), minutes: minutes)
@@ -113,19 +116,24 @@ extension Store {
     }
 
     /// Adds to this round's reflection (the first time starts one). It's filed under the day of its latest time.
-    private func addUnits(_ t: PlanTask, key: String, round: String, parts: [String], more: Bool, at now: Date) {
+    /// `inParts`: one task done in parts, with outcome "part" until all of it is done.
+    func addUnits(_ t: PlanTask, key: String, round: String, parts: [String], more: Bool, at now: Date, inParts: Bool = false, outcome: String? = nil) {
         let text = parts.joined(separator: "\n\n"), at = parts.map { _ in now }
-        let same = reflections.indices.filter { reflections[$0].taskID == t.id && reflections[$0].round == round && reflections[$0].outcome == nil }
+        let same = reflections.indices.filter { reflections[$0].taskID == t.id && reflections[$0].round == round && (reflections[$0].outcome == nil || reflections[$0].isPart) }
         if more, let i = same.max(by: { reflections[$0].createdAt < reflections[$1].createdAt }) {
             var r = reflections[i]
             r.text += "\n\n" + text
             r.occurrenceKey = key
             r.units = (r.units ?? [r.createdAt]) + at
+            if inParts { r.inParts = true }
+            r.outcome = outcome
             reflections[i] = r
         } else {
             var r = Reflection(taskID: t.id, taskTitle: t.title, occurrenceKey: key, text: text, createdAt: now)
             r.round = round
             r.units = at
+            if inParts { r.inParts = true }
+            r.outcome = outcome
             reflections.insert(r, at: 0)
         }
     }

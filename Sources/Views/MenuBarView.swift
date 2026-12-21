@@ -64,7 +64,7 @@ struct MenuBarView: View {
                 }
                 .buttonStyle(.borderless)
                 .help(grouped ? "Grouped by kind · click for one list in time order" : "One list in time order · click to group by kind")
-                ProgressRing(done: done, total: total, size: 26, lineWidth: 3.5, showsLeft: store.settings.ringShowsLeft)
+                ProgressRing(done: done, total: total, part: n.part, size: 26, lineWidth: 3.5, showsLeft: store.settings.ringShowsLeft)
             }
             Divider()
             if total == 0 && laterCount == 0 && bonus.isEmpty {
@@ -238,7 +238,7 @@ private struct MenuRow: View {
                 .strikethrough(occ.isResolved)
                 .foregroundStyle(occ.isResolved ? .secondary : .primary)
                 .opacity(later ? 0.8 : 1)
-            if occ.times > 1 { TimesTag(occ: occ).font(.app(.caption)) }
+            if occ.progressLabel != nil { TimesTag(occ: occ).font(.app(.caption)) }
             if occ.task.isUrgent && occ.isUntilDone && !occ.isResolved {
                 Text("!").font(.app(.caption).weight(.heavy)).foregroundStyle(.red).help("Urgent")
             }

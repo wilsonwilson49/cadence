@@ -299,7 +299,7 @@ enum DebugDriver {
                     model.screen = .today
                 case "form", "editor":
                     // (In a window of its own: a sheet can't be captured.)
-                    let view = mode == "form" ? AnyView(ReflectionForm(occurrence: o, minWords: 20, initialMinutes: 45, onSubmit: { _, _ in }, onCancel: {}))
+                    let view = mode == "form" ? AnyView(ReflectionForm(occurrence: o, minWords: 20, initialMinutes: 45, onSubmit: { _, _, _ in }, onCancel: {}))
                         : AnyView(TaskEditor(task: { var n = PlanTask(title: "Geometry problems", startDate: today, channels: model.store.settings.defaultChannels).withDefaults(model.store.settings); n.times = 5; return n }(), isNew: true))
                     let host = NSHostingController(rootView: view.environmentObject(model).environmentObject(model.store).environmentObject(model.google).environmentObject(model.sync))
                     host.sizingOptions = .preferredContentSize
@@ -311,6 +311,37 @@ enum DebugDriver {
                 case "work": model.screen = .focus; model.focus.startWork(o)
                 case "quick": model.screen = .focus   // (with -focusMode quick)
                 case "paper": model.screen = .focus; model.focus.startQuick(.paper, title: "Essay outline", minutes: 25)
+                default: model.screen = .today
+                }
+            }
+        }
+        // -partDemo [today|form|formAll|editor|work|reflections]: a problem set that is 12 of 24 done and an essay that is
+        // 40% done, then Today, the reflection form or the editor in a window of its own, a work session or Reflections.
+        if let mode = LaunchOptions.value("-partDemo") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                let store = model.store, today = Date().startOfDay
+                let words = Array(repeating: "word", count: max(20, store.settings.minReflectionWords)).joined(separator: " ")
+                var set = PlanTask(title: "Calculus problem set 7", startDate: today, channels: []).withDefaults(store.settings)
+                set.setPartSize(24, unit: "problems")
+                let essay = PlanTask(title: "History essay", startDate: today, channels: []).withDefaults(store.settings)
+                store.upsert(set); store.upsert(essay)
+                let occ = { (t: PlanTask) in Occurrence(task: store.task(t.id)!, day: today) }
+                store.completePart(occ(set), PartAnswer(done: 6, of: 24, unit: "problems"), reflection: words, minutes: 25)
+                store.completePart(occ(set), PartAnswer(done: 12, of: 24, unit: "problems"), reflection: words, minutes: 40)
+                store.completePart(occ(essay), PartAnswer(done: 40), reflection: words)
+                switch mode {
+                case "form", "formAll", "editor":
+                    let view = mode == "editor" ? AnyView(TaskEditor(task: store.task(set.id)!, isNew: false))
+                        : AnyView(ReflectionForm(occurrence: occ(set), minWords: 20, startsOnPart: mode == "form", onSubmit: { _, _, _ in }, onCancel: {}))
+                    let host = NSHostingController(rootView: view.environmentObject(model).environmentObject(model.store).environmentObject(model.google).environmentObject(model.sync))
+                    host.sizingOptions = .preferredContentSize
+                    let w = NSPanel(contentViewController: host)
+                    w.styleMask = [.titled, .nonactivatingPanel]
+                    w.setFrameOrigin(NSPoint(x: 60, y: 100))
+                    w.orderFrontRegardless()
+                    menuWindow = w
+                case "work": model.screen = .focus; model.focus.startWork(occ(set))
+                case "reflections": model.screen = .reflections
                 default: model.screen = .today
                 }
             }

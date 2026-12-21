@@ -69,8 +69,8 @@ struct RootView: View {
         }
         .sheet(item: $model.reflectionTarget) { occ in
             ReflectionForm(occurrence: occ, minWords: store.settings.minReflectionWords, missed: model.reflectionMissed,
-                           initialMinutes: model.reflectionMinutes) { texts, minutes in
-                if model.reflectionMissed { store.miss(occ, reflection: texts[0]) } else { store.completeSome(occ, reflections: texts, minutes: minutes) }
+                           initialMinutes: model.reflectionMinutes, startsOnPart: model.reflectionPart) { texts, minutes, part in
+                if model.reflectionMissed { store.miss(occ, reflection: texts[0]) } else { store.completeSome(occ, reflections: texts, minutes: minutes, part: part) }
                 model.reflectionTarget = nil
             } onCancel: {
                 model.reflectionTarget = nil

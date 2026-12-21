@@ -640,11 +640,17 @@ final class Store: ObservableObject {
         }
         t.completions[key] = Date()
         t.missed?[key] = nil
-        if let minutes, minutes > 0 { t.timeTaken = (t.timeTaken ?? [:]).merging([key: minutes]) { $1 } }
+        // Done in parts: the time is for all of them, and this reflection joins theirs.
+        let parts = t.partCount(on: occ.day), took = max(0, minutes ?? 0) + (parts > 0 ? t.partMinutes(on: occ.day) : 0)
+        if took > 0 { t.timeTaken = (t.timeTaken ?? [:]).merging([key: took]) { $1 } }
         tasks[i] = t
         armFollowUps(of: t.id, key: key)
-        reflections.insert(Reflection(taskID: occ.task.id, taskTitle: occ.task.title,
-                                      occurrenceKey: key, text: text), at: 0)
+        if parts > 0 {
+            addUnits(t, key: key, round: t.roundKey(on: occ.day), parts: ["The rest: \(text.trimmingCharacters(in: .whitespacesAndNewlines))"], more: true, at: Date(), inParts: true)
+        } else {
+            reflections.insert(Reflection(taskID: occ.task.id, taskTitle: occ.task.title,
+                                          occurrenceKey: key, text: text), at: 0)
+        }
         if tasks[i].source == "gtasks" { onGoogleTaskChange?(tasks[i], "completed") }
         focusMove(occ.id, to: .finished, as: ["\(t.id.uuidString)|\(key)"])
         onComplete?(tasks[i], key)

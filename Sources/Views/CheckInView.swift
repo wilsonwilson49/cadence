@@ -13,8 +13,8 @@ struct CheckInView: View {
     var body: some View {
         Group {
             if let occ = reflecting {
-                ReflectionForm(occurrence: occ, minWords: store.settings.minReflectionWords, missed: reflectingMissed) { texts, minutes in
-                    if reflectingMissed { store.miss(occ, reflection: texts[0]) } else { store.completeSome(occ, reflections: texts, minutes: minutes) }
+                ReflectionForm(occurrence: occ, minWords: store.settings.minReflectionWords, missed: reflectingMissed) { texts, minutes, part in
+                    if reflectingMissed { store.miss(occ, reflection: texts[0]) } else { store.completeSome(occ, reflections: texts, minutes: minutes, part: part) }
                     withAnimation { reflecting = nil }
                 } onCancel: {
                     withAnimation { reflecting = nil }
@@ -45,7 +45,7 @@ struct CheckInView: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                ProgressRing(done: done, total: n.total, size: 54, lineWidth: 6, showsLeft: store.settings.ringShowsLeft)
+                ProgressRing(done: done, total: n.total, part: n.part, size: 54, lineWidth: 6, showsLeft: store.settings.ringShowsLeft)
             }
             .padding(.top, 20)
 

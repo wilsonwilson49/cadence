@@ -127,12 +127,16 @@ struct FocusView: View {
                         ForEach(occs) { o in
                             let on = focus.doneIDs.contains(o.id)
                             HStack(spacing: 10) {
-                                CheckButton(done: on, color: o.task.color.color) { focus.toggleFinished(o.id) }
+                                CheckButton(done: on, color: o.task.color.color, part: o.isResolved ? 0 : o.partFraction) { focus.toggleFinished(o.id) }
                                 Text(o.task.title).strikethrough(on).foregroundStyle(on ? .secondary : .primary)
                                 Spacer()
                                 if o.times > 1 {
                                     TimesTag(occ: o).font(.app(.caption))
                                     if !o.isDone { Button("Check one off…") { model.beginReflection(o) }.controlSize(.small).help("Write its reflection now. The clock keeps running.") }
+                                } else if o.task.canDoPart && !o.isResolved && !on {
+                                    if o.progressLabel != nil { TimesTag(occ: o).font(.app(.caption)) }
+                                    Button("Did part…") { model.beginReflection(o, part: true) }.controlSize(.small)
+                                        .help("Write down how much of it is done. The clock keeps running.")
                                 }
                                 Text(o.isHabit ? "Habit" : "Task").font(.app(.caption)).foregroundStyle(.secondary)
                             }
@@ -285,7 +289,7 @@ struct FocusView: View {
                     if let h = t.hardnessLevel {
                         HStack(spacing: 5) { HardnessMeter(level: h, height: 11); Text(Hardness.title(h)) }
                     }
-                    if o.times > 1 { TimesTag(occ: o) }
+                    if o.progressLabel != nil { TimesTag(occ: o) }
                     if let m = t.typicalMinutes { Label("usually \(TaskStats.format(m))\(o.times > 1 ? " each" : "")", systemImage: "stopwatch") }
                     if o.isOverdue { Text("Overdue").foregroundStyle(.red) }
                     if t.isPastDue { Text("Past due").foregroundStyle(.red) }
@@ -345,6 +349,10 @@ struct FocusView: View {
                         Button("Check one off… (\(o.unitsDone) of \(o.times))") { model.beginReflection(o, minutes: focus.unitMinutes) }.controlSize(.large)
                             .help("Write its reflection now. The clock keeps running.")
                     }
+                    if o.task.canDoPart && !o.isResolved {
+                        Button("Did part of it…") { focus.completeWork(part: true) }.controlSize(.large)
+                            .help("End the session and write down how much is done. The rest stays on your list.")
+                    }
                     pauseButton.controlSize(.large)
                     let others = workChoices.filter { $0.id != o.id }
                     let otherBonus = store.openBonusTasks().filter { $0.task.id != t.id }
@@ -395,7 +403,7 @@ struct FocusView: View {
                                 })) {
                                     HStack {
                                         Text(o.task.title).lineLimit(1)
-                                        Text((o.times > 1 ? "\(o.unitsDone) of \(o.times) · " : "") + (o.isHabit ? "habit" : o.isOngoing ? "until done" : "today")).font(.app(.caption2)).foregroundStyle(.secondary)
+                                        Text((o.progressLabel.map { "\($0) · " } ?? "") + (o.isHabit ? "habit" : o.isOngoing ? "until done" : "today")).font(.app(.caption2)).foregroundStyle(.secondary)
                                     }
                                 }
                                 .toggleStyle(.checkbox)
@@ -883,7 +891,7 @@ struct WorkPickRow: View {
                         if t.isBonus { Label("+\(Bonus.points) · \(t.bonusSummary)", systemImage: "star.fill").foregroundStyle(.yellow) }
                         if let p = t.priorityLevel { Text(p.title).fontWeight(.semibold).foregroundStyle(p.color).help(p.detail) }
                         if let h = t.hardnessLevel { HardnessMeter(level: h, height: 9) }
-                        if occ.times > 1 { TimesTag(occ: occ) }
+                        if occ.progressLabel != nil { TimesTag(occ: occ) }
                         if let m = t.typicalMinutes { Label("usually \(TaskStats.format(m))\(occ.times > 1 ? " each" : "")", systemImage: "stopwatch") }
                         if occ.isOverdue { Text("Overdue").foregroundStyle(.red) } else if t.isPastDue { Text("Past due").foregroundStyle(.red) }
                         if let s = occ.start { Label(timeString(s), systemImage: "clock") }

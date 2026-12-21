@@ -247,6 +247,8 @@ struct PlanTask: Codable, Identifiable, Hashable {
     /// How many times it's done before it's checked off (nil = once), and how many are done so far, by round (see Times).
     var times: Int?
     var timesDone: [String: Int]?
+    /// A longer task done a part at a time: how much there is, and how much of it is done (see Parts).
+    var part: TaskParts?
     /// Google Tasks items (source "gtasks"): the Google task ID; its list ID is in sourceCalendar.
     var googleTaskID: String?
 
@@ -366,11 +368,14 @@ struct Reflection: Codable, Identifiable, Hashable {
     var text: String
     var createdAt = Date()
     var updatedAt: Date?
-    /// nil = written when checking it off; "missed" = why it didn't happen.
+    /// nil = written when checking it off; "missed" = why it didn't happen; "part" = it's partly done so far.
     var outcome: String?
     /// A task done several times: the round it's for, and when each of its parts was written (see Times).
     var round: String?
     var units: [Date]?
+    /// The parts are parts of one task (see Parts), not the times it was done.
+    var inParts: Bool?
+    var isPart: Bool { outcome == "part" }
 
     var wordCount: Int { countWords(text) }
     var isMissed: Bool { outcome == "missed" }
@@ -399,6 +404,9 @@ struct TaskPreset: Codable, Identifiable, Hashable {
     var cycleGapDays: Int?
     var cycleTimes: Int?
     var times: Int?
+    /// How much there is to do, for a longer task ("24", "problems").
+    var partOf: Int?
+    var partUnit: String?
 
     init(id: UUID = UUID(), name: String, kind: String? = "task", timeMinutes: Int? = nil, durationMinutes: Int = 30,
          recurrence: Recurrence = Recurrence(), reminderOffsets: [Int] = [0], color: TaskColor = .blue,
@@ -417,6 +425,7 @@ struct TaskPreset: Codable, Identifiable, Hashable {
         channels = c.value(.channels, [.notification, .banner]); color = c.value(.color, .blue)
         busy = c.value(.busy, nil); mode = c.value(.mode, nil); spanDays = c.value(.spanDays, nil); dueDays = c.value(.dueDays, nil)
         cycleGapDays = c.value(.cycleGapDays, nil); cycleTimes = c.value(.cycleTimes, nil); times = c.value(.times, nil)
+        partOf = c.value(.partOf, nil); partUnit = c.value(.partUnit, nil)
     }
 
     private static func fixed(_ n: Int) -> UUID { UUID(uuidString: String(format: "B0B0B0B0-0000-4000-8000-%012d", n))! }

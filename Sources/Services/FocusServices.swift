@@ -401,14 +401,15 @@ final class FocusEngine: ObservableObject {
     func noteUnitBack(_ id: String) { if running { units.removeAll { $0 == id } } }
 
     /// Work mode's Complete: ends the session and opens the check-off, with the time already filled in.
-    func completeWork() {
+    /// `part`: only part of it was done (the reflection asks how much, and the rest stays on the list).
+    func completeWork(part: Bool = false) {
         guard isWorking, let id = workID else { return }
         let occ = workOccurrence
         let taken = unitMinutes   // (of a task done several times, the time since the last one was checked off)
         finished = [id]
         end(quiet: true)
         // The reflection comes up right away, over everything, until it's written.
-        if let occ { model.walls.reflect(on: [occ], minutes: taken) }
+        if let occ { model.walls.reflect(on: [occ], minutes: taken, part: part) }
     }
 
     func start(minutes: Int, picked: [String], mode: Mode = .sprint) {

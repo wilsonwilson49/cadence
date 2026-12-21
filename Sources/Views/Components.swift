@@ -59,6 +59,8 @@ struct SectionTitle: View {
 struct ProgressRing: View {
     let done: Int
     let total: Int
+    /// What the partly done tasks add up to: it moves the ring, not the counts.
+    var part = 0.0
     var size: CGFloat = 56
     var lineWidth: CGFloat = 7
     /// Show what's left instead: the ring starts full and empties as things get checked off.
@@ -66,8 +68,8 @@ struct ProgressRing: View {
 
     private var left: Int { max(0, total - done) }
     var fraction: Double {
-        if showsLeft { return total == 0 ? 0 : Double(left) / Double(total) }
-        return total == 0 ? 1 : Double(done) / Double(total)
+        if showsLeft { return total == 0 ? 0 : max(0, Double(left) - part) / Double(total) }
+        return total == 0 ? 1 : min(1, (Double(done) + part) / Double(total))
     }
 
     var body: some View {
@@ -136,6 +138,8 @@ struct ChannelToggles: View {
 struct CheckButton: View {
     let done: Bool
     let color: Color
+    /// Partly done: how far the outline is filled (0 to 1).
+    var part = 0.0
     let action: () -> Void
     @State private var hovering = false
 
@@ -146,6 +150,7 @@ struct CheckButton: View {
                 .foregroundStyle(done ? color : Color.secondary)
                 .contentTransition(.symbolEffect(.replace))
                 .symbolEffect(.bounce, value: done)
+                .overlay { if part > 0 && !done { PartArc(fraction: part, color: color, size: 19) } }
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
@@ -194,7 +199,7 @@ struct ChecklistRow: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            CheckButton(done: occ.isDone, color: occ.task.color.color) {
+            CheckButton(done: occ.isDone, color: occ.task.color.color, part: occ.isResolved ? 0 : occ.partFraction) {
                 if let onToggle { onToggle(occ) } else { model.toggle(occ) }
             }
             if occ.task.isBonus {
@@ -238,7 +243,7 @@ struct ChecklistRow: View {
                     } else if !compact {
                         Label("Any time", systemImage: "sun.horizon")
                     }
-                    if occ.times > 1 { TimesTag(occ: occ) }
+                    if occ.progressLabel != nil { TimesTag(occ: occ) }
                     if occ.task.isNoDeadline && !occ.task.isUrgent && !occ.task.isSilent && !occ.isResolved && !compact {
                         let next = occ.task.fadingReminderDay(from: Date())
                         Label(next.isToday ? "reminds you today" : "next reminder \(next.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))", systemImage: "bell")
@@ -367,6 +372,10 @@ struct OccurrenceMenu: View {
         } else {
             Button(occ.times > 1 ? "Check off one with a reflection…" : "Complete with reflection…") { model.beginReflection(occ) }
             if occ.times > 1 && occ.unitsDone > 0 { Button("Take back the last one") { store.takeBack(occ) } }
+            if !occ.isResolved && occ.task.canDoPart {
+                Button("Did part of it…") { model.beginReflection(occ, part: true) }
+                if occ.partDone > 0 { Button("Take back the last part") { store.takeBackPart(occ) } }
+            }
             if !occ.isResolved && occ.task.canMove {
                 Button("Move to tomorrow") { store.move(occ, to: Date().startOfDay.adding(days: 1)) }
                 Button("Move to next week") { store.move(occ, to: PlanTask.nextWeekStart()) }
@@ -458,15 +467,16 @@ struct ListChip: View {
     }
 }
 
-/// "3 of 5": how many of a task's several times are done.
+/// "3 of 5": how many of a task's several times are done; "12 of 24 problems" or "40%" for one that is partly done.
 struct TimesTag: View {
     let occ: Occurrence
     var body: some View {
-        Text("\(occ.unitsDone) of \(occ.times)").monospacedDigit().fontWeight(.semibold)
-            .foregroundStyle(occ.unitsDone > 0 ? Color.accentColor : .secondary)
+        let on = occ.unitsDone > 0 || occ.partDone > 0
+        Text(occ.progressLabel ?? "").monospacedDigit().fontWeight(.semibold).lineLimit(1)
+            .foregroundStyle(on ? Color.accentColor : .secondary)
             .padding(.horizontal, 6).padding(.vertical, 1)
-            .overlay(Capsule().strokeBorder(occ.unitsDone > 0 ? Color.accentColor.opacity(0.45) : Color.primary.opacity(0.18)))
-            .help("Done \(occ.unitsDone) of \(occ.times) times")
+            .overlay(Capsule().strokeBorder(on ? Color.accentColor.opacity(0.45) : Color.primary.opacity(0.18)))
+            .help(occ.progressHelp)
     }
 }
 
@@ -479,15 +489,18 @@ struct ReflectionForm: View {
     var initialMinutes: Int?
     /// The way out: "Cancel" in the sheet, "I didn't finish it" on the focus wall.
     var cancelTitle = "Cancel"
-    /// The reflections (several for a task done several times), and how long it took if you wrote that down (never
-    /// for "didn't do it").
-    let onSubmit: ([String], Int?) -> Void
+    /// Opens on "Part of it" (for something that can be done in parts).
+    var startsOnPart = false
+    /// The reflections (several for a task done several times), how long it took if you wrote that down (never
+    /// for "didn't do it"), and how much is done if it's only part of it.
+    let onSubmit: ([String], Int?, PartAnswer?) -> Void
     let onCancel: () -> Void
 
     /// One box for each time checked off now; `spare` keeps what was typed in a box that's taken away.
     @State private var texts = [""]
     @State private var spare: [String] = []
     @State private var taken = ""
+    @State private var part = PartDraft()
     @State private var checking = false
     @State private var aiProblem: String?
     @FocusState private var focused: Int?
@@ -510,7 +523,10 @@ struct ReflectionForm: View {
     private var counts: [Int] { texts.map(countWords) }
     private var written: Int { counts.filter { $0 >= minWords }.count }
     private var enough: Bool { written == texts.count }
-    private var ready: Bool { enough && (missed || TimeTakenField.isValid(taken)) }
+    private var ready: Bool { enough && (missed || TimeTakenField.isValid(taken)) && (!part.on || part.answer != nil) }
+    private var canPart: Bool { !missed && occurrence.task.canDoPart }
+    /// Saves progress rather than checking it off.
+    private var savesPart: Bool { part.on && !part.isAll }
     private var several: Bool { occurrence.times > 1 && !missed }
 
     var body: some View {
@@ -522,17 +538,31 @@ struct ReflectionForm: View {
                     .frame(width: 38, height: 38)
                     .background(Circle().fill(missed ? Color.red : occurrence.task.color.color))
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(missed ? "Why didn't it happen?" : several ? "Reflect to check off" : "Reflect to complete").font(.app(.title3).bold())
-                    Text("\(occurrence.task.title) · \(occurrence.times > 1 ? "\(occurrence.unitsDone) of \(occurrence.times) done" : occurrence.day.formatted(.dateTime.weekday(.wide).month().day()))")
+                    Text(missed ? "Why didn't it happen?" : several ? "Reflect to check off" : part.on ? "Reflect on this part" : "Reflect to complete").font(.app(.title3).bold())
+                    Text("\(occurrence.task.title) · \(occurrence.times > 1 ? "\(occurrence.unitsDone) of \(occurrence.times) done" : occurrence.partDone > 0 ? "\(occurrence.task.partLabel(occurrence.partDone)) done" : occurrence.day.formatted(.dateTime.weekday(.wide).month().day()))")
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
+                }
+            }
+
+            if canPart {
+                Picker("How much of it you did", selection: $part.on) {
+                    Text("All of it").tag(false)
+                    Text("Part of it").tag(true)
+                }
+                .pickerStyle(.segmented).labelsHidden()
+                if part.on {
+                    PartPicker(occ: occurrence, draft: $part)
+                        .padding(12)
+                        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.primary.opacity(0.1)))
                 }
             }
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(missed ? "Write at least \(minWords) words about why you didn't or couldn't do it. It is marked as not done rather than failed, and the reflection is for learning what got in the way. Some prompts:"
                             : several ? "Write at least \(minWords) words about each one. They are kept together as one entry. Some prompts:"
-                            : "Write at least \(minWords) words before checking this off. Some prompts:")
+                            : part.on ? "Write at least \(minWords) words about this part. The rest stays on your list, and the reflections on each part are kept together as one entry. Some prompts:"
+                            : "Write at least \(minWords) words before checking this off.\(occurrence.partDone > 0 ? " It joins what you wrote about the parts before it." : "") Some prompts:")
                     .font(.app(.callout))
                 ForEach(promptsFor(occurrence), id: \.self) { p in
                     Label(p, systemImage: "circle.fill").labelStyle(BulletLabelStyle())
@@ -558,7 +588,8 @@ struct ReflectionForm: View {
             } else { boxes }
 
             if !missed {
-                TimeTakenField(task: occurrence.task, text: $taken, several: texts.count).font(.app(.callout))
+                TimeTakenField(task: occurrence.task, text: $taken, several: texts.count, isPart: part.on || occurrence.partDone > 0,
+                               minutesBefore: occurrence.task.partMinutes(on: occurrence.day)).font(.app(.callout))
             }
             if let aiProblem {
                 Label(aiProblem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange).font(.app(.callout))
@@ -578,20 +609,21 @@ struct ReflectionForm: View {
                 Button {
                     submit()
                 } label: {
-                    Label(missed ? "Submit & mark not done" : several && texts.count < occurrence.unitsLeft ? "Submit & check off \(texts.count)" : "Submit & complete",
+                    Label(missed ? "Submit & mark not done" : several && texts.count < occurrence.unitsLeft ? "Submit & check off \(texts.count)" : savesPart ? "Submit & save progress" : "Submit & complete",
                           systemImage: missed ? "xmark" : "checkmark")
                 }
                 .keyboardShortcut(.return, modifiers: .command)
                 .buttonStyle(.borderedProminent)
                 .tint(missed ? .red : .accentColor)
                 .disabled(!ready || checking)
-                .help(ready ? "⌘↩ to submit" : !enough ? wordsNeeded : "The time taken is not a length. Enter something like 45 or 1:30, or clear it.")
+                .help(ready ? "⌘↩ to submit" : !enough ? wordsNeeded : part.on && part.answer == nil ? "Write how much is done" : "The time taken is not a length. Enter something like 45 or 1:30, or clear it.")
             }
         }
         .padding(22)
         .frame(width: cancelTitle == "Cancel" ? 540 : 600)
         .onAppear {
             if let m = initialMinutes, taken.isEmpty { taken = "\(m)" }
+            if canPart { part = PartDraft(occurrence, on: startsOnPart) }
             DispatchQueue.main.async { focused = 0 }
         }
     }
@@ -625,7 +657,7 @@ struct ReflectionForm: View {
                 .padding(8)
                 .focused($focused, equals: i)
             if texts.indices.contains(i), texts[i].isEmpty {
-                Text(missed ? "What happened?" : several ? "How did this one go?" : "How did it go?")
+                Text(missed ? "What happened?" : several ? "How did this one go?" : part.on ? "How did this part go?" : "How did it go?")
                     .foregroundStyle(.tertiary)
                     .padding(.horizontal, 13)
                     .padding(.vertical, 8)
@@ -640,10 +672,10 @@ struct ReflectionForm: View {
     /// With Settings › AI check on, Gemini reads each one first; filler is sent back with a note.
     private func submit() {
         let all = texts.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-        let minutes = missed ? nil : TaskStats.parseMinutes(taken)
-        guard AICheck.enabled else { onSubmit(all, minutes); return }
+        let minutes = missed ? nil : TaskStats.parseMinutes(taken), answer = part.on ? part.answer : nil
+        guard AICheck.enabled else { onSubmit(all, minutes, answer); return }
         checking = true; aiProblem = nil
-        let about = missed ? "Why “\(occurrence.task.title)” didn't get done" : "Checking off “\(occurrence.task.title)”"
+        let about = missed ? "Why “\(occurrence.task.title)” didn't get done" : savesPart ? "A part of “\(occurrence.task.title)”" : "Checking off “\(occurrence.task.title)”"
         Task {
             var problem: String?
             for (i, t) in all.enumerated() {
@@ -652,14 +684,14 @@ struct ReflectionForm: View {
                 if !v.genuine { problem = all.count > 1 ? "\(unit): \(v.reason)" : v.reason; break }
             }
             checking = false
-            if let problem { aiProblem = problem } else { onSubmit(all, minutes) }
+            if let problem { aiProblem = problem } else { onSubmit(all, minutes, answer) }
         }
     }
 
     /// Stable per task, so the prompts don't jump around while typing.
     private func promptsFor(_ occ: Occurrence) -> [String] {
         let seed = abs(occ.task.id.hashValue ^ occ.key.hashValue)
-        let pool = missed ? Self.missedPrompts : Self.prompts
+        let pool = missed ? Self.missedPrompts : part.on ? partPrompts : Self.prompts
         let start = seed % pool.count
         return (0..<3).map { pool[(start + $0) % pool.count] }
     }
@@ -790,6 +822,7 @@ struct ItemDetail: View {
                     if let plan = occ.task.planSummary {
                         Label(plan, systemImage: "repeat")
                     }
+                    if occ.partDone > 0 { Label("\(occ.task.partLabel(occ.partDone)) done so far", systemImage: "circle.lefthalf.filled").help(occ.progressHelp) }
                     if !occ.task.notes.isEmpty { Text(occ.task.notes).foregroundStyle(.secondary).padding(.top, 2) }
                     if let r = store.reflection(for: occ) {
                         Text("“\(r.text)”").italic().foregroundStyle(.secondary).lineLimit(4).padding(.top, 4)
@@ -802,6 +835,10 @@ struct ItemDetail: View {
                     } else {
                         Button("Complete…") { dismiss(); DispatchQueue.main.async { model.beginReflection(occ) } }
                             .buttonStyle(.borderedProminent)
+                        if occ.task.canDoPart && !occ.isResolved {
+                            Button("Did part…") { dismiss(); DispatchQueue.main.async { model.beginReflection(occ, part: true) } }
+                                .help("Write down how much of it is done. The rest stays on your list.")
+                        }
                     }
                     Button("Edit…") { dismiss(); DispatchQueue.main.async { model.edit(occ.task) } }
                     if occ.task.recurrence.isRepeating && !occ.task.isUntilDone {

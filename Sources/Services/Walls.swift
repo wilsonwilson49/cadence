@@ -19,7 +19,7 @@ extension Reflection {
 @MainActor
 final class Walls: ObservableObject {
     enum Kind: Equatable {
-        case reflections([Occurrence], minutes: Int?)
+        case reflections([Occurrence], minutes: Int?, part: Bool = false)
         case decision
         case away(from: Date, to: Date)
     }
@@ -88,17 +88,18 @@ final class Walls: ObservableObject {
     // MARK: Reflections after a focus session
 
     /// Opens right away and stays until each one has a reflection (or you say you didn't finish it).
-    func reflect(on occs: [Occurrence], minutes: Int? = nil) {
+    /// `part`: only part of it was done, so the form opens asking how much.
+    func reflect(on occs: [Occurrence], minutes: Int? = nil, part: Bool = false) {
         let open = occs.filter { !$0.isResolved }
         guard !open.isEmpty else { return }
-        show(.reflections(open, minutes: minutes))
+        show(.reflections(open, minutes: minutes, part: part))
     }
 
     /// One reflection written (or one dropped): on to the next, or done.
     func finishedReflection(_ occ: Occurrence) {
-        guard case .reflections(let list, let minutes) = showing else { return }
+        guard case .reflections(let list, let minutes, let part) = showing else { return }
         let rest = list.filter { $0.id != occ.id }
-        if rest.isEmpty { hide(); model.guardian.restartAllowance() } else { show(.reflections(rest, minutes: minutes)) }
+        if rest.isEmpty { hide(); model.guardian.restartAllowance() } else { show(.reflections(rest, minutes: minutes, part: part)) }
     }
 }
 
@@ -120,14 +121,14 @@ struct WallView: View {
                     .font(.app(.callout)).padding(.bottom, 20)
                 }
                 switch kind {
-                case .reflections(let list, let minutes):
+                case .reflections(let list, let minutes, let part):
                     if let occ = list.first {
                         VStack(spacing: 14) {
                             Text(list.count > 1 ? "REFLECT BEFORE YOU MOVE ON · \(list.count) LEFT" : "REFLECT BEFORE YOU MOVE ON")
                                 .font(.app(.caption).weight(.bold)).tracking(1.4).foregroundStyle(.secondary)
                             ReflectionForm(occurrence: occ, minWords: store.settings.minReflectionWords, initialMinutes: minutes,
-                                           cancelTitle: "I didn't finish it") { texts, taken in
-                                store.completeSome(occ, reflections: texts, minutes: taken)
+                                           cancelTitle: "I didn't finish it", startsOnPart: part) { texts, taken, answer in
+                                store.completeSome(occ, reflections: texts, minutes: taken, part: answer)
                                 walls.finishedReflection(occ)
                             } onCancel: {
                                 // "I didn't finish it": no points for it.

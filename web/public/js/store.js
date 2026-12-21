@@ -360,10 +360,14 @@ class Store {
     }
     const missed = { ...t.missed };
     delete missed[key];
-    const timed = minutes > 0 ? { timeTaken: { ...t.timeTaken, [key]: Math.round(minutes) } } : {};
+    // Done in parts: the time is for all of them, and this reflection joins theirs.
+    const parts = M.partCount(t, occ.day);
+    minutes = Math.round(minutes || 0) + (parts ? M.partMinutes(t, occ.day) : 0);
+    const timed = minutes > 0 ? { timeTaken: { ...t.timeTaken, [key]: minutes } } : {};
     this.upsertTask({ ...t, completions: { ...t.completions, [key]: M.iso(new Date()) }, missed, ...timed });
     for (const f of this.tasks.values()) if (f.after === t.id && !f.archived) this.upsertTask(M.armFollowUp(f, t.id, key));
-    this.#addReflection(t, { ...occ, key }, text);
+    if (parts) this.#addUnits(t, { ...occ, key }, M.roundKey(t, occ.day), [`The rest: ${text.trim()}`], true, { inParts: true });
+    else this.#addReflection(t, { ...occ, key }, text);
     if (t.source === 'gtasks') this.onGoogleTaskChange?.(t, { status: 'completed' });
     this.focusMove(`${t.id}|${occ.key}`, 'finished', `${t.id}|${key}`);
     this.onComplete?.(this.tasks.get(t.id), key);
@@ -404,12 +408,37 @@ class Store {
     if (all) this.onComplete?.(this.tasks.get(t.id), o.key);
     return true;
   }
-  /** Adds to this round's reflection (the first time starts one). It's filed under the day of its latest time. */
-  #addUnits(t, o, round, parts, more) {
+  /** "I did part of it": `n` is how much is done by now, out of `of` things (`unit` names them; without `of` it's a
+   *  percentage). It gets its own reflection, kept with the other parts'. All of it checks the task off. Same as
+   *  Store.completePart. */
+  completePart(occ, n, { of = null, unit = '' } = {}, text = '', minutes = null) {
+    const t0 = this.tasks.get(occ.task.id);
+    if (!t0 || !M.canDoPart(t0) || !(n >= 1) || M.countWords(text) < this.settings.minReflectionWords) return false;
+    const t = M.setPartSize(t0, of, unit), o = M.makeOccurrence(t, occ.day);
+    if (o.resolved) return false;
+    if (n >= M.partTotal(t)) { if (t !== t0) this.upsertTask(t); return this.complete(o, text, minutes); }
+    const had = M.partCount(t, o.day), next = M.addPart(t, o.day, n, minutes);
+    this.upsertTask(next);
+    this.#addUnits(t, o, M.roundKey(t, o.day), [`${M.partLabel(next, M.partDone(next, o.day))}: ${text.trim()}`], had > 0, { inParts: true, outcome: 'part' });
+    // A focus session it was ticked in keeps its time points; the ones for finishing it come when it's finished.
+    this.focusMove(o.id, 'dropped');
+    return true;
+  }
+  /** Takes back the last part (its reflection stays, like unchecking anything). */
+  takeBackPart(occ) {
+    const t = this.tasks.get(occ.task.id);
+    if (t && M.partCount(t, occ.day)) this.upsertTask(M.dropPart(t, occ.day));
+  }
+
+  /** Adds to this round's reflection (the first time starts one). It's filed under the day of its latest time.
+   *  `inParts`: one task done in parts, with outcome 'part' until all of it is done. */
+  #addUnits(t, o, round, parts, more, { inParts = false, outcome = null } = {}) {
     const now = M.iso(new Date()), text = parts.join('\n\n'), at = parts.map(() => now);
-    const old = more && [...this.reflections.values()].filter(r => r.taskID === t.id && r.round === round && !r.outcome).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+    const old = more && [...this.reflections.values()].filter(r => r.taskID === t.id && r.round === round && (!r.outcome || r.outcome === 'part')).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
     const r = old ? { ...old, text: `${old.text}\n\n${text}`, occurrenceKey: o.key, units: [...(old.units || [old.createdAt]), ...at], updatedAt: now }
       : { id: M.uuid(), taskID: t.id, taskTitle: t.title, occurrenceKey: o.key, text, createdAt: now, round, units: at };
+    if (inParts) r.inParts = true;
+    if (outcome) r.outcome = outcome; else delete r.outcome;
     this.reflections.set(r.id, r);
     this.#queue('reflection', r.id, r);
   }

@@ -20,6 +20,7 @@ struct MobileRow: View {
                 Image(systemName: occ.isDone ? "checkmark.circle.fill" : "circle")
                     .font(.system(size: 24)).foregroundStyle(occ.isDone ? t.color.color : Color.secondary)
                     .contentTransition(.symbolEffect(.replace))
+                    .overlay { if occ.partDone > 0 && !occ.isResolved { PartArc(fraction: occ.partFraction, color: t.color.color, size: 24) } }
             }
             .buttonStyle(.plain)
             .accessibilityLabel(occ.isDone ? "Mark as not done" : "Check off")
@@ -57,7 +58,7 @@ struct MobileRow: View {
                     }
                     if let s = occ.start { Label(timeString(s), systemImage: "clock") }
                     if t.isOptional { Label("Optional", systemImage: "circle.dashed") }
-                    if occ.times > 1 { Text("\(occ.unitsDone) of \(occ.times)").monospacedDigit().fontWeight(.semibold).foregroundStyle(occ.unitsDone > 0 ? Theme.accent : .secondary) }
+                    if let p = occ.progressLabel { Text(p).monospacedDigit().fontWeight(.semibold).foregroundStyle(occ.unitsDone > 0 || occ.partDone > 0 ? Theme.accent : .secondary) }
                     if occ.isOngoing && !occ.isResolved { Label(t.carryLabel(on: occ.day), systemImage: "flame").lineLimit(1) }
                     else if let p = t.isBonus ? t.bonusRepeatSummary : t.isDayTask ? nil : t.planSummary { Label(p, systemImage: "repeat").lineLimit(1) }
                     if let p = t.priorityLevel, !occ.isResolved {
@@ -92,11 +93,15 @@ struct MobileRow: View {
             }
             Button("Delete", role: .destructive) { confirmDelete = true }
             if occ.times > 1 && occ.unitsDone > 0 && !occ.isDone { Button("Undo one") { model.store.takeBack(occ) }.tint(.gray) }
+            if occ.partDone > 0 && !occ.isResolved { Button("Undo part") { model.store.takeBackPart(occ) }.tint(.gray) }
             if t.canMove && !occ.isResolved { Button("Tomorrow") { model.store.move(occ, to: Date().startOfDay.adding(days: 1)) }.tint(.indigo) }
             if t.isUntilDone && !occ.isResolved && !t.isOptional {
                 Button(t.isUrgent ? "Not urgent" : "Urgent") { model.store.setUrgent(t.id, !t.isUrgent) }.tint(.orange)
             }
             Button("Edit") { model.editing = model.store.task(t.id) ?? t }.tint(.blue)
+        }
+        .swipeActions(edge: .leading) {
+            if t.canDoPart && !occ.isResolved { Button("Did part") { model.reflect(occ, part: true) }.tint(Theme.accent) }
         }
         .confirmationDialog("Delete “\(t.title)”?", isPresented: $confirmDelete, titleVisibility: .visible) {
             if t.recurrence.isRepeating {
@@ -148,13 +153,15 @@ struct MobileEventRow: View {
 struct Ring: View {
     let done: Int
     let total: Int
+    /// What the partly done tasks add up to: it moves the ring, not the counts.
+    var part = 0.0
     var size: CGFloat = 64
     var line: CGFloat = 8
     /// Show what's left: starts full, empties as things get checked off.
     var showsLeft = false
     var body: some View {
         let left = max(0, total - done)
-        let frac = total == 0 ? 0 : Double(showsLeft ? left : done) / Double(total)
+        let frac = total == 0 ? 0 : min(1, max(0, showsLeft ? Double(left) - part : Double(done) + part) / Double(total))
         ZStack {
             Circle().stroke(Color.primary.opacity(0.08), lineWidth: line)
             Circle().trim(from: 0, to: frac)
@@ -187,7 +194,13 @@ struct ReflectionSheet: View {
     @State private var texts = [""]
     @State private var spare: [String] = []
     @State private var taken = ""
+    @State private var part: PartDraft
     @FocusState private var focused: Int?
+
+    init(target: ReflectTarget) {
+        self.target = target
+        _part = State(initialValue: target.missed ? PartDraft() : PartDraft(target.occ, on: target.part))
+    }
 
     private static let prompts = ["What went well, and why?", "What got in the way or felt harder than expected?",
                                   "What will you do differently next time?", "How did this move you toward a bigger goal?",
@@ -199,7 +212,8 @@ struct ReflectionSheet: View {
         let min = store.settings.minReflectionWords
         let counts = texts.map(countWords), written = counts.filter { $0 >= min }.count, enough = written == texts.count
         let occ = target.occ, several = occ.times > 1 && !target.missed
-        let pool = target.missed ? Self.missedPrompts : Self.prompts
+        let canPart = !target.missed && occ.task.canDoPart, savesPart = part.on && !part.isAll
+        let pool = target.missed ? Self.missedPrompts : part.on ? partPrompts : Self.prompts
         let seed = abs(target.occ.task.id.hashValue ^ target.occ.key.hashValue)
         NavigationStack {
             // Scrolls so nothing is cut off on smaller iPhones with the keyboard up.
@@ -211,12 +225,25 @@ struct ReflectionSheet: View {
                         .background(Circle().fill(target.missed ? Color.red : target.occ.task.color.color))
                     VStack(alignment: .leading, spacing: 2) {
                         Text(target.occ.task.title).font(.app(.headline)).lineLimit(2)
-                        Text(occ.times > 1 ? "\(occ.unitsDone) of \(occ.times) done" : occ.day.formatted(.dateTime.weekday(.wide).month().day())).font(.app(.caption)).foregroundStyle(.secondary)
+                        Text(occ.times > 1 ? "\(occ.unitsDone) of \(occ.times) done" : occ.partDone > 0 ? "\(occ.task.partLabel(occ.partDone)) done" : occ.day.formatted(.dateTime.weekday(.wide).month().day())).font(.app(.caption)).foregroundStyle(.secondary)
+                    }
+                }
+                if canPart {
+                    Picker("How much of it you did", selection: $part.on) {
+                        Text("All of it").tag(false)
+                        Text("Part of it").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    if part.on {
+                        PartPicker(occ: occ, draft: $part).font(.app(.callout))
+                            .padding(12)
+                            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color.primary.opacity(0.1)))
                     }
                 }
                 Text(target.missed ? "Write at least \(min) words about why you didn't or couldn't do it. It is marked as not done rather than failed, and the reflection is for learning what got in the way."
                                    : several ? "Write at least \(min) words about each one. They are kept together as one entry."
-                                   : "Write at least \(min) words before checking this off.")
+                                   : part.on ? "Write at least \(min) words about this part. The rest stays on your list, and the reflections on each part are kept together as one entry."
+                                   : "Write at least \(min) words before checking this off.\(occ.partDone > 0 ? " It joins what you wrote about the parts before it." : "")")
                     .font(.app(.callout))
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(0..<3, id: \.self) { i in
@@ -241,7 +268,8 @@ struct ReflectionSheet: View {
                         .frame(height: several ? 120 : 180)
                 }
                 if !target.missed {
-                    TimeTakenField(task: target.occ.task, text: $taken, several: texts.count).font(.app(.callout))
+                    TimeTakenField(task: target.occ.task, text: $taken, several: texts.count, isPart: part.on || occ.partDone > 0,
+                                   minutesBefore: occ.task.partMinutes(on: occ.day)).font(.app(.callout))
                 }
                 HStack {
                     ProgressView(value: Double(counts.reduce(0) { $0 + Swift.min($1, min) }), total: Double(Swift.max(1, min * texts.count))).tint(enough ? .green : Theme.accent)
@@ -251,20 +279,20 @@ struct ReflectionSheet: View {
             .padding()
             }
             .scrollDismissesKeyboard(.interactively)
-            .navigationTitle(target.missed ? "Why didn't it happen?" : several ? "Reflect to check off" : "Reflect to complete")
+            .navigationTitle(target.missed ? "Why didn't it happen?" : several ? "Reflect to check off" : part.on ? "Reflect on this part" : "Reflect to complete")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(target.missed ? "Not done" : several && texts.count < occ.unitsLeft ? "Check off \(texts.count)" : "Complete") {
+                    Button(target.missed ? "Not done" : several && texts.count < occ.unitsLeft ? "Check off \(texts.count)" : savesPart ? "Save progress" : "Complete") {
                         let all = texts.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
                         if target.missed { store.miss(occ, reflection: all[0]) }
-                        else { store.completeSome(occ, reflections: all, minutes: TaskStats.parseMinutes(taken)) }
+                        else { store.completeSome(occ, reflections: all, minutes: TaskStats.parseMinutes(taken), part: part.on ? part.answer : nil) }
                         UINotificationFeedbackGenerator().notificationOccurred(.success)
                         dismiss()
                     }
                     .fontWeight(.semibold)
-                    .disabled(!enough || (!target.missed && !TimeTakenField.isValid(taken)))
+                    .disabled(!enough || (!target.missed && !TimeTakenField.isValid(taken)) || (part.on && part.answer == nil))
                 }
             }
             .onAppear { focused = 0 }
@@ -369,6 +397,9 @@ struct EditorSheet: View {
                     } footer: {
                         Text(task.timesCount > 1 ? "It is checked off after it has been done \(task.timesCount) times\(task.isHabit ? " that day" : ""). Each time asks for its own reflection, and they are kept together as one entry."
                              : "It is checked off after it has been done once. For something you do several times, such as 5 problems, set the number here.")
+                    }
+                    if task.canDoPart {
+                        Section { PartSizeFields(task: $task) } footer: { Text(PartSizeFields.note) }
                     }
                 }
                 if !task.isEvent {
@@ -706,6 +737,7 @@ struct EditorSheet: View {
         if t.reminderOffsets.isEmpty { t.reminderOffsets = [0] }
         if t.isEvent { t.mode = nil }
         if t.timesCount == 1 { t.times = nil }
+        PartSizeFields.tidy(&t, saved: model.store.task(t.id))
         t.dueDate = t.isUntilDone && !t.isCycle && !t.recurrence.isRepeating && hasDue ? due.startOfDay : nil
         let pending = newStep.trimmingCharacters(in: .whitespacesAndNewlines)
         if !pending.isEmpty { t.steps = t.habitSteps + [HabitStep(title: pending)] }

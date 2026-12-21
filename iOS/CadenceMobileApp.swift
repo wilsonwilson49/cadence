@@ -49,6 +49,8 @@ struct CadenceMobileApp: App {
 struct ReflectTarget: Identifiable {
     let occ: Occurrence
     let missed: Bool
+    /// Opens on "Part of it".
+    var part = false
     var id: String { occ.id + (missed ? "|missed" : "") }
 }
 
@@ -165,8 +167,8 @@ final class MobileModel: ObservableObject {
 
     // MARK: Actions
 
-    func reflect(_ occ: Occurrence, missed: Bool = false) {
-        if let t = store.task(occ.task.id) { reflecting = ReflectTarget(occ: Occurrence(task: t, day: occ.day, fixedKey: occ.fixedKey), missed: missed) }
+    func reflect(_ occ: Occurrence, missed: Bool = false, part: Bool = false) {
+        if let t = store.task(occ.task.id) { reflecting = ReflectTarget(occ: Occurrence(task: t, day: occ.day, fixedKey: occ.fixedKey), missed: missed, part: part) }
     }
 
     func toggle(_ occ: Occurrence) {
@@ -249,7 +251,9 @@ final class MobileModel: ObservableObject {
         // (planned for the next few hours; replanned whenever the app runs or anything changes).
         for occ in store.todayChecklist() where occ.task.nagLevel != .normal && !occ.isResolved && occ.task.remindsOn(Date()) {
             let every = Double(occ.task.nagMinutes * 60)
-            var fire = max(store.nagStart(occ, now: now), now.addingTimeInterval(30))
+            // (After a part of it, it waits as long as between two reminders.)
+            let rest = occ.task.partAt(occ.day)?.addingTimeInterval(every) ?? .distantPast
+            var fire = max(store.nagStart(occ, now: now), now.addingTimeInterval(30), rest)
             var n = 0
             while n < 8 && fire < now.addingTimeInterval(4 * 3600) {
                 let c = UNMutableNotificationContent()

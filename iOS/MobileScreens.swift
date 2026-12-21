@@ -68,7 +68,7 @@ struct TodayScreen: View {
                             Text(status(all, proj)).font(.app(.callout)).foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Ring(done: DayCount(all).done + proj.filter { $0.item?.isDone == true }.count, total: DayCount(all).total + proj.count,
+                        Ring(done: DayCount(all).done + proj.filter { $0.item?.isDone == true }.count, total: DayCount(all).total + proj.count, part: DayCount(all).part,
                              showsLeft: store.settings.ringShowsLeft)
                             .onTapGesture { store.settings.ringShowsLeft.toggle() }
                     }
@@ -593,7 +593,7 @@ struct FocusScreen: View {
                         Image(systemName: selected.contains(o.id) ? "checkmark.square.fill" : "square").foregroundStyle(selected.contains(o.id) ? Theme.accent : .secondary)
                         Text(o.task.title).foregroundStyle(.primary)
                         Spacer()
-                        Text((o.times > 1 ? "\(o.unitsDone) of \(o.times) · " : "") + (o.isHabit ? "habit" : o.isOngoing ? "until done" : "today")).font(.app(.caption)).foregroundStyle(.secondary)
+                        Text((o.progressLabel.map { "\($0) · " } ?? "") + (o.isHabit ? "habit" : o.isOngoing ? "until done" : "today")).font(.app(.caption)).foregroundStyle(.secondary)
                     }
                     .contentShape(Rectangle())
                 }
@@ -704,8 +704,8 @@ struct ReflectionsScreen: View {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         Text(r.taskTitle).font(.app(.headline)).lineLimit(1)
-                        Text(r.isMissed ? "Didn't do it" : "Done").font(.app(.caption2).bold()).foregroundStyle(r.isMissed ? .red : .green)
-                            .padding(.horizontal, 6).padding(.vertical, 2).background(Capsule().fill((r.isMissed ? Color.red : .green).opacity(0.14)))
+                        Text(r.isMissed ? "Didn't do it" : r.isPart ? "Partly done" : "Done").font(.app(.caption2).bold()).foregroundStyle(r.isMissed ? .red : r.isPart ? Theme.accent : .green)
+                            .padding(.horizontal, 6).padding(.vertical, 2).background(Capsule().fill((r.isMissed ? Color.red : r.isPart ? Theme.accent : .green).opacity(0.14)))
                         Spacer()
                         Text(r.createdAt.formatted(.dateTime.month(.abbreviated).day())).font(.app(.caption)).foregroundStyle(.secondary)
                     }

@@ -292,12 +292,13 @@ function view() {
 
 // ---------- shared bits ----------
 /** Today's progress ring, following the "ring shows" setting (what's left, or what's done). */
-const todayRing = (done, total, size, width, key) => ring(done, total, size, width, key, { left: store.settings.ringShowsLeft ?? true });
+const todayRing = (done, total, size, width, key, part = 0) => ring(done, total, size, width, key, { left: store.settings.ringShowsLeft ?? true, part });
 
-function ring(done, total, size = 72, width = 8, key = `ring${size}`, { left = false } = {}) {
+/** `part`: how much the partly done tasks add up to. It moves the ring, not the counts. */
+function ring(done, total, size = 72, width = 8, key = `ring${size}`, { left = false, part = 0 } = {}) {
   const r = (size - width) / 2, c = 2 * Math.PI * r;
   const remaining = Math.max(0, total - done);
-  const f = left ? (total ? remaining / total : 0) : total ? done / total : 1;
+  const f = left ? (total ? Math.max(0, remaining - part) / total : 0) : total ? Math.min(1, (done + part) / total) : 1;
   const from = ringPrev.has(key) ? ringPrev.get(key) : f;
   ringPrev.set(key, f);
   return `<div class="ring" style="width:${size}px;height:${size}px">
@@ -375,7 +376,8 @@ function crow(o, { compact = false, showDate = false, ctx = '' } = {}) {
     if (next) meta.push(`<span>back ${M.fmtDay(next, { weekday: 'short', month: 'short', day: 'numeric' })}</span>`);
     if (!compact && !o.done) meta.push(`<span class="bonus-pts">+${M.BONUS_POINTS} in focus</span>`);
   } else meta.push(o.start ? `<span>${ic('clock')}${M.fmtTime(o.start)}</span>` : compact ? '' : `<span>${ic('sun')}Any time</span>`);
-  if (o.times > 1) meta.push(`<span class="times-tag ${o.unitsDone ? 'on' : ''}" title="Done ${o.unitsDone} of ${o.times} times">${o.unitsDone} of ${o.times}</span>`);
+  const how = progressTag(o);
+  if (how) meta.push(how);
   // (An ordinary task on its own day needs no label; from the next day it says since when it's been on the list.)
   if (M.isNoDeadline(t) && !t.urgent && !M.isSilent(t) && !o.resolved && !compact) {
     const next = M.fadingReminderDay(t, new Date());
@@ -415,7 +417,7 @@ function crow(o, { compact = false, showDate = false, ctx = '' } = {}) {
   const hasRefl = o.resolved && store.reflectionFor(o, o.missed ? 'missed' : 'done');
   return `<div class="crow ${o.done ? 'done' : ''} ${o.missed ? 'missed' : ''} ${ui.justDone.has(o.id) ? 'just-done' : ''}">
     <button class="checkbtn" style="${o.done ? `color:${color(t.color)}` : ''}" data-act="toggle" data-occ="${esc(o.id)}" data-ctx="${ctx}"
-      title="${o.done ? (o.times > 1 ? 'Take back the last time' : 'Mark as not done') : o.times > 1 ? `Check off ${o.unitsDone ? 'the next one' : 'one'} (you write a short reflection first)` : 'Check it off (you write a short reflection first)'}">${ic(o.done ? 'checked' : 'circle')}</button>
+      title="${o.done ? (o.times > 1 ? 'Take back the last time' : 'Mark as not done') : o.times > 1 ? `Check off ${o.unitsDone ? 'the next one' : 'one'} (you write a short reflection first)` : 'Check it off (you write a short reflection first)'}">${o.partDone && !o.resolved ? partCircle(o) : ic(o.done ? 'checked' : 'circle')}</button>
     ${o.bonus ? `<span class="bonus-star" title="Bonus task. It is optional, and finishing it during a focus session gives +${M.BONUS_POINTS} points.">${ic('star-fill')}</span>`
       : M.isOptional(t) && !o.missed ? '<span class="optional-mark" aria-hidden="true"></span>'
       : `<button class="missbtn ${o.missed ? 'on' : ''}" data-act="miss" data-occ="${esc(o.id)}" data-ctx="${ctx}"
@@ -429,10 +431,22 @@ function crow(o, { compact = false, showDate = false, ctx = '' } = {}) {
       ${t.recurrence.frequency !== 'none' && !M.isUntilDone(t) && !o.bonus ? `<button class="btn ghost sm" data-act="skip" data-occ="${esc(o.id)}" title="Skip this occurrence">Skip</button>` : ''}
       ${M.isUntilDone(t) && t.urgent && !o.resolved ? `<button class="btn ghost sm" data-act="task-urgent" data-task="${t.id}" data-off="1" title="Back to due later">Not urgent</button>` : ''}
       ${o.times > 1 && o.unitsDone && !o.done ? `<button class="btn ghost sm" data-act="times-undo" data-occ="${esc(o.id)}" title="Take back the last one (its reflection stays)">Undo one</button>` : ''}
+      ${o.partDone && !o.resolved ? `<button class="btn ghost sm part-undo" data-act="part-undo" data-occ="${esc(o.id)}" title="Take back the last part (its reflection stays)">Undo part</button>` : ''}
+      ${M.canDoPart(t) && !o.resolved ? `<button class="btn ghost sm part-do" data-act="part" data-occ="${esc(o.id)}" title="Write down how much of it is done. The rest stays on your list.">Did part…</button>` : ''}
       ${o.bonus && !o.done && M.bonusKeysOn(t, o.day).length ? `<button class="btn ghost sm" data-act="bonus-undo" data-task="${t.id}" title="Take back the last check-off today">Undo one</button>` : ''}
     </div>`}
   </div>`;
 }
+
+/** "3 of 5", "12 of 24 problems" or "40%": how far along it is (nothing for a task with no progress to show). */
+function progressTag(o) {
+  const label = M.progressLabel(o), n = M.partCount(o.task, o.day), mins = M.partMinutes(o.task, o.day);
+  if (!label) return '';
+  return `<span class="times-tag ${o.unitsDone || o.partDone ? 'on' : ''}" title="${o.times > 1 ? `Done ${o.unitsDone} of ${o.times} times`
+    : n ? `${esc(label)} done, in ${n} part${n === 1 ? '' : 's'}${mins ? `, ${M.fmtMinutes(mins)} so far` : ''}` : 'Nothing done yet'}">${esc(label)}</span>`;
+}
+/** A partly done task's check circle: the outline fills up as far as it is done. */
+const partCircle = o => `<svg class="i part-circle" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="9" pathLength="100" stroke-dasharray="${Math.round(M.partFraction(o) * 100)} 100" transform="rotate(-90 12 12)" style="stroke:${color(o.task.color)}"/></svg>`;
 
 /** A habit's steps for one occurrence: tick them off as you go; ticking the last one opens the check-off. */
 function stepList(o, ctx = '') {
@@ -485,7 +499,7 @@ function homeView() {
 
     <div class="home-grid">
       <a class="card pad home-today" href="/app/today">
-        <div class="row" style="gap:16px">${todayRing(done, total, 76, 9, 'home')}
+        <div class="row" style="gap:16px">${todayRing(done, total, 76, 9, 'home', n.part)}
           <div class="grow"><div class="section-title" style="margin:0">${ic('sun')}Today</div>
           <div class="muted small">${total ? `${done} of ${total} done` : 'A clear day'}${overdue ? ` · <span class="red">${overdue} overdue</span>` : ''}</div></div>
           <span class="muted">${ic('right')}</span></div>
@@ -566,7 +580,7 @@ function todayView() {
   return `<div class="page stack" style="padding-top:28px">
     <div class="hero"><div class="grow">
       <div class="muted" style="font-size:17px">${greet}</div>
-      <h2>${M.fmtDay(today)}</h2><div class="muted">${status}</div></div><button class="ring-btn" data-act="ring-mode" title="${store.settings.ringShowsLeft ?? true ? 'Showing what’s left · click to show what’s done' : 'Showing what’s done · click to show what’s left'}">${todayRing(done, total, 80, 9)}</button></div>
+      <h2>${M.fmtDay(today)}</h2><div class="muted">${status}</div></div><button class="ring-btn" data-act="ring-mode" title="${store.settings.ringShowsLeft ?? true ? 'Showing what’s left · click to show what’s done' : 'Showing what’s done · click to show what’s left'}">${todayRing(done, total, 80, 9, undefined, n.part)}</button></div>
     ${perm === 'default' && reminders.enabled ? `<div class="callout warn"><span class="big">${ic('bell')}</span>
       <div class="grow"><b>Turn on notifications</b><div class="small muted">Without them, reminders only appear while this tab is in front.</div></div>
       <button class="btn primary" data-act="ask-notify">Allow</button></div>` : ''}
@@ -1013,13 +1027,14 @@ function startWork(o) {
   if (M.placeOf(o.task) === 'offscreen') document.documentElement.requestFullscreen?.().catch(() => {});
   navigate('focus');
 }
-function completeWork() {
+/** `part`: only part of it was done (the reflection opens asking how much). */
+function completeWork(part = false) {
   if (!isWorking()) return;
   // (Of a task done several times, only the time since the last one was checked off.)
   const o = findOcc(focus.workId), minutes = Math.max(1, Math.round((focusElapsed() - (focus.unitMark || 0)) / 60_000));
   focus.finished = [focus.workId];
   endFocus({ quiet: true });
-  if (o) reflectQueue([o], minutes);
+  if (o) reflectQueue([o], minutes, part);
 }
 
 /** `quiet`: you ended it yourself, so no "Time!" alert. */
@@ -1162,8 +1177,9 @@ function focusView() {
         <div class="small muted">Tick each task as you finish it. The reflections are written after the time is up, so they do not use any of the session.</div>
         ${occs.length ? `<div class="card">${occs.map(o => { const on = focus.finished.includes(o.id) || (o.times > 1 && o.done); return `<div class="crow ${on ? 'done' : ''}">
           <button class="checkbtn" data-act="focus-done" data-occ="${esc(o.id)}" style="${on ? `color:${color(o.task.color)}` : ''}">${ic(on ? 'checked' : 'circle')}</button>
-          <div class="grow"><div class="title ellipsis">${esc(o.task.title)}</div><div class="meta"><span>${M.isHabit(o.task) ? 'Habit' : 'Task'}</span>${o.times > 1 ? `<span class="times-tag ${o.unitsDone ? 'on' : ''}">${o.unitsDone} of ${o.times}</span>` : ''}</div></div>
-          ${o.times > 1 && !o.done ? `<button class="btn sm" data-act="unit-one" data-occ="${esc(o.id)}" title="Write its reflection now. The clock keeps running.">Check one off…</button>` : ''}</div>`; }).join('')}</div>` : ''}
+          <div class="grow"><div class="title ellipsis">${esc(o.task.title)}</div><div class="meta"><span>${M.isHabit(o.task) ? 'Habit' : 'Task'}</span>${progressTag(o)}</div></div>
+          ${o.times > 1 && !o.done ? `<button class="btn sm" data-act="unit-one" data-occ="${esc(o.id)}" title="Write its reflection now. The clock keeps running.">Check one off…</button>` : ''}
+          ${M.canDoPart(o.task) && !o.resolved && !on ? `<button class="btn sm" data-act="part" data-occ="${esc(o.id)}" title="Write down how much of it is done. The clock keeps running.">Did part…</button>` : ''}</div>`; }).join('')}</div>` : ''}
         ${bonusCard()}
         <div class="row">${pauseBtn()}<button class="btn" data-act="focus-more">${ic('plus')} 5 minutes</button><span class="grow"></span>
           <button class="btn danger" data-act="focus-end">End now</button></div>
@@ -1203,7 +1219,7 @@ function focusView() {
           <div class="tiny muted" style="margin-top:6px">Type a length of up to ${M.FOCUS_MAX_MINUTES / 60} hours. Saving a length adds it as a button, and the × on a button removes it.</div></div>
         <div><div class="section-title" style="margin:0 0 8px">${ic('list')}What will you get through? <span class="count">${pick.size}</span></div>
           ${open.length ? `<div class="focus-pick">${open.map(o => `<label class="check"><input type="checkbox" data-act-change="focus-pick" value="${esc(o.id)}" ${pick.has(o.id) ? 'checked' : ''}>
-            <span class="ellipsis">${esc(o.task.title)}</span><span class="tiny muted">${o.times > 1 ? `${o.unitsDone} of ${o.times} · ` : ''}${M.isHabit(o.task) ? 'habit' : M.isOngoing(o) ? 'until done' : 'today'}</span></label>`).join('')}</div>`
+            <span class="ellipsis">${esc(o.task.title)}</span><span class="tiny muted">${M.progressLabel(o) ? `${esc(M.progressLabel(o))} · ` : ''}${M.isHabit(o.task) ? 'habit' : M.isOngoing(o) ? 'until done' : 'today'}</span></label>`).join('')}</div>`
             : `<div class="muted">${bonusOpen.length ? 'There is nothing left on today’s list, but there are bonus tasks.' : 'There is nothing left on today’s list. Add a task first.'}</div>`}</div>
         ${bonusOpen.length ? `<div class="small muted">${ic('star')} Bonus: ${esc(bonusOpen.map(o => o.task.title).join(', '))}. They are listed while the clock runs, and each one you tick off gives +${M.BONUS_POINTS} points.</div>` : ''}
         <div class="row"><div class="small muted grow">Each task finished in time gives 10 points and each bonus task ${M.BONUS_POINTS}. Staying 90% focused multiplies this by 1.5 (75% by 1.25), and finishing the whole list adds 20.</div>
@@ -1298,7 +1314,7 @@ function workSetup(open, bonus = []) {
       const t = o.task, pr = M.priorityOf(t), hd = M.hardnessOf(t), typ = M.typicalMinutes(t);
       return `<button class="work-row" data-act="work-start" data-occ="${esc(o.id)}" title="Start working on this now">
         <span class="bar" style="background:${color(t.color)}"></span>
-        <span class="grow"><span class="title ellipsis">${esc(t.title)}</span><span class="meta">${prioChip(t)}${hd ? hardMeter(hd) : ''}${o.times > 1 ? `<span class="times-tag">${o.unitsDone} of ${o.times}</span>` : ''}${typ ? `<span>${ic('timer')}usually ${M.fmtMinutes(typ)}${o.times > 1 ? ' each' : ''}</span>` : ''}${o.overdue ? '<span class="red">Overdue</span>' : M.pastDue(o.task) ? '<span class="red">Past due</span>' : ''}${o.start ? `<span>${ic('clock')}${M.fmtTime(o.start)}</span>` : ''}</span></span>
+        <span class="grow"><span class="title ellipsis">${esc(t.title)}</span><span class="meta">${prioChip(t)}${hd ? hardMeter(hd) : ''}${progressTag(o)}${typ ? `<span>${ic('timer')}usually ${M.fmtMinutes(typ)}${o.times > 1 ? ' each' : ''}</span>` : ''}${o.overdue ? '<span class="red">Overdue</span>' : M.pastDue(o.task) ? '<span class="red">Past due</span>' : ''}${o.start ? `<span>${ic('clock')}${M.fmtTime(o.start)}</span>` : ''}</span></span>
         <span class="go">${ic('play')} Work on this</span></button>`;
     }).join('')}</div>` : '<div class="muted">Nothing open on today’s list.</div>'}
     ${bonus.length ? `<div class="section-title" style="margin:6px 0 0">${ic('star')}Bonus <span class="count">${bonus.length}</span>
@@ -1342,7 +1358,7 @@ function workingView() {
       <div class="work-head" style="border-left-color:${color(t.color)}">
         <div class="kicker">Now working on</div>
         <h2 class="headline">${esc(t.title)}</h2>
-        <div class="meta">${M.isBonus(t) ? `<span class="bonus-pts">${ic('star-fill')}Bonus · +${M.BONUS_POINTS} points</span>` : ''}${credited ? `<span>${ic('star')}${credited} bonus done on the side</span>` : ''}${prioChip(t)}${hd ? `<span>${hardMeter(hd)} ${M.HARDNESS[hd - 1]}</span>` : ''}${o?.times > 1 ? `<span class="times-tag on">${o.unitsDone} of ${o.times} done</span>` : ''}${typ ? `<span>${ic('timer')}usually ${M.fmtMinutes(typ)}${o?.times > 1 ? ' each' : ''}</span>` : ''}${o?.overdue ? '<span class="red">Overdue</span>' : ''}</div>
+        <div class="meta">${M.isBonus(t) ? `<span class="bonus-pts">${ic('star-fill')}Bonus · +${M.BONUS_POINTS} points</span>` : ''}${credited ? `<span>${ic('star')}${credited} bonus done on the side</span>` : ''}${prioChip(t)}${hd ? `<span>${hardMeter(hd)} ${M.HARDNESS[hd - 1]}</span>` : ''}${o ? progressTag(o) : ''}${typ ? `<span>${ic('timer')}usually ${M.fmtMinutes(typ)}${o?.times > 1 ? ' each' : ''}</span>` : ''}${o?.overdue ? '<span class="red">Overdue</span>' : ''}</div>
         ${t.notes ? `<div class="muted notes">${esc(t.notes)}</div>` : ''}
         ${o && M.habitSteps(t).length ? stepList(o, 'work') : ''}
         ${game.running(focus, challengeNow())}
@@ -1357,6 +1373,7 @@ function workingView() {
         <div class="row" style="gap:8px;flex-wrap:wrap">
           <button class="btn primary" data-act="work-complete" title="${o?.times > 1 ? 'End the session and check off what you finished' : 'Check it off'}. The reflection opens with the time already filled in.">${ic('check')} ${o?.times > 1 ? 'Finish' : 'Complete'}</button>
           ${o?.times > 1 && !o.done ? `<button class="btn" data-act="unit-one" data-occ="${esc(o.id)}" title="Write its reflection now. The clock keeps running.">Check one off… (${o.unitsDone} of ${o.times})</button>` : ''}
+          ${o && M.canDoPart(o.task) && !o.resolved ? '<button class="btn" data-act="work-part" title="End the session and write down how much is done. The rest stays on your list.">Did part of it…</button>' : ''}
           ${pauseBtn()}
           ${others.length || otherBonus.length ? `<select class="input" style="width:auto" data-work-switch aria-label="Switch task"><option value="">Switch task…</option>${others.map(x => `<option value="${esc(x.id)}">${esc(x.task.title)}</option>`).join('')}
             ${otherBonus.length ? `<optgroup label="Bonus">${otherBonus.map(x => `<option value="${esc(x.id)}">${esc(x.task.title)}</option>`).join('')}</optgroup>` : ''}</select>` : ''}
@@ -1804,7 +1821,7 @@ function reflectionsView() {
   const q = ui.reflSearch.toLowerCase();
   const f = ui.reflFilter || 'all';
   const missedCount = all.filter(r => r.outcome === 'missed').length;
-  const list = all.filter(r => (f === 'all' || (r.outcome || 'done') === f) && (!q || r.text.toLowerCase().includes(q) || r.taskTitle.toLowerCase().includes(q)));
+  const list = all.filter(r => (f === 'all' || (r.outcome === 'part' ? 'done' : r.outcome || 'done') === f) && (!q || r.text.toLowerCase().includes(q) || r.taskTitle.toLowerCase().includes(q)));
   const words = all.reduce((n, r) => n + M.countWords(r.text), 0);
   const groups = new Map();
   for (const r of list) { const k = M.dateKey(r.createdAt); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); }
@@ -1823,7 +1840,8 @@ function reflectionsView() {
           const t = store.tasks.get(r.taskID);
           const forDay = /^\d{4}-\d{2}-\d{2}$/.test(r.occurrenceKey) && r.occurrenceKey !== M.dateKey(r.createdAt) ? `<span class="small muted">for ${M.fmtDay(M.parseKey(r.occurrenceKey), { month: 'short', day: 'numeric' })}</span>` : '';
           return `<div class="card refl ${r.outcome === 'missed' ? 'missed' : ''}"><div class="row"><span style="width:8px;height:8px;border-radius:50%;background:${color(t?.color ?? 'gray')}"></span>
-            <b>${esc(r.taskTitle)}</b>${r.outcome === 'missed' ? `<span class="tag-missed">${ic('x')} Didn’t do it</span>` : r.outcome === 'away' ? `<span class="tag-done">${ic('clock')} Away</span>` : r.outcome === 'decision' ? `<span class="tag-done">${ic('timer')} Kept going</span>` : `<span class="tag-done">${ic('check')} Done${r.units?.length ? ` ×${r.units.length}` : ''}</span>`}${forDay}<span class="grow"></span>
+            <b>${esc(r.taskTitle)}</b>${r.outcome === 'missed' ? `<span class="tag-missed">${ic('x')} Didn’t do it</span>` : r.outcome === 'away' ? `<span class="tag-done">${ic('clock')} Away</span>` : r.outcome === 'decision' ? `<span class="tag-done">${ic('timer')} Kept going</span>` : r.outcome === 'part' ? `<span class="tag-done part">${ic('circle')} Partly done</span>`
+            : `<span class="tag-done">${ic('check')} Done${r.inParts ? ` in ${r.units?.length ?? 1} parts` : r.units?.length ? ` ×${r.units.length}` : ''}</span>`}${forDay}<span class="grow"></span>
             <span class="small muted">${M.countWords(r.text)} words · ${M.fmtTime(r.createdAt)}</span>
             <button class="btn ghost sm icon" data-act="copy-refl" data-id="${r.id}" title="Copy">${ic('copy')}</button>
             <button class="btn ghost sm icon danger" data-act="delete-refl" data-id="${r.id}" title="Delete">${ic('trash')}</button></div>
@@ -1964,7 +1982,7 @@ function nagDialog(m) {
     <div class="nag-ic ${strict ? 'red' : 'orange'}">${ic(strict ? 'lock' : 'alert')}</div>
     <div class="nag-kicker">Still not done</div>
     <h2 class="nag-title">${esc(t.title)}</h2>
-    <div class="muted">${esc(since)} · reminder ${m.count}${m.count > 1 ? `, every ${every} min` : ''}</div>
+    <div class="muted">${esc(since)}${o.partDone ? ` · ${esc(M.partLabel(t, o.partDone))} done` : ''} · reminder ${m.count}${m.count > 1 ? `, every ${every} min` : ''}</div>
     ${putOff.length ? `<div class="nag-log"><b>Put off ${putOff.length} time${putOff.length === 1 ? '' : 's'} today:</b>${putOff.slice(-3).map(p => `<div>${M.fmtTime(p.at)} — “${esc(p.reason)}”</div>`).join('')}</div>` : ''}
     ${strict ? '<div class="small muted">In the Cadence Mac app, your distracting apps and blocked websites stay blocked until this is done.</div>' : ''}
     <div class="row nag-actions"><button class="btn primary" data-act="nag-done" autofocus>${ic('check')} Check it off…</button><button class="btn" data-act="nag-open">Open Today</button></div>
@@ -2230,8 +2248,8 @@ function renderModal() {
   const m = ui.modal;
   if (!m) { root.innerHTML = ''; ui.modalHTML = null; return; }
   let html = '';
-  if (m.type === 'reflection') html = reflectionDialog(m.occ, m.locked ? 'locked' : 'reflection', m.mode, m.minutes, m.left);
-  else if (m.type === 'checkin') html = m.reflecting ? reflectionDialog(m.reflecting, 'checkin', m.reflectMode) : checkInDialog(m);
+  if (m.type === 'reflection') html = reflectionDialog(m.occ, m.locked ? 'locked' : 'reflection', m.mode, m.minutes, m.left, m.part);
+  else if (m.type === 'checkin') html = m.reflecting ? reflectionDialog(m.reflecting, 'checkin', m.reflectMode, null, 0, m.reflectPart) : checkInDialog(m);
   else if (m.type === 'editor') html = editorDialog(m);
   else if (m.type === 'list-edit') html = listDialog(m);
   else if (m.type === 'list-add') html = listAddDialog(m);
@@ -2345,6 +2363,38 @@ const PROMPTS = ['What went well, and why?', 'What got in the way or felt harder
 const MISSED_PROMPTS = ['What got in the way?', 'Was it in your control, or not?', 'What would make it happen next time?',
   'Was it still the right thing to plan, or should it change?', 'How do you feel about skipping it?'];
 
+/** For a part of something longer. */
+const PART_PROMPTS = ['What did you get through?', 'Where did you stop, and what comes next?', 'What was harder than you expected?',
+  'What do you still need to look up or ask about?', 'How long do you think the rest will take?'];
+
+/** The item the open reflection form is for. */
+const reflOcc = () => { const m = ui.modal; return m?.type === 'checkin' ? m.reflecting : m?.occ; };
+/** "How much is done now?": a percentage, or a number of things out of how many there are. */
+function partBox({ size, unit, counting = Boolean(size), had, n }, o) {
+  const before = !had ? 'Nothing was done before this.' : `Before this: ${esc(M.partLabel(o.task, had))}.`;
+  return `<label for="partN" style="display:block;margin-bottom:8px"><b>How much is done now?</b></label>
+    <div class="row" style="gap:8px;flex-wrap:wrap"><input class="input" id="partN" type="number" inputmode="numeric" min="1" ${counting ? '' : 'max="100"'} value="${n}" aria-label="${counting ? 'How many are done now' : 'Percent done now'}">
+      ${counting ? `<span>of</span><input class="input" id="partOf" type="number" inputmode="numeric" min="2" max="${M.MAX_PART}" value="${size ?? ''}" placeholder="24" aria-label="How many there are in all">
+        <input class="input" id="partUnit" value="${esc(unit)}" maxlength="40" placeholder="problems" autocomplete="off" aria-label="What they are">` : '<span>%</span>'}</div>
+    <input type="range" id="partRange" ${counting ? 'min="1"' : 'min="5" step="5"'} max="${size ?? 100}" value="${n || 0}" aria-hidden="true" tabindex="-1" ${counting && !size ? 'disabled' : ''}>
+    <div class="row small muted" style="gap:8px;flex-wrap:wrap"><span id="partNote" data-before="${before}">${before}</span>
+      <button type="button" class="linkbtn" data-act="part-measure">${counting ? 'Use a percentage instead' : 'Count problems or pages instead'}</button></div>`;
+}
+/** "All of it" or "Part of it": shows that side of the form. */
+function setPartMode(on) {
+  for (const b of document.querySelectorAll('#partSeg button')) { const me = (b.dataset.on === '1') === on; b.classList.toggle('on', me); b.setAttribute('aria-pressed', me); }
+  for (const el of document.querySelectorAll('#modal [data-part]')) el.hidden = (el.dataset.part === '1') !== on;
+  $('#partSeg')?.scrollIntoView({ block: 'nearest' });
+  const m = ui.modal;
+  if (m) { if (m.type === 'checkin') m.reflectPart = on; else m.part = on; }
+}
+/** What the "Part of it" side says: { on, n, of, unit, total, ok }. */
+function partState() {
+  const on = Boolean(document.querySelector('#partSeg [data-on="1"].on')), of = $('#partOf'), n = Number($('#partN')?.value);
+  const total = of ? Number(of.value) : 100;
+  return { on, n, of: of ? total : null, unit: $('#partUnit')?.value.trim() || '', total, ok: Number.isInteger(n) && n >= 1 && Number.isInteger(total) && total >= 2 && total <= M.MAX_PART };
+}
+
 /** The form's boxes: one, or one for each time checked off now (a task done several times). */
 const reflBoxes = () => [...document.querySelectorAll('#modal .refl-text')];
 /** A ×N task's unit box ("2 of 5"). */
@@ -2371,42 +2421,57 @@ function reflReady() {
     set('#reflTakenLabel', el => { el.textContent = k > 1 ? 'How long did they take together?' : 'How long did it take?'; });
     if (!btn.dataset.label) btn.innerHTML = `${ic('check')} ${k >= left ? 'Submit & complete' : `Submit & check off ${k}`}`;
   }
-  btn.disabled = !enough || Boolean(bad);
+  const part = partState(), all = part.ok && part.n >= part.total;
+  if ($('#partSeg')) {
+    const pn = $('#partNote'), parts = o ? M.partCount(o.task, o.day) : 0;
+    if (pn) pn.textContent = all ? 'That is all of it, so this checks it off.' : part.ok || !$('#partOf') ? pn.dataset.before : 'Write how many are done, and how many there are in all.';
+    if ($('#reflTakenLabel')) $('#reflTakenLabel').textContent = part.on || parts ? 'How long did this part take?' : 'How long did it take?';
+    if (!btn.dataset.label) btn.innerHTML = `${ic('check')} ${part.on && !all ? 'Submit & save progress' : 'Submit & complete'}`;
+  }
+  btn.disabled = !enough || Boolean(bad) || (part.on && !part.ok);
 }
 
-function reflectionDialog(o, ctx, mode = 'done', minutes = null, left = 0) {
+function reflectionDialog(o, ctx, mode = 'done', minutes = null, left = 0, part = false) {
   const min = store.settings.minReflectionWords, missed = mode === 'missed', multi = o.times > 1 && !missed, open = o.times - o.unitsDone;
   const seed = [...(o.task.id + o.key)].reduce((n, c) => n + c.charCodeAt(0), 0);
   const pool = missed ? MISSED_PROMPTS : PROMPTS;
   const prompts = [0, 1, 2].map(i => pool[(seed + i) % pool.length]);
+  // Something longer can be done a part at a time.
+  const canPart = !missed && M.canDoPart(o.task), mins = canPart ? M.partMinutes(o.task, o.day) : 0, size = M.partSize(o.task);
+  const side = (on, html) => (canPart ? `<div data-part="${on ? 1 : ''}" ${Boolean(part) === on ? '' : 'hidden'}>${html}</div>` : on ? '' : html);
+  const list = p => `Some prompts:<ul class="prompts">${p.map(x => `<li>${x}</li>`).join('')}</ul>`;
   return `<form class="dialog" data-form="reflection" data-occ="${esc(o.id)}" data-ctx="${ctx}" data-mode="${mode}"><div class="body">
     <div class="row" style="gap:12px"><span class="badge-icon" style="background:${missed ? 'var(--red)' : color(o.task.color)}">${ic(missed ? 'x' : 'quote')}</span>
-      <div class="grow"><h2>${missed ? 'Why didn’t it happen?' : multi ? 'Reflect to check off' : 'Reflect to complete'}</h2><div class="muted ellipsis">${esc(o.task.title)} · ${o.times > 1 ? `${o.unitsDone} of ${o.times} done` : M.fmtDay(o.day, { weekday: 'long', month: 'short', day: 'numeric' })}</div></div></div>
-    <div>${missed ? `Write at least ${min} words about why you didn’t or couldn’t do it. It is marked as not done rather than failed, and the reflection is for learning what got in the way.`
-      : multi ? `Write at least ${min} words about each one. They are kept together as one entry.` : `Write at least ${min} words before checking this off.`} Some prompts:<ul class="prompts">${prompts.map(p => `<li>${p}</li>`).join('')}</ul></div>
+      <div class="grow">${missed || !canPart ? `<h2>${missed ? 'Why didn’t it happen?' : multi ? 'Reflect to check off' : 'Reflect to complete'}</h2>` : side(false, '<h2>Reflect to complete</h2>') + side(true, '<h2>Reflect on this part</h2>')}<div class="muted ellipsis">${esc(o.task.title)} · ${o.times > 1 ? `${o.unitsDone} of ${o.times} done` : o.partDone ? `${esc(M.partLabel(o.task, o.partDone))} done` : M.fmtDay(o.day, { weekday: 'long', month: 'short', day: 'numeric' })}</div></div></div>
+    ${canPart ? `<div class="seg wide" id="partSeg" role="group" aria-label="How much of it you did">${[['', 'All of it'], ['1', 'Part of it']].map(([k, l]) => `<button type="button" class="${Boolean(k) === Boolean(part) ? 'on' : ''}" aria-pressed="${Boolean(k) === Boolean(part)}" data-act="part-mode" data-on="${k}">${l}</button>`).join('')}</div>
+    <div class="part-box" id="partBox" data-part="1" data-had="${o.partDone}" ${part ? '' : 'hidden'}>${partBox({ size, unit: M.partUnit(o.task), had: o.partDone, n: M.partGuess(M.partTotal(o.task), o.partDone) }, o)}</div>` : ''}
+    <div>${side(false, `${missed ? `Write at least ${min} words about why you didn’t or couldn’t do it. It is marked as not done rather than failed, and the reflection is for learning what got in the way.`
+      : multi ? `Write at least ${min} words about each one. They are kept together as one entry.` : `Write at least ${min} words before checking this off.${o.partDone ? ' It joins what you wrote about the parts before it.' : ''}`} ${list(prompts)}`)}
+      ${side(true, `Write at least ${min} words about this part. The rest stays on your list, and the reflections on each part are kept together as one entry. ${list([0, 1, 2].map(i => PART_PROMPTS[(seed + i) % PART_PROMPTS.length]))}`)}</div>
     ${multi ? `${open > 1 ? `<div class="row" style="gap:8px;flex-wrap:wrap"><b>How many did you do?</b>
         <button type="button" class="btn sm icon" id="reflLess" data-act="refl-n" data-n="-1" disabled aria-label="One less">−</button><b class="mono" id="reflN" style="min-width:20px;text-align:center">1</b>
         <button type="button" class="btn sm icon" id="reflMore" data-act="refl-n" data-n="1" aria-label="One more">+</button><span class="small muted">of the ${open} left</span></div>` : ''}
       <div id="reflUnits" class="stack" style="gap:10px">${reflUnitBox(o, 0, min)}</div>`
       : `<textarea class="input refl-text" id="reflText" rows="7" placeholder="${missed ? 'What happened?' : 'How did it go?'}" autofocus data-min="${min}"></textarea>`}
-    ${missed ? '' : `<div class="taken"><div class="row" style="gap:8px;flex-wrap:wrap">${ic('timer')}<label for="reflTaken"><b id="reflTakenLabel">How long did it take?</b></label>
+    ${missed ? '' : `<div class="taken"><div class="row" style="gap:8px;flex-wrap:wrap">${ic('timer')}<label for="reflTaken"><b id="reflTakenLabel">${canPart && (part || o.partDone) ? 'How long did this part take?' : 'How long did it take?'}</b></label>
         <input class="input" id="reflTaken" style="width:130px" placeholder="e.g. 45 or 1:30" autocomplete="off" value="${minutes || ''}"><span class="small muted" id="reflTakenNote">${minutes ? M.fmtMinutes(minutes) : 'optional'}</span></div>
       <div class="row" style="gap:5px;flex-wrap:wrap;margin-top:6px">${takenChoices(o.task).map(n => `<button type="button" class="btn sm" data-act="refl-taken" data-v="${n}">${M.fmtMinutes(n)}</button>`).join('')}</div>
+      ${mins ? `<div class="small muted" style="margin-top:4px">The parts before this one took ${M.fmtMinutes(mins)}. When it is all done, the times are added up.</div>` : ''}
       ${typicalText(o.task) ? `<div class="small muted" style="margin-top:4px">${esc(typicalText(o.task))}</div>` : ''}</div>`}</div>
     <div class="small orange" id="reflAi" role="alert" hidden style="padding:0 22px 10px"></div>
     <div class="foot"><div class="progress" id="reflBar"><div style="width:0"></div></div><span class="small muted" id="reflCount">0 / ${min} words</span><span class="grow"></span>
       ${ctx === 'locked' ? `<span class="small muted">${left > 1 ? `${left} to go · ` : ''}reflect before you move on</span><button type="button" class="btn" data-act="refl-skip" title="Leave it open on your list, no reflection">I didn’t finish it</button>`
         : `<button type="button" class="btn" data-act="${ctx === 'checkin' ? 'checkin-back' : 'close'}">Cancel</button>`}
-      <button class="btn ${missed ? 'danger-solid' : 'primary'}" id="reflSubmit" disabled title="Ctrl/⌘ + Enter">${ic(missed ? 'x' : 'check')} ${missed ? 'Submit & mark not done' : multi && open > 1 ? 'Submit & check off 1' : 'Submit & complete'}</button></div></form>`;
+      <button class="btn ${missed ? 'danger-solid' : 'primary'}" id="reflSubmit" disabled title="Ctrl/⌘ + Enter">${ic(missed ? 'x' : 'check')} ${missed ? 'Submit & mark not done' : multi && open > 1 ? 'Submit & check off 1' : canPart && part ? 'Submit & save progress' : 'Submit & complete'}</button></div></form>`;
 }
 
 function checkInDialog(m) {
-  const items = store.countedToday(), { done, total, settled } = M.dayCount(items), left = total - settled;
+  const items = store.countedToday(), { done, total, settled, part } = M.dayCount(items), left = total - settled;
   const upcoming = scheduleOn(new Date()).filter(e => !e.allDay && e.end > new Date()).map(e => ({ title: e.title, startDate: e.start, colorHex: e.color }));
   return `<div class="dialog"><div class="body">
     <div class="row" style="gap:14px"><span class="badge-icon" style="width:46px;height:46px;background:var(--orange)">${ic('sun')}</span>
       <div class="grow"><h2>${esc(m.title)}</h2><div class="muted">${M.fmtDay(new Date())} · ${!items.length ? 'nothing scheduled' : done === total ? 'all done' : left ? `${left} left` : 'all settled'}</div></div>
-      ${todayRing(done, total, 54, 6, 'checkin')}</div>
+      ${todayRing(done, total, 54, 6, 'checkin', part)}</div>
     ${done && done === total ? `<div class="green">${ic('check')} Everything is checked off.</div>` : ''}
     <div class="card" style="max-height:340px;overflow:auto">${items.length ? splitUntilDone(items).map(([label, list]) => (label ? `<div class="crow-sub">${ic(label === 'Habits' ? 'habit' : 'flame')}${label}</div>` : '') + list.map(o => crow(o, { ctx: 'checkin' })).join('')).join('') : '<div class="crow muted">There is nothing on today’s checklist yet.</div>'}</div>
     ${upcoming.length ? `<div><b>Still ahead on your calendar</b>${upcoming.slice(0, 4).map(e => `<div class="row small" style="margin-top:4px">
@@ -2469,8 +2534,11 @@ function detailDialog(m) {
       ${M.planSummary(t) ? `<div class="muted">${ic('repeat')} ${esc(M.planSummary(t))}</div>` : ''}
       ${t.notes ? `<div>${esc(t.notes)}</div>` : ''}<div class="small muted">${M.isBusy(t) ? 'Closed: blocks this time' : 'Open: shown for information, and you can still be booked then'}</div>${r ? `<div class="muted" style="font-style:italic">“${esc(r.text)}”</div>` : ''}`;
     if (o.times > 1) body += `<div class="muted">Done ${o.unitsDone} of ${o.times} times</div>`;
+    else if (o.partDone) body += `<div class="muted">${esc(M.partLabel(t, o.partDone))} done so far</div>`;
     buttons = `${o.done ? `<button class="btn" data-act="toggle" data-occ="${esc(o.id)}">${o.times > 1 ? 'Take back the last time' : 'Mark not done'}</button>` : `<button class="btn primary" data-act="toggle" data-occ="${esc(o.id)}">${o.times > 1 ? 'Check off one…' : 'Complete…'}</button>`}
       ${o.times > 1 && o.unitsDone && !o.done ? `<button class="btn" data-act="times-undo" data-occ="${esc(o.id)}">Undo one</button>` : ''}
+      ${M.canDoPart(t) && !o.resolved ? `<button class="btn" data-act="part" data-occ="${esc(o.id)}">Did part…</button>` : ''}
+      ${o.partDone && !o.resolved ? `<button class="btn" data-act="part-undo" data-occ="${esc(o.id)}" title="Take back the last part (its reflection stays)">Undo part</button>` : ''}
       ${M.canMove(t) && !o.resolved ? `<button class="btn" data-act="move-day" data-task="${t.id}" data-to="tomorrow">Tomorrow</button><button class="btn" data-act="move-day" data-task="${t.id}" data-to="week">Next week</button>` : ''}
       ${o.missed ? `<button class="btn" data-act="miss" data-occ="${esc(o.id)}">Undo “didn’t do it”</button>` : o.done ? '' : `<button class="btn" data-act="miss" data-occ="${esc(o.id)}">${ic('x')} Didn’t do it…</button>`}
       <button class="btn" data-act="edit" data-task="${t.id}">Edit…</button>
@@ -2719,6 +2787,7 @@ function weekPaste() {
   for (const s of src) {
     const moved = new Date(+when(s) + shift);
     const t = { ...structuredClone(s), id: M.uuid(), createdAt: M.iso(new Date()), startDate: M.iso(M.startOfDay(moved)), completions: {}, missed: {}, skipped: [] };
+    if (t.part) { const f = M.freshPart(t).part; if (f) t.part = f; else delete t.part; }
     for (const k of ['updatedAt', 'stepsDone', 'timesDone', 'googleEventID', 'googleTaskID', 'source', 'externalURL', 'sourceCalendar', 'archived']) delete t[k];
     if (s.timeMinutes != null) t.timeMinutes = M.minutesOf(moved);
     if (s.dueDate) t.dueDate = M.isDayTask(s) ? t.startDate : M.iso(M.addDays(M.dayOf(s.dueDate), M.daysBetween(M.dayOf(s.startDate), moved)));
@@ -2871,6 +2940,7 @@ function presetSummary(p) {
   if (p.cycleGapDays != null) parts.push(`back ${p.cycleGapDays % 7 === 0 ? `${p.cycleGapDays / 7} wk` : `${p.cycleGapDays} d`} after each, ${p.cycleTimes ?? 3}×`);
   else if (p.mode === 'untilDone') parts.push('kept on the list until done');
   if (p.times > 1) parts.push(`${p.times} times`);
+  if (p.partOf >= 2) parts.push(`${p.partOf} ${p.partUnit || 'things'}`);
   if (p.dueDays === 0 && p.mode === 'untilDone') { /* due on its own day */ } else if (p.dueDays != null) parts.push(`due in ${p.dueDays} day${p.dueDays === 1 ? '' : 's'}`);
   if (p.timeMinutes != null) parts.push(`at ${M.fmtTimeMinutes(p.timeMinutes)}`);
   if (!p.channels?.length) parts.push('no notifications');
@@ -2889,6 +2959,7 @@ function presetFromEditor(m, name) {
   if (m.hasTime) p.timeMinutes = editorStartMinutes(m);
   if (d.mode) p.mode = d.mode;
   if (M.timesOf(d) > 1) p.times = M.timesOf(d);
+  if (M.canDoPart(d) && M.partSize(d)) { p.partOf = M.partSize(d); if (M.partUnit(d)) p.partUnit = M.partUnit(d); }
   if (M.isCycle(d)) { p.cycleGapDays = m.cycleGap * (m.cycleUnit === 'weeks' ? 7 : 1); p.cycleTimes = m.cycleTimes; }
   if (m.endMode === 'onDate' && r.frequency !== 'none') p.spanDays = Math.max(0, M.daysBetween(day, M.parseKey(m.endDate)));
   if (d.mode === 'untilDone' && r.frequency === 'none' && m.hasDue) p.dueDays = Math.max(0, M.daysBetween(day, M.parseKey(m.dueDate)));
@@ -2905,6 +2976,7 @@ function applyPreset(m, p) {
   });
   if (p.mode) d.mode = p.mode; else delete d.mode;
   if (p.times > 1) d.times = p.times; else delete d.times;
+  const sized = M.setPartSize(d, p.partOf ?? null, p.partUnit); if (sized.part) d.part = sized.part;
   if (p.cycleGapDays != null) {
     d.cycleGapDays = p.cycleGapDays; d.cycleTimes = p.cycleTimes ?? 3;
     m.cycleUnit = p.cycleGapDays % 7 === 0 ? 'weeks' : 'days'; m.cycleGap = m.cycleUnit === 'weeks' ? p.cycleGapDays / 7 : p.cycleGapDays; m.cycleTimes = d.cycleTimes;
@@ -2961,7 +3033,11 @@ function editorDialog(m) {
         <button type="button" class="btn sm icon" data-act="edit-times" data-n="1" aria-label="One time more">+</button><span class="small muted">${M.timesOf(d) > 1 ? 'times' : 'time'}</span></div>
       <div class="small muted" style="margin-top:4px">${M.timesOf(d) > 1
         ? `It is checked off after it has been done ${M.timesOf(d)} times${isHab || lt ? ' that day' : ''}. Each time asks for its own reflection, and they are kept together as one entry. It counts as ${M.timesOf(d)} in today’s progress, and each time done in a focus session gives 10 points.`
-        : 'It is checked off after it has been done once. For something you do several times, such as 5 problems, set the number here.'}</div></div>`}
+        : 'It is checked off after it has been done once. For something you do several times, such as 5 problems, set the number here.'}</div></div>
+    ${M.canDoPart(d) ? `<div class="fieldset"><div class="legend">How much there is <span class="muted" style="font-weight:400">optional, for a longer task</span></div>
+      <div class="row" style="gap:8px"><input class="input" type="number" min="2" max="${M.MAX_PART}" style="width:80px" data-edit="partOf" value="${M.partSize(d) ?? ''}" placeholder="24" aria-label="How many there are in all">
+        <input class="input" style="width:170px" data-edit="partUnit" value="${esc(d.part?.unit || '')}" maxlength="40" placeholder="problems, pages…" autocomplete="off" aria-label="What they are"></div>
+      <div class="small muted" style="margin-top:4px">A longer task, such as a problem set, can be done a part at a time: check it off, choose “Part of it”, and the rest stays on your list. Progress is a percentage, or a count if you write how much there is here.</div></div>` : ''}`}
     ${M.isEvent(d) ? '' : `<div class="fieldset"><div class="legend">Priority and hardness</div>
       <div class="row" style="gap:10px"><span class="small" style="font-weight:600">Priority</span><div class="seg" role="group" aria-label="Priority (1 is the highest)">${['', ...M.PRIORITIES].map(k => `<button type="button" class="${String(M.priorityOf(d) ?? '') === String(k) ? 'on' : ''}" data-act="edit-priority" data-v="${k}" title="${k ? `Priority ${k} of 5` : 'No priority'}">${k || 'None'}</button>`).join('')}</div><span class="small muted">1 is the highest</span></div>
       <div class="row" style="gap:10px;margin-top:10px"><span class="small" style="font-weight:600">Hardness</span>
@@ -3117,6 +3193,7 @@ function readEditorInputs() {
   if (val('hasDue')) m.hasDue = val('hasDue').checked;
   if (val('optional')) { if (val('optional').checked) m.draft.optional = true; else delete m.draft.optional; }
   if (val('times')) { const n = Math.min(M.MAX_TIMES, Math.max(1, Math.round(Number(val('times').value)) || 1)); if (n > 1) m.draft.times = n; else delete m.draft.times; }
+  if (val('partOf')) { const next = M.setPartSize(m.draft, val('partOf').value, val('partUnit').value); if (next.part) m.draft.part = next.part; }
   if (val('bonusLimit')) {
     const v = Number(val('bonusLimit').value);
     if (v === 1) delete m.draft.bonusLimit; else m.draft.bonusLimit = v;
@@ -3368,21 +3445,21 @@ function showBanner(c) {
 // ---------- actions ----------
 /** After a focus session: each finished item's reflection, one after another, and the dialog can't be closed
  *  until it's written (or you say you didn't finish it). */
-function reflectQueue(occs, minutes = null) {
+function reflectQueue(occs, minutes = null, part = false) {
   ui.reflectQueue = occs.filter(o => !o.resolved).map(o => o.id);
-  ui.reflectMinutes = minutes;
+  ui.reflectMinutes = minutes; ui.reflectPart = part;
   nextQueuedReflection();
 }
 function nextQueuedReflection() {
   const id = ui.reflectQueue?.shift();
   const o = id && findOcc(id);
   if (!o) { ui.reflectQueue = null; if (ui.modal?.locked) closeModal(); return; }
-  openModal({ type: 'reflection', occ: o, mode: 'done', minutes: ui.reflectMinutes, locked: true, left: ui.reflectQueue.length + 1 });
+  openModal({ type: 'reflection', occ: o, mode: 'done', minutes: ui.reflectMinutes, part: ui.reflectPart, locked: true, left: ui.reflectQueue.length + 1 });
 }
 
-function beginReflection(o, mode = 'done', minutes = null) {
+function beginReflection(o, mode = 'done', minutes = null, part = false) {
   const fresh = findOcc(o.id) ?? o;
-  openModal({ type: 'reflection', occ: fresh, mode, minutes });
+  openModal({ type: 'reflection', occ: fresh, mode, minutes, part });
 }
 
 /** A new habit: daily, building something new, with the Atomic Habits fields to fill in. */
@@ -3486,17 +3563,18 @@ function newEventAt(day, minutes) {
     reminderOffsets: [10], channels: [...store.settings.defaultChannels] }), true);
 }
 
-function toggleOcc(id, ctx) {
+/** `part`: opens on "Part of it". */
+function toggleOcc(id, ctx, part = false) {
   const o = findOcc(id);
-  if (!o) return;
+  if (!o || (part && o.resolved)) return;
   if (o.done) {
     store.uncomplete(o);
     if (ui.modal?.type === 'detail') closeModal();
     toast(o.times > 1 ? `Took back the last time of ${o.task.title} (${o.times - 1} of ${o.times} left done). Its reflection stays saved.` : `Unchecked ${o.task.title}. The reflection stays saved.`, { icon: 'circle' });
     return;
   }
-  if (ctx === 'checkin' && ui.modal?.type === 'checkin') { ui.modal.reflecting = o; ui.modal.reflectMode = 'done'; renderModal(); return; }
-  beginReflection(o);
+  if (ctx === 'checkin' && ui.modal?.type === 'checkin') { ui.modal.reflecting = o; ui.modal.reflectMode = 'done'; ui.modal.reflectPart = part; renderModal(); return; }
+  beginReflection(o, 'done', null, part);
 }
 
 /** The X box: "didn't do it / couldn't", with a reflection on why. Clicking it again undoes it. */
@@ -4766,6 +4844,7 @@ const actions = {
   'quick-start': el => startQuick(el.dataset.medium),
   'quick-mins': el => { ui.quickMinutes = Number(el.dataset.m); render(); },
   'work-complete': () => completeWork(),
+  'work-part': () => completeWork(true),
   'work-stop': () => endFocus({ quiet: true }),
   'focus-pause': () => togglePause(),
   'week-focus': () => { ui.weekFocus = !weekShowsFocus(); try { localStorage.setItem('cadence:weekFocus', ui.weekFocus ? '1' : '0'); } catch { /* storage blocked */ } render(); },
@@ -4837,6 +4916,26 @@ const actions = {
     toast(`Took back one of ${o.task.title}. Its reflection stays saved.`, { icon: 'circle' });
   },
   toggle: el => toggleOcc(el.dataset.occ, el.dataset.ctx),
+  part: el => toggleOcc(el.dataset.occ, el.dataset.ctx, true),
+  'part-undo': el => {
+    const o = findOcc(el.dataset.occ), before = o && store.tasks.get(o.task.id);
+    if (!o?.partDone) return;
+    store.takeBackPart(o);
+    if (ui.modal?.type === 'detail') closeModal(); else if (ui.modal) renderModal();
+    render();
+    const now = findOcc(el.dataset.occ);
+    toast(`Took back the last part of ${o.task.title}. ${now?.partDone ? `It is at ${M.partLabel(now.task, now.partDone)}.` : 'Nothing is done yet.'} Its reflection stays saved.`, { icon: 'circle', undo: () => { store.upsertTask(before); render(); } });
+  },
+  'part-mode': el => { setPartMode(el.dataset.on === '1'); reflReady(); },
+  'part-measure': () => {
+    const o = reflOcc(), box = $('#partBox'), had = Number(box.dataset.had), total = Number($('#partOf')?.value) || M.partSize(o.task) || 100;
+    const n = Number($('#partN').value), counting = !$('#partOf');
+    // To a count: what it was before, or blank to fill in. To a percentage: the same share.
+    const size = counting ? M.partSize(o.task) : null;
+    box.innerHTML = partBox({ size, unit: counting ? M.partUnit(o.task) : '', counting, had, n: counting ? (size ? M.partGuess(size, had) : '') : n > 0 ? M.rescalePart(n, Math.max(total, n + 1), 100) : 50 }, o);
+    (counting && !size ? $('#partOf') : $('#partN')).focus();
+    reflReady();
+  },
   miss: el => missOcc(el.dataset.occ, el.dataset.ctx),
   skip: el => {
     const o = findOcc(el.dataset.occ);
@@ -5148,6 +5247,14 @@ document.addEventListener('input', e => {
   if (['ttName', 'ttHours', 'ttPer'].includes(el.dataset.bind)) { const d = ui.timeDraft ||= { name: '', hours: '', per: 'week' }; d[{ ttName: 'name', ttHours: 'hours', ttPer: 'per' }[el.dataset.bind]] = el.value; return; }
   if (el.classList.contains('refl-text')) { reflReady(); return; }
   if (el.id === 'reflTaken') { reflReady(); return; }
+  if (el.id === 'partRange') { $('#partN').value = Math.max(1, Number(el.value)); reflReady(); return; }
+  if (['partN', 'partOf', 'partUnit'].includes(el.id)) {
+    const r = $('#partRange'), x = partState();
+    if (el.id === 'partOf') { r.max = x.total >= 2 ? x.total : 2; r.disabled = !(x.total >= 2); }
+    r.value = x.n || 0;
+    reflReady();
+    return;
+  }
   if (el.dataset.courseField) { store.editCourse(el.dataset.course, c => { c[el.dataset.courseField] = el.value; }); return; }
   if (el.dataset.periodField && el.dataset.periodField !== 'minutes') { store.editCourse(el.dataset.course, c => { c.periods[+el.dataset.i][el.dataset.periodField] = el.value; }); return; }
   if (el.dataset.cardField) { store.editCourse(el.dataset.course, c => { const k = c.cards.find(x => x.id === el.dataset.card); if (k) k[el.dataset.cardField] = el.value; }); return; }
@@ -5441,12 +5548,13 @@ document.addEventListener('submit', async e => {
     if (o) startWork(o);
   } else if (kind === 'reflection') {
     const boxes = reflBoxes(), texts = boxes.map(b => b.value.trim()), min = store.settings.minReflectionWords;
-    const o = findOcc(form.dataset.occ), missed = form.dataset.mode === 'missed';
+    const o = findOcc(form.dataset.occ), missed = form.dataset.mode === 'missed', part = partState(), some = part.on && part.n < part.total;
+    if (part.on && !part.ok) return;
     if (o && ai.enabled && texts.every(x => M.countWords(x) >= min)) {
       // Gemini reads each one first; filler goes back with a note.
       const btn = $('#reflSubmit'), note = $('#reflAi');
       btn.disabled = true; btn.dataset.label ??= btn.innerHTML; btn.textContent = 'Checking…';
-      const what = missed ? `Why “${o.task.title}” didn’t get done` : `Checking off “${o.task.title}”`;
+      const what = missed ? `Why “${o.task.title}” didn’t get done` : some ? `A part of “${o.task.title}”` : `Checking off “${o.task.title}”`;
       const vs = [];
       for (const [i, x] of texts.entries()) vs.push(await checkReflection(x, o.times > 1 && !missed ? `${what} (${o.unitsDone + i + 1} of ${o.times})` : what));
       btn.innerHTML = btn.dataset.label; delete btn.dataset.label; btn.disabled = false;
@@ -5454,9 +5562,10 @@ document.addEventListener('submit', async e => {
       if (bad >= 0) { if (note) { note.hidden = false; note.textContent = boxes.length > 1 ? `${o.unitsDone + bad + 1} of ${o.times}: ${vs[bad].reason}` : vs[bad].reason; } return; }
     }
     const taken = missed ? null : M.parseMinutes($('#reflTaken')?.value);
-    if (!o || !(missed ? store.miss(o, texts[0]) : o.times > 1 ? store.completeSome(o, texts, taken) : store.complete(o, texts[0], taken))) return;
+    if (!o || !(missed ? store.miss(o, texts[0]) : o.times > 1 ? store.completeSome(o, texts, taken) : part.on ? store.completePart(o, part.n, part, texts[0], taken) : store.complete(o, texts[0], taken))) return;
     const now = o.unitsDone + texts.length;
     if (missed) toast(`Marked ${o.task.title} as not done · reflection saved`, { icon: 'x' });
+    else if (some) { const x = findOcc(o.id); toast(`${M.partLabel(x.task, x.partDone)} done: ${o.task.title} · reflection saved`, { icon: 'check', tone: 'good', undo: () => { store.takeBackPart(x); render(); } }); }
     else if (o.times > 1 && now < o.times) toast(`${now} of ${o.times} done: ${o.task.title} · reflection saved`, { icon: 'check', tone: 'good' });
     else {
       ui.justDone.add(o.id);

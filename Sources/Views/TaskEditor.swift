@@ -149,6 +149,7 @@ struct TaskEditor: View {
                 }
 
                 if !task.isEvent && !task.isBonus { timesSection }
+                if task.canDoPart { partSection }
 
                 if !task.isEvent {
                     Section {
@@ -688,6 +689,12 @@ struct TaskEditor: View {
                 .font(.app(.caption)).foregroundStyle(.secondary)
         }
     }
+    /// For a longer task done a part at a time (Parts).
+    private var partSection: some View {
+        Section { PartSizeFields(task: $task) } footer: {
+            Text(PartSizeFields.note).font(.app(.caption)).foregroundStyle(.secondary)
+        }
+    }
     private func setTimes(_ n: Int) { task.times = n > 1 ? min(Times.max, n) : nil }
 
     /// How long it really took each time it was checked off, and how long it usually takes (a weighted average).
@@ -843,6 +850,7 @@ struct TaskEditor: View {
         p.channels = AlertChannel.allCases.filter { task.channels.contains($0) }
         if task.isCycle { p.cycleGapDays = cycleGap * (cycleWeeks ? 7 : 1); p.cycleTimes = cycleTimes }
         if task.timesCount > 1 { p.times = task.timesCount }
+        if task.canDoPart, let n = task.partSize { p.partOf = n; p.partUnit = task.partUnit.isEmpty ? nil : task.partUnit }
         if endMode == 1 && r.isRepeating { p.spanDays = days(endDate) }
         if task.isUntilDone && !r.isRepeating && hasDue { p.dueDays = days(dueDate) }
         return p
@@ -862,6 +870,7 @@ struct TaskEditor: View {
         task.recurrence = r
         task.mode = p.mode
         task.cycleGapDays = p.cycleGapDays; task.cycleTimes = p.cycleTimes; task.times = p.times
+        task.setPartSize(p.partOf, unit: p.partUnit)
         if let g = p.cycleGapDays {
             cycleWeeks = g > 0 && g % 7 == 0; cycleGap = cycleWeeks ? g / 7 : max(1, g); cycleTimes = p.cycleTimes ?? 3
             task.cycleTimes = cycleTimes
@@ -930,6 +939,7 @@ struct TaskEditor: View {
         if t.recurrence.frequency != .weekly { t.recurrence.weekdays = [] }
         if t.isEvent { t.mode = nil }
         if t.timesCount == 1 { t.times = nil }
+        PartSizeFields.tidy(&t, saved: store.task(t.id))
         if t.after != nil {
             // A follow-up keeps the date and time it was set off at (or none yet); it has no schedule of its own.
             t.startDate = task.startDate.startOfDay

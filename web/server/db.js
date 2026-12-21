@@ -123,6 +123,14 @@ function keepFormatting(note, saved) {
   return { ...note, rich: reformat(note.body || '', cleanBlocks(was.rich)) };
 }
 
+/** An app from before tasks could be partly done leaves `part` out when it saves one (the others keep it, if only as
+ *  {}): the progress stays. */
+function keepParts(task, saved) {
+  if (!task || task.part || !saved) return task;
+  const { part } = JSON.parse(saved) || {};
+  return part ? { ...task, part } : task;
+}
+
 /** Saves the server's own change to a record, unless it changed since `version`. Returns the new version, or null. */
 export async function replaceRecord(userId, kind, id, version, data, updatedAt) {
   const tx = await db.transaction('write');
@@ -152,11 +160,11 @@ export async function sync(userId, since, changes) {
       const id = c.kind === 'settings' ? 'main' : c.id.toUpperCase();
       const updatedAt = Math.floor(Number(c.updatedAt) || 0);
       const cur = await tx.execute({
-        sql: `SELECT updated_at${c.kind === 'note' ? ', data' : ''} FROM records WHERE user_id = ? AND kind = ? AND id = ?`,
+        sql: `SELECT updated_at${c.kind === 'note' || c.kind === 'task' ? ', data' : ''} FROM records WHERE user_id = ? AND kind = ? AND id = ?`,
         args: [userId, c.kind, id],
       });
       if (cur.rows.length && Number(cur.rows[0].updated_at) > updatedAt) continue; // server copy is newer
-      const value = c.kind === 'note' && !c.deleted ? keepFormatting(c.data, cur.rows[0]?.data) : c.data;
+      const value = c.deleted ? c.data : c.kind === 'note' ? keepFormatting(c.data, cur.rows[0]?.data) : c.kind === 'task' ? keepParts(c.data, cur.rows[0]?.data) : c.data;
       const data = c.deleted ? null : JSON.stringify(value ?? null);
       if (data && data.length > (c.kind === 'note' ? MAX_NOTE : 200_000)) continue;
       seq += 1;

@@ -1129,7 +1129,7 @@ input[type=range][data-sound] { width: 130px; accent-color: var(--accent); }
 }
 
 /* Done several times ("3 of 5") */
-.times-tag { font-weight: 600; font-variant-numeric: tabular-nums; padding: 0 6px; border: 1px solid var(--line-strong); border-radius: 999px; }
+.times-tag { font-weight: 600; font-variant-numeric: tabular-nums; padding: 0 6px; border: 1px solid var(--line-strong); border-radius: 999px; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .times-tag.on { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
 .refl-unit { display: block; }
 .refl-unit > span { display: block; font-weight: 600; margin-bottom: 4px; font-variant-numeric: tabular-nums; }
@@ -1263,3 +1263,14 @@ button.section-title { background: none; border: 0; padding: 0; color: inherit; 
 .crow.pick .title { display: block; }
 .crow.pick .meta { display: flex; flex-wrap: wrap; gap: 10px; }
 .crow.pick.on { background: var(--accent-soft); }
+
+/* Partly done: how much is done now, and the check circle that fills up. */
+.part-box { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+.part-box > input[type=range] { width: 100%; margin: 10px 0 6px; accent-color: var(--accent); display: block; }
+#partN, #partOf { width: 76px; } #partUnit { width: 150px; }
+.tag-done { white-space: nowrap; }
+.tag-done.part { color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+/* (A narrow page has no room for these in the row: the message after a part has Undo, and checking off has "Part of it".) */
+@media (max-width: 1150px) { .crow .part-undo { display: none; } }
+@media (max-width: 760px) { .crow .part-do { display: none; } }
+.part-circle circle + circle { stroke-width: 3.2; }

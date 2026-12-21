@@ -336,6 +336,8 @@ private struct HabitCard: View {
                 if let occ, !occ.isResolved {
                     Button { model.beginReflection(occ) } label: { Label("Done today…", systemImage: "checkmark") }
                         .buttonStyle(.borderedProminent).controlSize(.small)
+                    if occ.partDone > 0 { TimesTag(occ: occ).font(.app(.caption)) }
+                    if occ.task.canDoPart { Button("Did part…") { model.beginReflection(occ, part: true) }.controlSize(.small) }
                     Button { model.beginReflection(occ, missed: true) } label: { Label("Didn't do it…", systemImage: "xmark") }
                         .controlSize(.small)
                 } else if occ?.isDone == true {

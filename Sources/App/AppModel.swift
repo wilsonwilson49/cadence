@@ -99,6 +99,8 @@ final class AppModel: ObservableObject {
     @Published var reflectionMissed = false
     /// Filled in as "how long it took" on the reflection form (from a work session).
     @Published var reflectionMinutes: Int?
+    /// Opens on "Part of it".
+    @Published var reflectionPart = false
     @Published var editingTask: PlanTask?
     /// A new task or habit started from a list goes in that list (the editor's List picker starts on it).
     var editingListID: UUID?
@@ -277,10 +279,11 @@ final class AppModel: ObservableObject {
         if occ.isDone { store.uncomplete(occ) } else { beginReflection(occ) }
     }
 
-    func beginReflection(_ occ: Occurrence, missed: Bool = false, minutes: Int? = nil) {
+    func beginReflection(_ occ: Occurrence, missed: Bool = false, minutes: Int? = nil, part: Bool = false) {
         windows.showMain()
         reflectionMissed = missed
         reflectionMinutes = missed ? nil : minutes
+        reflectionPart = part
         // Re-read the task so the sheet sees the latest state.
         if let t = store.task(occ.task.id) { reflectionTarget = Occurrence(task: t, day: occ.day, fixedKey: occ.fixedKey) }
     }

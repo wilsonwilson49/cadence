@@ -57,7 +57,9 @@ final class NagEngine: ObservableObject {
         if let s = showing, !isPreview, !items.contains(where: { $0.id == s.id }) { dismiss() }
         guard showing == nil, !LaunchOptions.has("-noNag") else { return }
         for occ in items {
-            let due = next[occ.id] ?? model.store.nagStart(occ, now: now)
+            // (After a part of it, it waits as long as between two reminders.)
+            let rest = occ.task.partAt(occ.day)?.addingTimeInterval(Double(occ.task.nagMinutes * 60)) ?? .distantPast
+            let due = max(next[occ.id] ?? model.store.nagStart(occ, now: now), rest)
             guard now >= due else { continue }
             next[occ.id] = now.addingTimeInterval(Double(occ.task.nagMinutes * 60))
             counts[occ.id, default: 0] += 1
@@ -218,7 +220,7 @@ struct NagView: View {
                 .font(.system(size: strict ? 40 : 28)).foregroundStyle(strict ? Color.red : .orange)
             Text("STILL NOT DONE").font(.app(.caption).weight(.semibold)).tracking(1.5).foregroundStyle(.secondary)
             Text(t.title).font(Theme.heading(strict ? 40 : 26)).multilineTextAlignment(.center).lineLimit(3)
-            Text("\(since) · reminder \(max(1, count))\(count > 1 ? ", every \(t.nagMinutes) min" : "")")
+            Text("\(since)\(occ.partDone > 0 ? " · \(t.partLabel(occ.partDone)) done" : "") · reminder \(max(1, count))\(count > 1 ? ", every \(t.nagMinutes) min" : "")")
                 .font(.app(.callout)).foregroundStyle(.secondary)
             if !putOff.isEmpty {
                 VStack(alignment: .leading, spacing: 3) {

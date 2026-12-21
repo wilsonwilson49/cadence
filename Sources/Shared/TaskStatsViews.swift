@@ -108,8 +108,11 @@ struct TimeTakenField: View {
     @Binding var text: String
     /// How many times of a task done several times this is for, together.
     var several = 1
+    /// For one part of a longer task (Parts), and how many minutes the parts before it took.
+    var isPart = false
+    var minutesBefore = 0
 
-    private var question: String { several > 1 ? "How long did they take together?" : "How long did it take?" }
+    private var question: String { several > 1 ? "How long did they take together?" : isPart ? "How long did this part take?" : "How long did it take?" }
 
     static func isValid(_ text: String) -> Bool {
         text.trimmingCharacters(in: .whitespaces).isEmpty || TaskStats.parseMinutes(text) != nil
@@ -141,6 +144,10 @@ struct TimeTakenField: View {
             }
             chips
             #endif
+            if minutesBefore > 0 {
+                Text("The parts before this one took \(TaskStats.format(minutesBefore)). When it is all done, the times are added up.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
             if let line = TaskStatsText.typical(task) {
                 Text(line).font(.caption).foregroundStyle(.secondary)
             }

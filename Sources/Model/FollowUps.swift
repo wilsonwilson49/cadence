@@ -35,6 +35,7 @@ extension Store {
             f.recurrence = Recurrence()
             if f.mode == "longTerm" { f.mode = nil }
             f.cycleGapDays = nil; f.cycleTimes = nil; f.timesDone = nil
+            if f.part != nil { f.part = f.freshPart ?? TaskParts() }
             // Kept until it's done, it's due the day it comes up (so it's on that day's list, not "Due later").
             f.dueDate = f.isUntilDone ? day : nil
             f.completions[dayKey] = nil
