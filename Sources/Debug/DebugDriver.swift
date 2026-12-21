@@ -104,7 +104,7 @@ enum DebugDriver {
         }
         if LaunchOptions.has("-demo") && model.store.courses.isEmpty { model.store.courses = Course.demo() }
         if LaunchOptions.has("-demo") && model.store.notes.isEmpty {
-            var n = Note(title: "Chem test topics", body: "Moles and molar mass\nLimiting reagent\nPercent yield\n\nAsk Ms. Park about #14")
+            var n = Note(title: "Chem test topics", rich: RichBlock.demo)
             n.pinned = true
             model.store.notes = [n, Note(title: "Ideas", body: "Cadence: study timer in the menu bar")]
         }
@@ -195,6 +195,26 @@ enum DebugDriver {
             }
         }
         // -musicDemo <link>: opens the music window on it (nothing plays until it's pressed).
+        // -noteDocs: Notes as if connected to Google Docs. -noteType <text>: types it at the start of the open note (no window needs focus).
+        if LaunchOptions.has("-noteDocs"), let n = model.store.sortedNotes.first {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                model.docs.pretend(.init(configured: true, granted: true, on: true, notes: [n.id.uuidString: .init(state: "on", url: "https://docs.google.com/document/d/x/edit", kept: ["an image"])]))
+            }
+        }
+        if let text = LaunchOptions.value("-noteType") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+                NoteEditorView.Coordinator.current?.web.callAsyncJavaScript("cadence.focus(); document.execCommand('insertText', false, text); await new Promise(r => setTimeout(r, 400)); return document.body.innerText", arguments: ["text": text], in: nil, in: .page) { r in
+                    print("note page:", r); fflush(stdout)
+                }
+            }
+        }
+        if LaunchOptions.value("-noteShot") != nil {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
+                NoteEditorView.Coordinator.current?.web.takeSnapshot(with: nil) { image, _ in
+                    if let d = image?.tiffRepresentation, let png = NSBitmapImageRep(data: d)?.representation(using: .png, properties: [:]) { try? png.write(to: URL(fileURLWithPath: LaunchOptions.value("-noteShot")!)) }
+                }
+            }
+        }
         if let link = LaunchOptions.value("-musicDemo") { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { MusicWindow.shared.open(FocusMusic(title: "Test music", url: link), site: "") } }
         if let file = LaunchOptions.value("-musicShot") { DispatchQueue.main.asyncAfter(deadline: .now() + 11) { MusicWindow.shared.snapshot(to: file) } }
         // -soundTest (with -silent, which mutes it, and -focusNoise <colour>): a session's noise through start, pause, resume,
@@ -556,6 +576,7 @@ enum DebugDriver {
             }
             try? await Task.sleep(nanoseconds: 500_000_000)
             await waitIdle()
+            if LaunchOptions.has("-stay") { return }   // only signs in
             log.append("diag status=\(sync.status) lastSynced=\(String(describing: sync.lastSynced)) keychainToken=\(Keychain.string(account: "session-token") != nil)")
             log.append("afterPull tasks=\(model.store.tasks.count) reflections=\(model.store.reflections.count)")
             log.append("titles=" + model.store.tasks.map(\.title).sorted().joined(separator: ","))

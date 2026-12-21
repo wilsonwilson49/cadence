@@ -163,9 +163,11 @@ check(fmtFocusLength(45) === '45 min' && fmtFocusLength(90) === '1h 30m' && fmtF
   check(!occurs(later, d('2026-12-03')) && !occurs(later, d('2026-12-20')) && occurs(later, d('2026-12-02')), 'delete repeat: this and later');
   check(deleteOccurrence(daily, d('2026-12-03'), 'all') === null && deleteOccurrence(daily, d('2026-11-01'), 'fromHere') === null, 'delete repeat: all (or from its first day)');
   // Until done, weekly on Thursdays: deleting a future round hides that round without bringing back the one before.
-  const hw = task('2026-12-03', { frequency: 'weekly', weekdays: [5] }); hw.mode = 'untilDone';
-  const gone = deleteOccurrence(hw, d('2026-12-10'), 'one');
-  check(!occurs(gone, d('2026-12-11')) && !occurs(gone, d('2026-12-10')) && occurs(gone, d('2026-12-17')), 'delete repeat: until-done round');
+  // (From next Thursday on: rounds in the past are carried to today.)
+  const thu = n => { const t = startOfDay(new Date()); return addDays(t, ((4 - t.getDay() + 7) % 7) + 7 * n); };
+  const hw = task(dateKey(thu(0)), { frequency: 'weekly', weekdays: [5] }); hw.mode = 'untilDone';
+  const gone = deleteOccurrence(hw, thu(1), 'one');
+  check(!occurs(gone, addDays(thu(1), 1)) && !occurs(gone, thu(1)) && occurs(gone, thu(2)), 'delete repeat: until-done round');
 }
 // Study: timed rounds, class periods, pauses, logs, flashcard spacing.
 {

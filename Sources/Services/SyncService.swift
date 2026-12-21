@@ -213,6 +213,13 @@ final class SyncService: ObservableObject {
         running = Task { await syncNow(manual: manual); running = nil }
     }
 
+    /// Syncs and waits for it: everything edited before the call is on the server afterwards.
+    func syncAndWait() async {
+        await running?.value
+        sync()
+        await running?.value
+    }
+
     private func syncNow(manual: Bool) async {
         guard let base = baseURL, let token = Keychain.string(account: Keys.token) else { return }
         status = .syncing

@@ -25,6 +25,7 @@ struct CadenceApp: App {
                 .environmentObject(AppModel.shared.focus)
                 .environmentObject(AppModel.shared.screenTime)
                 .environmentObject(AppModel.shared.study)
+                .environmentObject(AppModel.shared.docs)
                 .tint(Theme.accent)
                 .modifier(AppFontScope())
         } label: {

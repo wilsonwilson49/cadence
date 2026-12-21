@@ -325,20 +325,27 @@ struct StudyLog: Codable, Identifiable, Equatable {
     }
 }
 
-/// A plain note (Notes tool).
+/// A note (Notes tool).
 struct Note: Codable, Identifiable, Equatable {
     var id = UUID()
     var title = ""
+    /// The text without its formatting: search, previews, and versions of Cadence from before formatting.
     var body = ""
+    /// The formatted text (nil in a note from before formatting: then it's `body`).
+    var rich: [RichBlock]?
+    /// The last version of the note that came from its Google Doc (see web/server/notedocs.js). Kept as it is.
+    var docRev: String?
     var pinned: Bool?
     var createdAt = Date()
     var updatedAt: Date?
 
     init(title: String = "", body: String = "") { self.title = title; self.body = body }
+    init(title: String, rich: [RichBlock]) { self.title = title; self.rich = rich; body = rich.plainText }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = c.value(.id, UUID()); title = c.value(.title, ""); body = c.value(.body, "")
         pinned = c.value(.pinned, nil as Bool?); createdAt = c.value(.createdAt, Date()); updatedAt = c.value(.updatedAt, nil as Date?)
+        rich = c.value(.rich, nil as [RichBlock]?); docRev = c.value(.docRev, nil as String?)
     }
     var displayTitle: String {
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)

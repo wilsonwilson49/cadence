@@ -44,7 +44,17 @@ In Google Cloud Console (Calendar API enabled), create an OAuth client of type *
 `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `PUBLIC_URL=https://cadenceplanner.vercel.app` and redeploy.
 (The Mac app keeps using its own Desktop client.)
 
-### 5. (Optional) Calendly
+### 5. (Optional) Notes in Google Docs
+With step 4 done, also enable the **Google Drive API** and the **Google Docs API** in the same Google Cloud project, and add the
+scope `https://www.googleapis.com/auth/drive.file` under the OAuth consent screen's data access. No new variables.
+Then "Sync with Google Docs" on the Notes page asks Google for it. `drive.file` only reaches files Cadence made.
+
+- `server/notedocs.js`: which notes and docs changed, the three-way merge, and what's saved to make it work.
+- `server/docplan.js`: reads a doc as note blocks, and plans the smallest set of edits (untouched paragraphs keep their Google formatting; tables, images and the like are never deleted).
+- `public/js/richtext.js` + `noteeditor.js`: the text format and the editor. The Mac and iPhone apps have the same files built in: after changing them run `node ../scripts/embed-note-editor.mjs`.
+- `node test/notes.js` tests all of it against `test/docs-mock.js`, a stand-in that enforces the Docs API's rules.
+
+### 6. (Optional) Calendly
 Nothing to configure on the server. Each user pastes a Calendly **Personal Access Token**
 (Calendly › Integrations › API & Webhooks) in Settings › Calendly.
 
@@ -86,6 +96,7 @@ server/app.js       API routes: auth, sync, Google
 server/auth.js      scrypt passwords, sessions, login rate limiting
 server/db.js        Turso/libSQL client, schema, sync merge
 server/google.js    Google Calendar OAuth + proxy for the web
+server/notedocs.js  Notes ↔ Google Docs (with server/docplan.js)
 server/dev.js       local dev server
 public/index.html   public home page (/)
 public/app.html     the web app (/app, /app/week, …), no build step; js/{app,store,model,reminders}.js

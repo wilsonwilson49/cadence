@@ -36,6 +36,7 @@ struct CadenceMobileApp: App {
                 .environmentObject(model.sync)
                 .environmentObject(model.focus)
                 .environmentObject(model.study)
+                .environmentObject(model.docs)
                 .tint(Theme.accent)
                 .modifier(AppFontScope())
                 .preferredColorScheme((AppearanceMode(rawValue: appearance) ?? .dark).colorScheme)
@@ -59,6 +60,7 @@ final class MobileModel: ObservableObject {
     let sync: SyncService
     let focus: MobileFocus
     let study: MobileStudy
+    private(set) lazy var docs = NoteDocs(sync: sync)
 
     @Published var tab = 0
     @Published var reflecting: ReflectTarget?
@@ -119,7 +121,7 @@ final class MobileModel: ObservableObject {
         } else if LaunchOptions.has("-demo") && store.settings.pressureMode.isEmpty {
             store.settings.pressureMode = PressureMode.current(store.settings)?.rawValue ?? "custom"
         }
-        if LaunchOptions.has("-demo") && store.notes.isEmpty { store.notes = [Note(title: "Chem test topics", body: "Moles and molar mass\nLimiting reagent\nPercent yield")] }
+        if LaunchOptions.has("-demo") && store.notes.isEmpty { store.notes = [Note(title: "Chem test topics", rich: RichBlock.demo)] }
         if let t = LaunchOptions.value("-tab").flatMap(Int.init) { tab = t }
         if let what = LaunchOptions.value("-open") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [self] in

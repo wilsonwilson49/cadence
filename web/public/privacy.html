@@ -29,7 +29,7 @@
 <section class="doc-head"><div class="wrap">
   <span class="kicker">Legal</span>
   <h1>Privacy Policy</h1>
-  <div class="meta">Last updated December 1, 2026</div>
+  <div class="meta">Last updated December 20, 2026</div>
   <nav class="doc-tabs" aria-label="Legal pages"><a href="/privacy" aria-current="page">Privacy Policy</a><a href="/terms">Terms of Service</a></nav>
 </div></section>
 <main class="wrap doc">
@@ -41,7 +41,7 @@
     <ul>
       <li>We store what you put into Cadence (tasks, reflections, settings) so it can sync between your devices. That's it.</li>
       <li>No ads, no analytics, no tracking cookies, and we never sell or share your data for marketing.</li>
-      <li>Google Calendar, Calendly and the YouTube music player are optional. If you connect Google Calendar, Cadence reads your events to show them, and creates, edits or deletes events only when you ask it to. Section 3 explains exactly what we access and why. You can disconnect anytime.</li>
+      <li>Google Calendar, Calendly and the YouTube music player are optional. If you connect Google Calendar, Cadence reads your events to show them, and creates, edits or deletes events only when you ask it to. Copying your notes to Google Docs is a separate choice, off until you turn it on. Section 3 explains exactly what we access and why. You can disconnect anytime.</li>
       <li>You can download all your data or delete your account in Settings › Account & sync.</li>
     </ul>
   </div>
@@ -67,7 +67,7 @@
   </ul>
   <h3>Information from services you connect (optional)</h3>
   <ul>
-    <li><b>Google Calendar:</b> if you connect it, we receive data from your Google Account as described in detail in <a href="#google">section 3</a>.</li>
+    <li><b>Google:</b> if you connect Google Calendar, or turn on notes in Google Docs, we receive data from your Google Account as described in detail in <a href="#google">section 3</a>.</li>
     <li><b>Calendly:</b> if you connect it, we store the Personal Access Token you paste in, plus your Calendly name, profile link, and booking links. With it we read your scheduled meetings, including invitee names, and your event types.</li>
   </ul>
   <p>Events and meetings imported from these services become tasks in your Cadence account, so they're stored like your other content.</p>
@@ -81,7 +81,7 @@
   <p>We don't use your information for advertising, profiling, or selling, and we don't use it to train AI models.</p>
 
   <h2 id="google">3. Google user data</h2>
-  <p>This section applies when you choose to connect Google Calendar in Cadence (on the website, or in the Mac app). Connecting is optional; everything else in Cadence works without it.</p>
+  <p>This section applies when you choose to connect Google Calendar in Cadence (on the website, or in the Mac app), or to sync your notes with Google Docs. Connecting is optional; everything else in Cadence works without it.</p>
 
   <h3>3.1 What we access</h3>
   <p>When you connect, Google asks you to approve these permissions (“scopes”):</p>
@@ -90,9 +90,10 @@
     <tr><td><code>calendar.readonly</code> (“See and download any calendar you can access”)</td><td>The list of your calendars (name, color, and whether it's your primary calendar); events on the calendars you choose: title, start and end time, all-day flag, description, location, link to the event, whether it repeats, whether it's marked “busy” or “free”, and whether it was cancelled; and free/busy times for those calendars.</td></tr>
     <tr><td><code>calendar.events</code> (“View and edit events on all your calendars”)</td><td>Creating an event when you ask Cadence to (a new event set to sync with Google, “Also add to Google Calendar” on a task, or a booking), editing an event you edit in Cadence (title, notes, date, time, busy/free), deleting an event when you choose “Delete from Google too”, and subscribing to change notifications so edits you make in Google appear in Cadence quickly.</td></tr>
     <tr><td><code>tasks</code> (“Create, edit, organize, and delete all your tasks”)</td><td>Reading your Google Tasks lists and tasks (title, notes, due date, whether it’s completed or deleted, and its link) to show them as tasks in Cadence; marking a task completed (or not completed) in Google when you check it off (or uncheck it) in Cadence; updating its title, notes or due date when you edit it in Cadence; and creating a task when you choose “Also add to Google Tasks”. Cadence never deletes your Google Tasks.</td></tr>
+    <tr><td><code>drive.file</code> (“See, edit, create, and delete only the specific Google Drive files you use with this app”), asked for only when you choose “Sync with Google Docs”</td><td>Creating a “Cadence Notes” folder in your Drive and a Google Doc in it for each of your notes; reading those docs (their name, contents, and when they last changed, and whether you moved them to the trash) to bring your edits back into Cadence; and changing their name and contents when you edit the note in Cadence. This permission doesn’t let Cadence see any other file in your Drive. Cadence never deletes a doc: if you delete a note, its doc stays in your Drive.</td></tr>
     <tr><td><code>email</code> (website only)</td><td>Your Google Account email address, shown in Settings so you can see which Google Account is connected.</td></tr>
   </table></div>
-  <p>We don't access your Gmail, contacts, Drive, or any other Google data. Cadence never creates, changes, or deletes anything in your Google Calendar or Google Tasks unless you take an action in Cadence that asks it to.</p>
+  <p>We don't access your Gmail, your contacts, any Drive file that Cadence didn't make, or any other Google data. Cadence never creates, changes, or deletes anything in your Google Calendar or Google Tasks unless you take an action in Cadence that asks it to. Notes are copied to Google Docs only while you have that turned on, and you can keep single notes in Cadence only.</p>
 
   <h3>3.2 How we use it</h3>
   <p>We use Google user data only to provide and improve user-facing features you can see in Cadence:</p>
@@ -102,6 +103,7 @@
     <li>Working out your open time on the Booking page from your busy times.</li>
     <li>Creating, updating, and deleting the specific events you ask Cadence to.</li>
     <li>Showing your Google Tasks as tasks in Cadence and keeping them in step: checking one off completes it in Google, and editing it updates it there.</li>
+    <li>If you turn it on, keeping each note and its Google Doc the same, whichever one you edit.</li>
   </ul>
   <p>We don't use Google user data for advertising, retargeting, or interest-based ads; we don't sell it; we don't use it to build user profiles or for credit or lending decisions; and we don't use it to develop, improve, or train generalized AI or machine-learning models.</p>
 
@@ -109,6 +111,7 @@
   <ul>
     <li><b>Connection tokens:</b> Google's access and refresh tokens, your Google email, the calendars you selected, and your time zone are stored in our database (Turso), on our servers only. The website never sends your refresh token to your browser. If you connect Google directly in the Mac app instead, its tokens are stored on your Mac in a private file only your macOS user account can read.</li>
     <li><b>Imported Google Tasks:</b> the title, notes, due date, and Google task and list IDs are stored with your other Cadence content, like imported events.</li>
+    <li><b>Notes in Google Docs:</b> for each synced note we store the doc's ID and link, when it last changed, and what the note and the doc said the last few times they were synced, which is how edits made on both sides are combined. Text you write in the doc becomes part of the note and is stored with your other Cadence content. What a note can't show (images, tables, comments, and the like) isn't stored; at most Cadence remembers that the doc has it.</li>
     <li><b>Imported events:</b> the title, notes (taken from the event description, or its location), date, time, length, busy/free setting, event link, and Google event and calendar IDs are stored with your other Cadence content, in our database and on the devices you use Cadence on.</li>
     <li><b>Not stored:</b> free/busy times and the events Cadence only displays (without importing) are fetched when needed and not saved in our database.</li>
     <li><b>Change notifications:</b> to receive Google's “something changed” notifications, we store a random channel ID and token, the calendar ID, and when the subscription expires. The notifications themselves contain no event details.</li>
@@ -123,8 +126,9 @@
 
   <h3>3.6 Retention and deletion</h3>
   <ul>
-    <li><b>Disconnecting</b> (Settings › Google Calendar › Disconnect): we stop the change-notification subscriptions, ask Google to revoke Cadence's access, and immediately delete your Google tokens, email, and calendar choices from our database. Events already imported stay in your Cadence account as ordinary items until you delete them; you can delete any of them yourself.</li>
-    <li><b>Revoking from Google:</b> you can also remove Cadence at <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener">myaccount.google.com/permissions</a>. Cadence then can no longer access your calendar, and you can disconnect in Settings to delete the stored tokens.</li>
+    <li><b>Stopping notes in Google Docs</b> (Settings › Google Calendar › Notes in Google Docs › Stop syncing): Cadence stops reading and changing the docs. They stay in your Drive.</li>
+    <li><b>Disconnecting</b> (Settings › Google Calendar › Disconnect): we stop the change-notification subscriptions, ask Google to revoke Cadence's access, and immediately delete your Google tokens, email, and calendar choices from our database, along with the links between your notes and their Google Docs. The docs stay in your Drive, and your notes stay in Cadence. Events already imported stay in your Cadence account as ordinary items until you delete them; you can delete any of them yourself.</li>
+    <li><b>Revoking from Google:</b> you can also remove Cadence at <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener">myaccount.google.com/permissions</a>. Cadence then can no longer access your calendar or the docs it made, and you can disconnect in Settings to delete the stored tokens.</li>
     <li><b>Deleting your account</b> (Settings › Account & sync › Delete account) permanently deletes all of it, including imported events and Google tokens, from our database right away. Residual copies may remain in our database provider's backups for a limited period (typically no more than 30 days) until they're overwritten.</li>
     <li>You can ask us to delete your Google user data at any time by emailing <a href="mailto:cadencemain26@gmail.com">cadencemain26@gmail.com</a>; we'll do so within 30 days.</li>
   </ul>
@@ -140,7 +144,7 @@
     <tr><th>Provider</th><th>What for</th><th>Data involved</th></tr>
     <tr><td>Vercel</td><td>Hosting the website and server code</td><td>All requests pass through it; short-lived request logs</td></tr>
     <tr><td>Turso</td><td>Database</td><td>Your account, content, sessions, and connection tokens</td></tr>
-    <tr><td>Google</td><td>Google Calendar, if you connect it</td><td>The calendar requests described above</td></tr>
+    <tr><td>Google</td><td>Google Calendar and Google Tasks, if you connect them, and Google Docs, if you sync your notes with it</td><td>The requests described above, including the text of the notes you sync</td></tr>
     <tr><td>Calendly</td><td>Calendly, if you connect it</td><td>The meeting requests described above</td></tr>
     <tr><td>YouTube (Google)</td><td>The music player on the Focus page, if you open it</td><td>Your device connects to YouTube directly, so YouTube receives your IP address, your browser or device type, and which video is open</td></tr>
   </table></div>

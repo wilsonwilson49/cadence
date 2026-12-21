@@ -629,10 +629,12 @@ private struct MobileCardReview: View {
 
 struct NotesScreen: View {
     @EnvironmentObject private var store: Store
+    @EnvironmentObject private var docs: NoteDocs
     @State private var open: UUID?
     @State private var search = ""
     var body: some View {
         List {
+            NoteDocsProblem()
             ForEach(store.sortedNotes.filter { search.isEmpty || $0.title.localizedCaseInsensitiveContains(search) || $0.body.localizedCaseInsensitiveContains(search) }) { n in
                 Button { open = n.id } label: {
                     VStack(alignment: .leading, spacing: 2) {
@@ -648,7 +650,13 @@ struct NotesScreen: View {
         }
         .searchable(text: $search)
         .navigationTitle("Notes")
-        .toolbar { Button { let n = Note(); store.upsert(n); open = n.id } label: { Image(systemName: "square.and.pencil") } }
+        .toolbar {
+            ToolbarItemGroup(placement: .primaryAction) {
+                NoteDocsButton()
+                Button { let n = Note(); store.upsert(n); open = n.id } label: { Label("New note", systemImage: "square.and.pencil") }
+            }
+        }
+        .task { await docs.watch() }
         .navigationDestination(item: $open) { NoteScreen(id: $0) }
         .overlay { if store.notes.isEmpty { ContentUnavailableView("No notes yet", systemImage: "note.text") } }
     }
@@ -656,29 +664,32 @@ struct NotesScreen: View {
 
 struct NoteScreen: View {
     @EnvironmentObject private var store: Store
+    @EnvironmentObject private var docs: NoteDocs
     let id: UUID
     @State private var title = ""
-    @State private var text = ""
     @State private var loaded = false
+    @State private var focus = 0
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            TextField("Title", text: $title).font(.app(.title2).bold())
-                .onChange(of: title) { _, v in if loaded { save { $0.title = v } } }
-            TextEditor(text: $text)
-                .onChange(of: text) { _, v in if loaded { save { $0.body = v } } }
+        Group {
+            if let note = store.notes.first(where: { $0.id == id }) {
+                VStack(alignment: .leading, spacing: 8) {
+                    TextField("Title", text: $title).font(.app(.title2).bold())
+                        .onSubmit { focus += 1 }
+                        .onChange(of: title) { _, v in
+                            guard loaded, var n = store.notes.first(where: { $0.id == id }), n.title != v else { return }
+                            n.title = v
+                            store.upsert(n); docs.edited(id)
+                        }
+                        .onChange(of: note.title) { _, v in if v != title { title = v } }   // renamed on another device or in Google Docs
+                    NoteDocLine(note: note)
+                    NoteEditorView(note: note, focus: focus) { id, blocks, rev in store.writeNote(id, blocks, docRev: rev); docs.edited(id) }
+                }
+                .padding(.horizontal).padding(.top, 8)
+                .onAppear { if !loaded { title = note.title; loaded = true } }
+            } else { ContentUnavailableView("This note was deleted", systemImage: "note.text") }
         }
-        .padding()
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear {
-            if let n = store.notes.first(where: { $0.id == id }) { title = n.title; text = n.body }
-            loaded = true
-        }
-    }
-
-    private func save(_ change: (inout Note) -> Void) {
-        guard var n = store.notes.first(where: { $0.id == id }) else { return }
-        change(&n)
-        store.upsert(n)
+        .task { await docs.watch() }
     }
 }

@@ -909,8 +909,12 @@ table.rules tr.on td:first-child b { color: var(--accent); }
 .note-item.on { background: var(--accent-soft); }
 .note-item b .i { width: 11px; height: 11px; color: var(--orange); }
 .note-edit { flex: 1; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.note-body { flex: 1; width: 100%; border: 0; background: none; color: var(--text); font: inherit; font-size: 15px; line-height: 1.55; resize: none; outline: none; padding: 4px 0; }
-@media (max-width: 720px) { .notes-page { flex-direction: column; height: auto; } .note-list { width: 100%; max-height: 200px; } .note-body { min-height: 300px; } }
+.note-host { flex: 1; display: flex; min-height: 0; }
+.note-doc { display: flex; flex-wrap: wrap; gap: 2px 7px; margin-top: -4px; }
+.linkbtn { border: 0; background: none; padding: 0; font: inherit; color: var(--accent); cursor: pointer; }
+.linkbtn:hover { text-decoration: underline; }
+.notes-warn { margin-bottom: 14px; }
+@media (max-width: 720px) { .notes-page { flex-direction: column; height: auto; } .note-list { width: 100%; max-height: 200px; } .note-host { min-height: 340px; } }
 .mode-cards.two { grid-template-columns: repeat(2, 1fr); }
 .min-field { display: inline-flex; align-items: center; gap: 2px; }
 .min-field input { width: 56px; }

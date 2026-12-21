@@ -4,6 +4,8 @@ import * as G from './game.js';
 import { gameViews } from './gameview.js';
 import { NOISES, NoisePlayer, parseYouTube, embedURL } from './noise.js';
 import { store } from './store.js';
+import { createNoteEditor } from './noteeditor.js';
+import { noteBlocks, sameBlocks } from './richtext.js';
 import { Reminders, chime } from './reminders.js';
 import { ai, checkReflection, testKey, DEFAULT_MODEL } from './aicheck.js';
 
@@ -83,6 +85,11 @@ function readRoute() {
     history.replaceState(null, '', '/app/settings');
     store.refreshGoogle();
   }
+  const docs = params.get('docs');   // back from Google after "Sync with Google Docs"
+  if (docs) {
+    ui.docsFlash = docs === 'connected' ? null : docs === 'access_denied' ? 'Google Docs wasn’t connected.' : docs;
+    history.replaceState(null, '', '/app/notes');
+  }
   if (params.get('mode') === 'register') { ui.auth.mode = 'register'; history.replaceState(null, '', location.pathname); }
 }
 
@@ -113,6 +120,7 @@ function render() {
   const app = $('#app');
   if (!booted) return;
   if (pointerDown) { renderPending = true; return; }
+  if (noteEd && (!store.user || ui.route !== 'notes')) closeNoteEditor();
   if (!store.user) { app.innerHTML = authView(); if (!$('#musicDock').hidden) closeMusic(); noise.stop(); return; }
 
   const active = document.activeElement;
@@ -123,7 +131,8 @@ function render() {
 
   const routeChanged = ui.lastRoute !== ui.route;
   ui.lastRoute = ui.route;
-  app.innerHTML = `<div class="shell">${sidebar()}<main id="main" class="${routeChanged ? 'enter' : ''}">${view()}</main>${phoneNav()}</div>${moreSheet()}${installBar()}`;
+  putHTML(app, `<div class="shell">${sidebar()}<main id="main" class="${routeChanged ? 'enter' : ''}">${view()}</main>${phoneNav()}</div>${moreSheet()}${installBar()}`);
+  if (ui.route === 'notes') mountNoteEditor();
   updateSyncUI();
   animateRings();
 
@@ -140,6 +149,26 @@ function render() {
   if (ui.quickText) quickHint();
   if (ui.modal && ['checkin', 'detail'].includes(ui.modal.type) && !ui.modal.reflecting) renderModal();
   maybeOnboard();
+}
+
+/**
+ * Replaces an element's contents, except that an element marked data-keep that's in both the old and the new page stays
+ * exactly where it is (the note editor: taking it out of the page, even for a moment, would interrupt typing).
+ */
+function putHTML(el, html) {
+  const kept = el.querySelector('[data-keep]'), t = document.createElement('template');
+  t.innerHTML = html;
+  const to = kept && t.content.querySelector(`[data-keep="${CSS.escape(kept.dataset.keep)}"]`);
+  if (!to) { el.innerHTML = html; return; }
+  const swap = (a, b) => {   // a (on the page) and b (new) both hold the kept element
+    const x = [...a.children].find(c => c.contains(kept)), y = [...b.children].find(c => c.contains(to));
+    if (a !== el) { for (const { name } of [...a.attributes]) if (!b.hasAttribute(name)) a.removeAttribute(name); for (const { name, value } of b.attributes) if (a.getAttribute(name) !== value) a.setAttribute(name, value); }
+    for (const c of [...a.childNodes]) if (c !== x) c.remove();
+    const kids = [...b.childNodes], at = kids.indexOf(y);
+    x.before(...kids.slice(0, at)); x.after(...kids.slice(at + 1));
+    if (x !== kept) swap(x, y);
+  };
+  swap(el, t.content);
 }
 
 // Sidebar sections fold (click the heading) and can be hidden (Settings › Sidebar). Both stay on this device.
@@ -2101,6 +2130,8 @@ function settingsView() {
           <div class="srow">${g.tasks ? tog('syncGoogleTasks', 'Sync Google Tasks (they show up as tasks kept until done; checking one off completes it in Google)', s.syncGoogleTasks !== false)
             : `<div class="grow">Google Tasks<div class="small muted">Your Google connection is from before Cadence supported Google Tasks. Connect again to add it.</div></div>
               <a class="btn" href="/api/google/connect">${ic('sync')} Connect again</a>`}</div>
+          <div class="srow"><div class="grow">Notes in Google Docs<div class="small muted">${store.docs.on ? 'Every note has a Google Doc, and edits go both ways.' : 'Give every note a Google Doc that stays in step with it.'}</div></div>
+            <button class="btn" data-act="${store.docs.on ? 'docs-off' : 'docs-connect'}">${store.docs.on ? 'Stop syncing' : 'Turn on'}</button></div>
           <div class="srow"><span>Remind me before Google events</span>${sel('googleEventReminderMinutes', [[0, 'Off'], [5, '5 minutes'], [10, '10 minutes'], [15, '15 minutes'], [30, '30 minutes']], s.googleEventReminderMinutes)}</div>
           ${g.calendars.length ? `<div class="srow"><div class="grow">Calendars to show and check for busy times (this device)
             <div class="chans" style="margin-top:6px">${g.calendars.map(c => `<label class="check"><input type="checkbox" data-act-change="gcal" value="${esc(c.id)}"
@@ -4205,14 +4236,59 @@ function reviewView() {
 }
 
 // ---------- Notes ----------
+// The editor (noteeditor.js) stays on the page while everything around it is drawn again; see putHTML.
+let noteEd = null;   // { id, editor, docRev: the synced version of the note its text came from }
+function mountNoteEditor() {
+  const host = $('.note-host'), id = host?.dataset.keep.slice(5), n = id && store.notes.get(id);
+  if (noteEd && noteEd.id !== id) closeNoteEditor();
+  if (!n) return;
+  if (!noteEd || !host.contains(noteEd.editor.el)) {
+    const mine = noteEd = { id, docRev: n.docRev };
+    mine.editor = createNoteEditor(host, { blocks: noteBlocks(n), onChange: blocks => store.writeNote(id, blocks, mine.docRev) });
+    return;
+  }
+  // The note changed somewhere else (another device, or its Google Doc). What's being typed here is saved as an edit of
+  // the version it was typed in, and the server puts the two together.
+  const e = noteEd.editor;
+  if (e.dirty || e.composing) return;
+  noteEd.docRev = n.docRev;
+  if (!sameBlocks(e.blocks, noteBlocks(n))) e.setBlocks(noteBlocks(n));
+}
+function closeNoteEditor() { const e = noteEd; noteEd = null; e?.editor.destroy(); }
+addEventListener('pagehide', () => noteEd?.editor.flush());
+document.addEventListener('visibilitychange', () => { if (document.hidden) noteEd?.editor.flush(); else checkDocs(); });
+/** While Notes is open, look for edits made in Google Docs (or whether it was turned on somewhere else). */
+function checkDocs() {
+  if (ui.route !== 'notes' || document.hidden || !store.user || Date.now() - store.docsChecked < 25_000) return;
+  if (store.docs.on) store.syncDocs({ check: true }); else { store.docsChecked = Date.now(); store.refreshDocs(); }
+}
+setInterval(checkDocs, 15_000);
+
+/** Under a note's title: its Google Doc, and anything worth knowing about it. */
+function noteDocLine(n) {
+  const d = store.docs;
+  if (!d.on) return '';
+  const x = d.notes[n.id], btn = (act, label) => `<button class="linkbtn" data-act="${act}" data-id="${n.id}">${label}</button>`;
+  const parts = !x ? [(n.title || n.body || '').trim() ? 'Making a Google Doc…' : 'A Google Doc is made once you write something.']
+    : x.state === 'off' ? ['Kept in Cadence only.', btn('note-doc-on', 'Sync with Google Docs')]
+    : x.state === 'gone' ? ['Its Google Doc was deleted in Drive. The note is still here.', btn('note-doc-on', 'Make a new one')]
+    : [`<a href="${esc(x.url)}" target="_blank" rel="noopener">Open in Google Docs</a>`, x.error ? `<span class="orange">${esc(x.error)}</span>` : '', btn('note-doc-off', 'Keep in Cadence only'),
+      x.kept?.length ? `<span>Only shown in Google Docs: ${esc(x.kept.join(', '))}.</span>` : ''];
+  return `<div class="note-doc small muted">${parts.filter(Boolean).join('<span aria-hidden="true">·</span>')}</div>`;
+}
+
 function notesView() {
   const q = (ui.noteSearch || '').toLowerCase();
   const notes = store.sortedNotes.filter(n => !q || (n.title || '').toLowerCase().includes(q) || (n.body || '').toLowerCase().includes(q));
   let sel = ui.noteSel;
   if (!store.notes.get(sel)) sel = ui.noteSel = notes[0]?.id || null;
   const n = sel && store.notes.get(sel);
-  return `<div class="header"><div class="grow"><h1>Notes</h1><div class="sub">Notes sync to your Mac and iPhone.</div></div>
+  const d = store.docs;
+  return `<div class="header"><div class="grow"><h1>Notes</h1><div class="sub">Notes sync to your Mac and iPhone${d.on ? ` and to <a href="${esc(d.folder || 'https://drive.google.com/drive/')}" target="_blank" rel="noopener">Google Docs</a>` : ''}.</div></div>
+      ${d.configured && !d.on ? `<button class="btn" data-act="docs-connect">${ic('sync')} Sync with Google Docs</button>` : ''}
       <button class="btn primary" data-act="note-new">${ic('plus')} New note</button></div>
+    ${ui.docsFlash || d.lost || d.error ? `<div class="callout warn notes-warn"><span class="big">${ic('alert')}</span><div class="grow">${esc(ui.docsFlash || d.error || 'Google ended the connection, so notes aren’t syncing with Google Docs right now. Your notes are safe in Cadence.')}</div>
+      ${d.lost && !ui.docsFlash ? '<a class="btn" href="/api/google/connect?docs=1">Connect again</a>' : ui.docsFlash ? `<button class="btn ghost sm icon" data-act="docs-flash-x" title="Dismiss">${ic('x')}</button>` : ''}</div>` : ''}
     <div class="page notes-page"><div class="note-list"><input class="input" id="noteSearch" placeholder="Search" value="${esc(ui.noteSearch || '')}" data-bind="noteSearch">
         ${notes.map(x => `<button class="note-item ${x.id === sel ? 'on' : ''}" data-act="note-pick" data-id="${x.id}"><b class="ellipsis">${x.pinned ? ic('pin') + ' ' : ''}${esc(M.noteTitle(x))}</b>
           <span class="tiny muted ellipsis">${M.fmtDay(new Date(x.updatedAt || x.createdAt), { month: 'short', day: 'numeric' })} ${esc((x.body || '').replace(/\n/g, ' ').slice(0, 60))}</span></button>`).join('')
@@ -4220,7 +4296,7 @@ function notesView() {
       <div class="note-edit">${n ? `<div class="row"><input class="ptitle-input" id="noteTitle-${n.id}" placeholder="Title" value="${esc(n.title)}" data-note-field="title" data-id="${n.id}">
           <button class="btn ghost sm" data-act="note-pin" data-id="${n.id}">${ic('pin')} ${n.pinned ? 'Unpin' : 'Pin'}</button>
           <button class="btn ghost sm icon danger" data-act="note-delete" data-id="${n.id}" title="Delete">${ic('trash')}</button></div>
-        <textarea class="note-body" id="noteBody-${n.id}" data-note-field="body" data-id="${n.id}" placeholder="Write anything…">${esc(n.body)}</textarea>`
+        ${noteDocLine(n)}<div class="note-host" data-keep="note-${n.id}"></div>`
         : '<div class="muted" style="padding:40px;text-align:center">Pick a note, or make a new one.</div>'}</div></div>`;
 }
 
@@ -4473,6 +4549,14 @@ const actions = {
   },
   'card-delete': el => store.editCourse(el.dataset.course, c => { c.cards = c.cards.filter(k => k.id !== el.dataset.card); }),
   'note-new': () => { const n = store.upsertNote({ id: M.uuid(), title: '', body: '', createdAt: M.iso(new Date()) }); ui.noteSel = n.id; ui.noteSearch = ''; render(); setTimeout(() => document.getElementById(`noteTitle-${n.id}`)?.focus(), 0); },
+  'docs-connect': () => {
+    const d = store.docs, go = () => { if (d.granted) store.setDocs(true).catch(e => toast(e.message, { icon: 'alert' })); else location.href = '/api/google/connect?docs=1'; };
+    confirmThen('Sync notes with Google Docs?', 'Every note gets a Google Doc in a “Cadence Notes” folder in your Drive, and edits on either side show up on the other. You can keep single notes in Cadence only. Google asks you to let Cadence see and change the files it makes itself; it can’t open anything else in your Drive.', d.granted ? 'Turn on' : 'Continue to Google', go);
+  },
+  'docs-off': () => confirmThen('Stop syncing notes with Google Docs?', 'Your notes stay in Cadence and the docs stay in your Drive, but they no longer follow each other.', 'Stop syncing', () => store.setDocs(false).catch(e => toast(e.message, { icon: 'alert' }))),
+  'docs-flash-x': () => { ui.docsFlash = null; render(); },
+  'note-doc-on': el => store.setNoteDoc(el.dataset.id, true).catch(e => toast(e.message, { icon: 'alert' })),
+  'note-doc-off': el => { const id = el.dataset.id; store.setNoteDoc(id, false).then(() => toast('This note is no longer synced. Its doc is still in your Drive.', { undo: () => store.setNoteDoc(id, true) })).catch(e => toast(e.message, { icon: 'alert' })); },
   'note-pick': el => { ui.noteSel = el.dataset.id; render(); },
   'note-pin': el => { const n = store.notes.get(el.dataset.id); if (n) store.upsertNote({ ...n, pinned: !n.pinned }); },
   'note-delete': el => { const n = store.notes.get(el.dataset.id); if (!n) return; store.deleteNote(n.id); ui.noteSel = null; toast('Note deleted', { icon: 'trash', undo: () => store.upsertNote(n) }); },
@@ -4922,7 +5006,7 @@ const actions = {
   'calendly-disconnect': () => confirmThen('Disconnect Calendly?', 'Meetings already on your checklist stay; new ones won’t be imported.', 'Disconnect', () => store.disconnectCalendly()),
   'import-now': () => runImport({ manual: true }),
   'copy-text': el => { navigator.clipboard?.writeText(el.dataset.text); toast('Link copied', { icon: 'copy' }); },
-  'google-disconnect': () => confirmThen('Disconnect Google Calendar?', 'Cadence will stop showing your Google events on the web.', 'Disconnect', () => store.disconnectGoogle()),
+  'google-disconnect': () => confirmThen('Disconnect Google Calendar?', store.docs.on ? 'Cadence will stop showing your Google events, and notes will stop syncing with Google Docs. The docs stay in your Drive.' : 'Cadence will stop showing your Google events on the web.', 'Disconnect', () => store.disconnectGoogle()),
   'avail-day': el => {
     const w = Number(el.dataset.w), a = store.settings.availability;
     const days = a.weekdays.includes(w) ? a.weekdays.filter(x => x !== w) : [...a.weekdays, w].sort();
@@ -5442,8 +5526,7 @@ document.addEventListener('keydown', e => {
   // Notes: Return or Tab in the title goes to the body.
   if (e.target.dataset?.noteField === 'title' && (e.key === 'Enter' || (e.key === 'Tab' && !e.shiftKey))) {
     e.preventDefault();
-    const b = document.getElementById(`noteBody-${e.target.dataset.id}`);
-    if (b) { b.focus(); b.setSelectionRange(0, 0); }
+    if (noteEd?.id === e.target.dataset.id) noteEd.editor.focus('start');
     return;
   }
   // Flashcard review: space shows the answer, 1-4 grade it.

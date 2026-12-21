@@ -3,6 +3,8 @@
 // Run the dev server with GOOGLE_API_BASE=http://127.0.0.1:8140/calendar/v3 (launch config
 // "cadence-web-mockgoogle") and give a test user a fake google_tokens row. Production ignores it.
 import { createServer } from 'node:http';
+import { FakeGoogle } from './docs-mock.js';
+const drive = new FakeGoogle();   // Drive and Docs, for notes
 const day = n => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + n); return d; };
 const at = (n, h, m = 0) => { const d = day(n); d.setHours(h, m); return d.toISOString(); };
 const ymd = d => d.toISOString().slice(0, 10);
@@ -25,6 +27,11 @@ createServer(async (req, res) => {
   const send = j => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(j)); };
   let body = {};
   if (req.method === 'POST' || req.method === 'PATCH') { let raw = ''; for await (const c of req) raw += c; try { body = JSON.parse(raw || '{}'); } catch {} }
+  // Someone editing a doc in Google: POST /mock/type {"id": "mock2", "text": "…"} adds a line at the top.
+  if (url.pathname === '/mock/type') { drive.edit(body.id, d => d.insertText({ location: { index: 1 }, text: `${body.text}\n` })); return send({ ok: true }); }
+  if (url.pathname === '/mock/docs') return send([...drive.files.values()].map(f => ({ ...f, text: drive.docs.get(f.id)?.cells.map(c => c.c ?? '').join('') })));
+  const g = drive.handle(req.method, url.pathname, url.searchParams, body);
+  if (g) { console.log(req.method, url.pathname, g.status); res.writeHead(g.status, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify(g.json)); }
   if (url.pathname.startsWith('/tasks/v1')) {
     if (url.pathname.endsWith('/users/@me/lists')) return send({ items: [{ id: 'list1', title: 'My Tasks' }] });
     const one = url.pathname.match(/\/lists\/[^/]+\/tasks\/([^/]+)$/);

@@ -65,6 +65,8 @@ final class AppModel: ObservableObject {
     private(set) lazy var screenTime = ScreenTimeTracker(model: self)
     private(set) lazy var focus = FocusEngine(model: self)
     private(set) lazy var study = StudyEngine(model: self)
+    /// Notes in Google Docs.
+    private(set) lazy var docs = NoteDocs(sync: sync)
     private(set) lazy var nag = NagEngine(model: self)
     /// Full-screen walls (focus reflections, the screen-time decision, "what happened while you were away?").
     private(set) lazy var walls = Walls(model: self)
@@ -315,7 +317,7 @@ final class WindowManager: NSObject, NSWindowDelegate {
         return view.environmentObject(m).environmentObject(m.store).environmentObject(m.google)
             .environmentObject(m.engine).environmentObject(m.sync)
             .environmentObject(m.calendly).environmentObject(m.importer)
-            .environmentObject(m.focus).environmentObject(m.screenTime).environmentObject(m.study)
+            .environmentObject(m.focus).environmentObject(m.screenTime).environmentObject(m.study).environmentObject(m.docs)
             .tint(Theme.accent)
             .modifier(AppFontScope())
     }

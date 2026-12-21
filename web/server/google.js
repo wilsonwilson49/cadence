@@ -8,6 +8,11 @@ import { db } from './db.js';
 const CALENDAR_API = (!process.env.VERCEL && process.env.GOOGLE_API_BASE) || 'https://www.googleapis.com/calendar/v3';
 const TASKS_API = (!process.env.VERCEL && process.env.GOOGLE_API_BASE?.replace('/calendar/v3', '/tasks/v1')) || 'https://tasks.googleapis.com/tasks/v1';
 const TASKS_SCOPE = 'https://www.googleapis.com/auth/tasks';
+// Notes ↔ Google Docs. drive.file only reaches files Cadence itself made. It's asked for separately, when you turn that on.
+export const DOCS_SCOPE = 'https://www.googleapis.com/auth/drive.file';
+const mock = !process.env.VERCEL && process.env.GOOGLE_API_BASE?.replace('/calendar/v3', '');
+export const DRIVE_API = mock ? `${mock}/drive/v3` : 'https://www.googleapis.com/drive/v3';
+export const DOCS_API = mock ? `${mock}/docs/v1` : 'https://docs.googleapis.com/v1';
 
 const SCOPES = [
   'https://www.googleapis.com/auth/calendar.readonly',
@@ -19,15 +24,18 @@ const SCOPES = [
 export const googleConfigured = () => Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
 const redirectUri = origin => `${process.env.PUBLIC_URL || origin}/api/google/callback`;
 
-export async function authUrl(userId, origin) {
-  const state = randomBytes(16).toString('base64url');
+/** `docs`: to turn on notes in Google Docs. If Google is connected already, that's the only thing asked for. */
+export async function authUrl(userId, origin, { docs = false } = {}) {
+  const state = randomBytes(16).toString('base64url') + (docs ? '.docs' : '');
+  const had = docs ? (await db.execute({ sql: 'SELECT email FROM google_tokens WHERE user_id = ?', args: [userId] })).rows[0] : null;
   await db.execute({ sql: 'DELETE FROM oauth_states WHERE created_at < ?', args: [Date.now() - 10 * 60_000] });
   await db.execute({ sql: 'INSERT INTO oauth_states (state, user_id, created_at) VALUES (?, ?, ?)', args: [state, userId, Date.now()] });
   const p = new URLSearchParams({
     client_id: process.env.GOOGLE_CLIENT_ID,
     redirect_uri: redirectUri(origin),
     response_type: 'code',
-    scope: SCOPES,
+    scope: had ? `email ${DOCS_SCOPE}` : docs ? `${SCOPES} ${DOCS_SCOPE}` : SCOPES,
+    ...(had?.email ? { login_hint: had.email } : {}),
     access_type: 'offline',
     include_granted_scopes: 'true',
     prompt: 'consent',
@@ -53,7 +61,7 @@ export async function handleCallback(params, origin) {
   await db.execute({ sql: 'DELETE FROM oauth_states WHERE state = ?', args: [state] });
   const row = r.rows[0];
   if (!row || Date.now() - Number(row.created_at) > 10 * 60_000) throw new Error('Sign-in expired. Try again.');
-  const pending = { userId: row.user_id };
+  const pending = { userId: row.user_id }, docs = state.endsWith('.docs');
   if (params.get('error')) throw new Error(params.get('error'));
   const tok = await postForm('https://oauth2.googleapis.com/token', {
     client_id: process.env.GOOGLE_CLIENT_ID,
@@ -68,22 +76,29 @@ export async function handleCallback(params, origin) {
     const info = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', { headers: { Authorization: `Bearer ${tok.access_token}` } });
     email = (await info.json()).email ?? null;
   } catch { /* optional */ }
+  if (docs) {
+    if (!tok.scope?.includes(DOCS_SCOPE)) throw new Error('The box for Google Drive wasn’t ticked, so notes stay in Cadence only.');
+    const had = (await db.execute({ sql: 'SELECT email FROM google_tokens WHERE user_id = ?', args: [pending.userId] })).rows[0];
+    if (had?.email && email && had.email !== email) throw new Error(`Cadence is connected to ${had.email}, but you picked ${email}. Pick the same account, or disconnect the other one in Settings first.`);
+  }
   await db.execute({
     sql: `INSERT INTO google_tokens (user_id, refresh_token, access_token, expires_at, email, scopes) VALUES (?, ?, ?, ?, ?, ?)
           ON CONFLICT (user_id) DO UPDATE SET refresh_token = excluded.refresh_token,
             access_token = excluded.access_token, expires_at = excluded.expires_at, email = excluded.email, scopes = excluded.scopes`,
     args: [pending.userId, tok.refresh_token, tok.access_token, Date.now() + (tok.expires_in ?? 3600) * 1000, email, tok.scope ?? null],
   });
+  return { userId: pending.userId, docs, email };
 }
 
 export async function status(userId) {
   const r = await db.execute({ sql: 'SELECT email, scopes FROM google_tokens WHERE user_id = ?', args: [userId] });
   const row = r.rows[0];
   // Connections made before Google Tasks support don't include it; connecting again adds it.
-  return { configured: googleConfigured(), connected: Boolean(row), email: row?.email ?? null, tasks: Boolean(row?.scopes?.includes(TASKS_SCOPE)) };
+  return { configured: googleConfigured(), connected: Boolean(row), email: row?.email ?? null, tasks: Boolean(row?.scopes?.includes(TASKS_SCOPE)), docs: Boolean(row?.scopes?.includes(DOCS_SCOPE)) };
 }
 
-export async function disconnect(userId) {
+/** `expired`: Google ended the connection by itself, so connecting again carries on with the same docs. */
+export async function disconnect(userId, { expired = false } = {}) {
   await stopChannels(userId).catch(() => {});
   const r = await db.execute({ sql: 'SELECT refresh_token FROM google_tokens WHERE user_id = ?', args: [userId] });
   if (r.rows[0]) {
@@ -94,6 +109,11 @@ export async function disconnect(userId) {
     }).catch(() => {});
   }
   await db.execute({ sql: 'DELETE FROM google_tokens WHERE user_id = ?', args: [userId] });
+  if (!expired) {
+    await db.execute({ sql: "DELETE FROM note_docs WHERE user_id = ? AND state <> 'off'", args: [userId] });
+    await db.execute({ sql: 'UPDATE note_docs SET doc_id = NULL, url = NULL, title = NULL, kept = NULL, bases = NULL, last = NULL, shown = NULL WHERE user_id = ?', args: [userId] });
+    await db.execute({ sql: 'DELETE FROM google_docs WHERE user_id = ?', args: [userId] });
+  }
 }
 
 async function accessToken(userId) {
@@ -114,7 +134,7 @@ async function accessToken(userId) {
     });
     return tok.access_token;
   } catch (e) {
-    if (e.status === 400 || e.status === 401) await disconnect(userId);
+    if (e.status === 400 || e.status === 401) await disconnect(userId, { expired: true });
     throw Object.assign(new Error('Google access was revoked. Connect again in Settings.'), { status: 409 });
   }
 }
@@ -131,6 +151,27 @@ async function api(userId, method, path, { query, body, base = CALENDAR_API } = 
   const json = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(json.error?.message || `Google returned ${r.status}`), { status: 502 });
   return json;
+}
+
+/** A Drive or Docs request. Errors carry Google's own status (`google`) and reason, because what to do differs. */
+export async function call(userId, method, url, { query, body } = {}, again = true) {
+  const token = await accessToken(userId), u = new URL(url);
+  for (const [k, v] of Object.entries(query ?? {})) if (v != null) u.searchParams.set(k, v);
+  const r = await fetch(u, {
+    method, signal: AbortSignal.timeout(20_000),
+    headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const json = await r.json().catch(() => ({}));
+  if (r.ok) return json;
+  if (r.status === 401 && again) {   // a token that stopped working early: get a new one, once
+    await db.execute({ sql: 'UPDATE google_tokens SET access_token = NULL WHERE user_id = ?', args: [userId] });
+    return call(userId, method, url, { query, body }, false);
+  }
+  const e = json.error ?? {};
+  throw Object.assign(new Error(e.message || `Google returned ${r.status}`), {
+    status: 502, google: r.status, reason: e.details?.find(d => d.reason)?.reason || e.errors?.[0]?.reason || e.status || '',
+  });
 }
 
 const enc = encodeURIComponent;

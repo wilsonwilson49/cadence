@@ -437,6 +437,13 @@ final class Store: ObservableObject {
     }
     var dueCardCount: Int { activeCourses.reduce(0) { $0 + $1.dueCards().count } }
     func upsert(_ n: Note) { if let i = notes.firstIndex(where: { $0.id == n.id }) { notes[i] = n } else { notes.append(n) } }
+    /// Formatted text from the note editor. `docRev`: the synced version of the note it was typed in.
+    func writeNote(_ id: UUID, _ blocks: [RichBlock], docRev: String?) {
+        guard let i = notes.firstIndex(where: { $0.id == id }) else { return }
+        var n = notes[i]
+        n.rich = blocks; n.body = blocks.plainText; n.docRev = docRev
+        if n != notes[i] { notes[i] = n }
+    }
     func deleteNote(_ id: UUID) { notes.removeAll { $0.id == id } }
     func upsert(_ r: CustomReminder) { if let i = customReminders.firstIndex(where: { $0.id == r.id }) { customReminders[i] = r } else { customReminders.append(r) } }
     func deleteCustomReminder(_ id: UUID) { customReminders.removeAll { $0.id == id } }

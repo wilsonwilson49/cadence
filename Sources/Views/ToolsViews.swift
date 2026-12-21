@@ -195,19 +195,22 @@ struct CardReview: View {
 
 // MARK: - Notes
 
-/// Plain notes that sync: class notes, ideas, anything that isn't a task.
+/// Notes that sync, with formatting: class notes, ideas, anything that isn't a task.
 struct NotesView: View {
     @EnvironmentObject private var store: Store
+    @EnvironmentObject private var docs: NoteDocs
     @State private var selected: UUID?
     @State private var search = ""
 
     var body: some View {
         let notes = store.sortedNotes.filter { search.isEmpty || $0.title.localizedCaseInsensitiveContains(search) || $0.body.localizedCaseInsensitiveContains(search) }
         VStack(spacing: 0) {
-            ScreenHeader(title: "Notes", subtitle: "Notes sync to your iPhone and the web.") {
+            ScreenHeader(title: "Notes", subtitle: docs.on ? "Notes sync to your iPhone, the web and Google Docs." : "Notes sync to your iPhone and the web.") {
+                NoteDocsButton()
                 Button { newNote() } label: { Label("New Note", systemImage: "square.and.pencil") }
                     .keyboardShortcut("n", modifiers: [.command, .option])
             }
+            NoteDocsProblem().frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.bottom, 6)
             HStack(spacing: 0) {
                 VStack(spacing: 0) {
                     TextField("Search", text: $search).textFieldStyle(.roundedBorder).padding(10)
@@ -245,6 +248,7 @@ struct NotesView: View {
             }
         }
         .onAppear { if selected == nil { selected = notes.first?.id } }
+        .task { await docs.watch() }
     }
 
     private func newNote() {
@@ -257,26 +261,25 @@ struct NotesView: View {
 
 private struct NoteEditor: View {
     @EnvironmentObject private var store: Store
+    @EnvironmentObject private var docs: NoteDocs
     let note: Note
     @State private var title = ""
-    @State private var text = ""
+    @State private var focus = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             TextField("Title", text: $title).textFieldStyle(.plain).font(.app(.title2).bold())
-                .onChange(of: title) { _, v in save { $0.title = v } }
-            TextEditor(text: $text)
-                .font(.app(.body))
-                .scrollContentBackground(.hidden)
-                .onChange(of: text) { _, v in save { $0.body = v } }
+                .onSubmit { focus += 1 }
+                .onChange(of: title) { _, v in
+                    guard var n = store.notes.first(where: { $0.id == note.id }), n.title != v else { return }
+                    n.title = v
+                    store.upsert(n); docs.edited(n.id)
+                }
+                .onChange(of: note.title) { _, v in if v != title { title = v } }   // renamed on another device or in Google Docs
+            NoteDocLine(note: note)
+            NoteEditorView(note: note, focus: focus) { id, blocks, rev in store.writeNote(id, blocks, docRev: rev); docs.edited(id) }
         }
         .padding(18)
-        .onAppear { title = note.title; text = note.body }
-    }
-
-    private func save(_ change: (inout Note) -> Void) {
-        guard var n = store.notes.first(where: { $0.id == note.id }) else { return }
-        change(&n)
-        store.upsert(n)
+        .onAppear { title = note.title }
     }
 }

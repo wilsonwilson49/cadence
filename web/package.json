@@ -4,7 +4,7 @@
   "description": "Cadence web app + sync API (Vercel + Turso)",
   "scripts": {
     "dev": "node server/dev.js",
-    "test": "node test/run.js"
+    "test": "node ../scripts/embed-note-editor.mjs --check && node test/run.js && node test/notes.js"
   },
   "type": "module",
   "dependencies": {

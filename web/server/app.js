@@ -4,6 +4,7 @@ import { ready, sync, usingTurso } from './db.js';
 import * as auth from './auth.js';
 import * as google from './google.js';
 import * as calendly from './calendly.js';
+import * as notedocs from './notedocs.js';
 import { importGoogle } from './importer.js';
 import { db } from './db.js';
 
@@ -140,21 +141,41 @@ async function route(req, res, url) {
   if (p === '/api/google/connect' && m === 'GET') {
     const user = await requireUser(req);
     if (!google.googleConfigured()) throw new HttpError(501, 'Google is not configured on this server.');
-    res.writeHead(302, { Location: await google.authUrl(user.id, originOf(req)) });
+    res.writeHead(302, { Location: await google.authUrl(user.id, originOf(req), { docs: url.searchParams.get('docs') === '1' }) });
     return res.end();
   }
   if (p === '/api/google/callback' && m === 'GET') {
+    const forDocs = (url.searchParams.get('state') || '').endsWith('.docs');
     try {
-      await google.handleCallback(url.searchParams, originOf(req));
-      res.writeHead(302, { Location: '/app/settings?google=connected' });
+      const { userId, docs } = await google.handleCallback(url.searchParams, originOf(req));
+      if (docs) await notedocs.setEnabled(userId, true);
+      res.writeHead(302, { Location: docs ? '/app/notes?docs=connected' : '/app/settings?google=connected' });
     } catch (e) {
-      res.writeHead(302, { Location: `/app/settings?google=${encodeURIComponent(e.message)}` });
+      res.writeHead(302, { Location: `${forDocs ? '/app/notes?docs=' : '/app/settings?google='}${encodeURIComponent(e.message)}` });
     }
     return res.end();
   }
   if (p === '/api/google/disconnect' && m === 'POST') {
     await google.disconnect((await requireUser(req)).id);
     return send(res, 200, { ok: true });
+  }
+  // --- Notes in Google Docs ---
+  if (p === '/api/google/docs' && m === 'GET') return send(res, 200, await notedocs.status((await requireUser(req)).id));
+  if (p === '/api/google/docs' && m === 'POST') {
+    const user = await requireUser(req);
+    await notedocs.setEnabled(user.id, Boolean((await readJson(req)).on));
+    return send(res, 200, await notedocs.status(user.id));
+  }
+  if (p === '/api/google/docs/note' && m === 'POST') {
+    const user = await requireUser(req);
+    const { id, on } = await readJson(req);
+    await notedocs.setNote(user.id, id, Boolean(on));
+    return send(res, 200, await notedocs.status(user.id));
+  }
+  if (p === '/api/google/docs/sync' && m === 'POST') {
+    const user = await requireUser(req);
+    const { ids, check } = await readJson(req);
+    return send(res, 200, await notedocs.sync(user.id, { ids: Array.isArray(ids) ? ids : [], check: Boolean(check) }));
   }
   if (p === '/api/google/calendars' && m === 'GET') return send(res, 200, await google.calendars((await requireUser(req)).id));
   if (p === '/api/google/events' && m === 'GET') {
@@ -248,6 +269,8 @@ async function route(req, res, url) {
       screenTime: of('screen'),
       projects: of('project'),
       lists: of('list'),
+      notes: of('note'),
+      googleDocs: (await db.execute({ sql: 'SELECT note_id, state, url FROM note_docs WHERE user_id = ?', args: [user.id] })).rows.map(r => ({ note: r.note_id, state: r.state, url: r.url })),
       connections: {
         google: g ? { email: g.email, timeZone: g.time_zone, calendars: JSON.parse(g.calendar_ids || '[]') } : null,
         calendly: c.connected ? { name: c.name, schedulingUrl: c.schedulingUrl } : null,
@@ -264,6 +287,8 @@ async function route(req, res, url) {
     await calendly.disconnect(user.id).catch(() => {});
     await db.batch([
       { sql: 'DELETE FROM google_channels WHERE user_id = ?', args: [user.id] },
+      { sql: 'DELETE FROM note_docs WHERE user_id = ?', args: [user.id] },
+      { sql: 'DELETE FROM google_docs WHERE user_id = ?', args: [user.id] },
       { sql: 'DELETE FROM google_tokens WHERE user_id = ?', args: [user.id] },
       { sql: 'DELETE FROM oauth_states WHERE user_id = ?', args: [user.id] },
       { sql: 'DELETE FROM records WHERE user_id = ?', args: [user.id] },

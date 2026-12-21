@@ -2,6 +2,7 @@
 // Edits apply locally at once, are queued, and pushed; the server answers with everything
 // that changed since our cursor. Conflicts resolve last-writer-wins per record.
 import * as M from './model.js';
+import { cleanBlocks, textOf } from './richtext.js';
 
 async function api(path, { method = 'GET', body } = {}) {
   const r = await fetch(path, {
@@ -39,6 +40,7 @@ class Store {
   cursor = 0;
   syncState = { status: 'idle', lastSynced: null, error: null };
   google = { configured: false, connected: false, email: null, calendars: [], events: new Map(), months: new Set(), loading: new Set() };
+  docs = { on: false, notes: {} };   // notes in Google Docs (server/notedocs.js)
   #listeners = new Set();
   #syncListeners = new Set();
   syncing = false;
@@ -68,6 +70,7 @@ class Store {
       this.emit();
       await this.sync();
       this.refreshGoogle();
+      this.refreshDocs();
       this.refreshCalendly();
     } catch (e) {
       if (e.status !== 401) this.syncState = { ...this.syncState, status: 'offline', error: e.message };
@@ -89,6 +92,7 @@ class Store {
     this.emit();
     await this.sync();
     this.refreshGoogle();
+    this.refreshDocs();
     this.refreshCalendly();
   }
 
@@ -115,6 +119,8 @@ class Store {
     this.courses = new Map(); this.studyLogs = new Map(); this.notes = new Map(); this.customReminders = new Map(); this.lists = new Map();
     this.settings = structuredClone(M.DEFAULT_SETTINGS); this.cursor = 0;
     this.google = { configured: false, connected: false, email: null, calendars: [], events: new Map(), months: new Set(), loading: new Set() };
+    this.docs = { on: false, notes: {} };
+    clearTimeout(this.#docsTimer); this.#docsIds.clear(); this.#docsCheck = false;
   }
 
   // ---------- local cache (fast start + offline edits survive reloads) ----------
@@ -247,7 +253,14 @@ class Store {
     return n;
   }
   get dueCardCount() { return this.activeCourses.reduce((n, c) => n + M.dueCards(c).length, 0); }
-  upsertNote(n) { return this.#put('note', this.notes, n); }
+  upsertNote(n) { const saved = this.#put('note', this.notes, n); this.#docsSoon(n.id); return saved; }
+  /** Formatted text from the editor. `docRev`: which synced version it was typed in (server/notedocs.js needs to know). */
+  writeNote(id, blocks, docRev) {
+    const n = this.notes.get(id);
+    if (!n) return;
+    const { docRev: _, ...rest } = n, rich = cleanBlocks(blocks);
+    this.upsertNote({ ...rest, body: textOf(rich), rich, ...(docRev ? { docRev } : {}) });
+  }
   deleteNote(id) { this.notes.delete(id); this.#queue('note', id, null, true); }
   upsertCustomReminder(r) { return this.#put('reminder', this.customReminders, r); }
   editCustomReminder(id, fn) { const cur = this.customReminders.get(id); if (!cur) return; const copy = structuredClone(cur); this.upsertCustomReminder(fn(copy) || copy); }
@@ -751,7 +764,53 @@ class Store {
   /** Re-fetch the months already shown so edits in Google appear on the calendars too. */
   refreshGoogleView() { this.google.months.clear(); this.ensureGoogle(M.addDays(new Date(), -40), M.addDays(new Date(), 75)); }
 
-  disconnectGoogle = () => api('/api/google/disconnect', { method: 'POST', body: {} }).then(() => this.refreshGoogle());
+  disconnectGoogle = () => api('/api/google/disconnect', { method: 'POST', body: {} }).then(() => { this.refreshDocs(); return this.refreshGoogle(); });
+
+  // ---------- notes in Google Docs (the server does the syncing; this asks for it) ----------
+  #docsIds = new Set();   // notes edited since the last request
+  #docsCheck = false;     // also look for docs edited in Google
+  #docsRun = null;
+  #docsTimer = null;
+  #docsFirst = 0;
+  #docsHold = 0;          // Google asked us to wait until then
+  docsChecked = 0;
+  #setDocs(d) { const same = JSON.stringify(d) === JSON.stringify(this.docs); this.docs = d; if (!same) this.emit(); }
+  async refreshDocs() { try { this.#setDocs(await api('/api/google/docs')); if (this.docs.on) this.syncDocs({ check: true }); } catch { /* not critical */ } }
+  async setDocs(on) { this.#setDocs(await api('/api/google/docs', { method: 'POST', body: { on } })); if (this.docs.on) this.syncDocs({ check: true }); }
+  async setNoteDoc(id, on) { this.#setDocs(await api('/api/google/docs/note', { method: 'POST', body: { id, on } })); if (on) this.syncDocs({ ids: [id] }); }
+  /** A few seconds after an edit (or every 12 seconds while you keep typing). */
+  #docsSoon(id) {
+    if (!this.docs.on) return;
+    this.#docsIds.add(id);
+    this.#docsFirst ||= Date.now();
+    clearTimeout(this.#docsTimer);
+    this.#docsTimer = setTimeout(() => { this.#docsFirst = 0; this.syncDocs(); }, Math.min(3000, Math.max(0, this.#docsFirst + 12_000 - Date.now())));
+  }
+  syncDocs({ ids = [], check = false } = {}) {
+    if (!this.docs.on || !this.user) return this.#docsRun;
+    for (const id of ids) this.#docsIds.add(id);
+    this.#docsCheck ||= check;
+    if (check) this.docsChecked = Date.now();
+    this.#docsRun ??= this.#docsLoop().catch(() => {}).finally(() => { this.#docsRun = null; });
+    return this.#docsRun;
+  }
+  async #docsLoop() {
+    for (let busy = 0; (this.#docsIds.size || this.#docsCheck) && this.docs.on && Date.now() > this.#docsHold;) {
+      const ids = [...this.#docsIds], check = this.#docsCheck;
+      const again = () => { for (const id of ids) this.#docsIds.add(id); this.#docsCheck ||= check; };
+      this.#docsIds.clear(); this.#docsCheck = false;
+      let r;
+      try {
+        if (this.pending.size) await this.sync();   // our edits first
+        r = await api('/api/google/docs/sync', { method: 'POST', body: { ids, check } });
+        this.#setDocs({ ...r, more: undefined, busy: undefined, wait: undefined });
+      } catch { again(); this.#docsHold = Date.now() + 20_000; return; }
+      if (r.wait) { again(); this.#docsHold = Date.now() + r.wait * 1000; return; }
+      if (r.busy) { again(); if (++busy > 8) return; await new Promise(ok => setTimeout(ok, 2500)); continue; }
+      if (r.more) this.#docsCheck = true;
+      await this.sync();   // what came from Google
+    }
+  }
   // Google Tasks (needs the connection to include Tasks: google.tasks)
   googleTasks = () => api('/api/google/tasks');
   createGoogleTask = t => api('/api/google/tasks/create', { method: 'POST', body: t });

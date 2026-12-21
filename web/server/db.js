@@ -4,6 +4,7 @@ import { createClient } from '@libsql/client';
 import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { cleanBlocks, reformat } from '../public/js/richtext.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -80,6 +81,25 @@ async function migrate() {
        channel_id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
        calendar_id TEXT NOT NULL, resource_id TEXT, token TEXT NOT NULL, expiration INTEGER NOT NULL
      )`,
+    // Notes ↔ Google Docs (notedocs.js): one row per person who turned it on, and one per note.
+    `CREATE TABLE IF NOT EXISTS google_docs (
+       user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+       enabled INTEGER NOT NULL DEFAULT 0, email TEXT, folder_id TEXT,
+       busy_until INTEGER NOT NULL DEFAULT 0,   -- one sync at a time
+       error TEXT
+     )`,
+    `CREATE TABLE IF NOT EXISTS note_docs (
+       user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+       note_id TEXT NOT NULL,
+       state TEXT NOT NULL,                     -- 'on' | 'off' (kept in Cadence only) | 'gone' (the doc was deleted in Drive)
+       doc_id TEXT, url TEXT,
+       note_version INTEGER NOT NULL DEFAULT 0, -- records.version already in the doc
+       doc_modified TEXT,                       -- Drive's modifiedTime already in the note
+       title TEXT, last TEXT, shown TEXT, bases TEXT, -- what both sides said after the last sync (see notedocs.js)
+       kept TEXT,                               -- what the doc has that the note can't show
+       error TEXT, retry_at INTEGER NOT NULL DEFAULT 0, synced_at INTEGER,
+       PRIMARY KEY (user_id, note_id)
+     )`,
   ]) { await db.execute(sql).catch(() => {}); }
 }
 
@@ -91,6 +111,37 @@ const KINDS = new Set(['task', 'reflection', 'settings', 'focus', 'screen', 'pro
  * Applies a batch of client changes (last-writer-wins on updatedAt) and returns
  * everything that changed after `since`, plus the new cursor.
  */
+/** Formatted notes are bigger than their text; this is about 100 pages. */
+const MAX_NOTE = 1_000_000;
+
+/** An app from before notes had formatting sends only the plain text: the lines it left alone keep their formatting. */
+function keepFormatting(note, saved) {
+  if (!note || Array.isArray(note.rich) || !saved) return note;
+  const was = JSON.parse(saved);
+  if (!Array.isArray(was?.rich)) return note;
+  if ((note.body || '') === (was.body || '')) return { ...note, rich: was.rich, ...(was.docRev ? { docRev: was.docRev } : {}) };
+  return { ...note, rich: reformat(note.body || '', cleanBlocks(was.rich)) };
+}
+
+/** Saves the server's own change to a record, unless it changed since `version`. Returns the new version, or null. */
+export async function replaceRecord(userId, kind, id, version, data, updatedAt) {
+  const tx = await db.transaction('write');
+  try {
+    const cur = (await tx.execute({ sql: 'SELECT version, deleted FROM records WHERE user_id = ? AND kind = ? AND id = ?', args: [userId, kind, id] })).rows[0];
+    if (!cur || cur.deleted || Number(cur.version) !== version) { await tx.rollback(); return null; }
+    const seq = Number((await tx.execute({ sql: 'SELECT seq FROM users WHERE id = ?', args: [userId] })).rows[0].seq) + 1;
+    await tx.execute({ sql: 'UPDATE records SET data = ?, updated_at = ?, version = ? WHERE user_id = ? AND kind = ? AND id = ?', args: [JSON.stringify(data), updatedAt, seq, userId, kind, id] });
+    await tx.execute({ sql: 'UPDATE users SET seq = ? WHERE id = ?', args: [seq, userId] });
+    await tx.commit();
+    return seq;
+  } catch (e) {
+    await tx.rollback().catch(() => {});
+    throw e;
+  } finally {
+    tx.close();
+  }
+}
+
 export async function sync(userId, since, changes) {
   const tx = await db.transaction('write');
   try {
@@ -100,13 +151,14 @@ export async function sync(userId, since, changes) {
       if (!KINDS.has(c.kind) || typeof c.id !== 'string' || !c.id || c.id.length > 100) continue;
       const id = c.kind === 'settings' ? 'main' : c.id.toUpperCase();
       const updatedAt = Math.floor(Number(c.updatedAt) || 0);
-      const data = c.deleted ? null : JSON.stringify(c.data ?? null);
-      if (data && data.length > 200_000) continue;
       const cur = await tx.execute({
-        sql: 'SELECT updated_at FROM records WHERE user_id = ? AND kind = ? AND id = ?',
+        sql: `SELECT updated_at${c.kind === 'note' ? ', data' : ''} FROM records WHERE user_id = ? AND kind = ? AND id = ?`,
         args: [userId, c.kind, id],
       });
       if (cur.rows.length && Number(cur.rows[0].updated_at) > updatedAt) continue; // server copy is newer
+      const value = c.kind === 'note' && !c.deleted ? keepFormatting(c.data, cur.rows[0]?.data) : c.data;
+      const data = c.deleted ? null : JSON.stringify(value ?? null);
+      if (data && data.length > (c.kind === 'note' ? MAX_NOTE : 200_000)) continue;
       seq += 1;
       await tx.execute({
         sql: `INSERT INTO records (user_id, kind, id, data, updated_at, deleted, version)
