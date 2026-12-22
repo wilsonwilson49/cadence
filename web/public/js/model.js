@@ -1226,7 +1226,7 @@ export const DEFAULT_SETTINGS = {
 
 export const CHANNELS = [
   ['notification', 'Notification', 'Browser / system notification'],
-  ['banner', 'On-screen banner', 'A Cadence banner that stays until dismissed'],
+  ['banner', 'On-screen banner', 'An Ostinary banner that stays until dismissed'],
   ['sound', 'Sound', 'Play a chime'],
   ['checkIn', 'Checklist window', 'Pop open the daily checklist'],
 ];
@@ -1585,7 +1585,7 @@ export function projectMapLayout(p, collapsed = new Set()) {
 export const STUDY_MODES = {
   timed: { title: 'Timed', icon: 'timer', blurb: 'Study and break periods on a clock, for as many rounds as you choose.' },
   dynamic: { title: 'Intervals', icon: 'study', blurb: 'Run a preset of intervals, such as the class period, 25 minutes on and 5 off, or your own. Every length can be changed.' },
-  offline: { title: 'No computer', icon: 'book', blurb: 'Put the computer away and study on paper. Cadence keeps the time and records it if you use the computer during the session.' },
+  offline: { title: 'No computer', icon: 'book', blurb: 'Put the computer away and study on paper. Ostinary keeps the time and records it if you use the computer during the session.' },
 };
 export const PHASES = ['reading', 'learning', 'understanding', 'testing'];
 export const PHASE_INFO = {
@@ -1773,14 +1773,14 @@ export function nagDefaults(s, t = {}) {
 // them afterwards makes it "Custom". Same modes, wording and questions as Pressure.swift.
 export const PRESSURE_MODES = [
   { id: 'light', title: 'Light', level: 0,
-    who: 'For people who rarely put things off and want Cadence to stay quiet.',
+    who: 'For people who rarely put things off and want Ostinary to stay quiet.',
     does: ['Task reminders come once, as a notification.', 'There is no checklist reminder while you use your computer.',
-      'A check-in opens when Cadence starts, only if something is left.', 'New tasks remind you once and then leave it to you.'],
+      'A check-in opens when Ostinary starts, only if something is left.', 'New tasks remind you once and then leave it to you.'],
     preset: { nudgeEnabled: false, nudgeIntervalMinutes: 60, nudgeChannels: ['notification'], nudgeOnlyWhenIncomplete: true,
       checkInOnLaunch: true, checkInOnWake: false, checkInOnUnlock: false, checkInOnlyWhenIncomplete: true, checkInChannels: ['checkIn'],
       defaultChannels: ['notification'], defaultNag: 'normal', defaultNagEvery: 10, blockDuringFocus: false } },
   { id: 'steady', title: 'Steady', level: 1,
-    who: 'For people who sometimes put things off. These are Cadence’s usual settings.',
+    who: 'For people who sometimes put things off. These are Ostinary’s usual settings.',
     does: ['Task reminders come as a notification and an on-screen banner.', 'A checklist reminder comes every 30 minutes while something is left.',
       'A check-in opens when you start, wake or unlock your computer.', 'New tasks remind you once and then leave it to you.'],
     preset: { nudgeEnabled: true, nudgeIntervalMinutes: 30, nudgeChannels: ['notification', 'banner'], nudgeOnlyWhenIncomplete: true,

@@ -1,7 +1,7 @@
 {
   "id": "/app",
-  "name": "Cadence",
-  "short_name": "Cadence",
+  "name": "Ostinary",
+  "short_name": "Ostinary",
   "description": "Your checklist, calendars, focus sessions and reflections.",
   "start_url": "/app",
   "scope": "/",

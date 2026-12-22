@@ -189,7 +189,7 @@ function sidebar() {
     return `${head}<a class="nav-item ${ui.route === id ? 'on' : ''}" href="${id === 'home' ? '/app' : `/app/${id}`}" title="${label}${SHORTCUT_FOR[id] ? ` (${SHORTCUT_FOR[id]})` : ''}">${ic(icon)}<span class="lbl">${label}</span>${badge ? `<span class="badge" data-badge="${id}">${badge}</span>` : ''}</a>`;
   }).join('');
   return `<nav class="sidebar">
-    <div class="brand"><img src="/icon-192.png" alt=""><span>Cadence</span></div>
+    <div class="brand"><img src="/icon-192.png" alt=""><span>Ostinary</span></div>
     <button class="nav-find" data-act="find" title="Find anything, or add a task (${navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl+'}K)">${ic('search')}<span>Find or add…</span><kbd>${navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl '}K</kbd></button>
     ${items}
     <div class="spacer"></div>
@@ -260,10 +260,10 @@ function installBar() {
     if (Date.now() - later < 14 * 86_400_000) return '';
   }
   const how = installEvent
-    ? 'Installing it adds Cadence to your home screen, where it opens without the browser bars.'
-    : `In Safari, tap <b>Share</b> <span class="share">${ic('share')}</span> (in the <b>⋯</b> menu on newer iPhones), then <b>Add to Home Screen</b>. Cadence then opens from its icon without the Safari bars. The Home Screen copy has its own sign-in, so you sign in once more there.`;
-  return `<div class="install-bar" role="dialog" aria-label="Add Cadence to your Home Screen"><img src="/apple-touch-icon.png" alt="">
-    <div class="grow"><b>Put Cadence on your Home Screen</b><div class="small muted" style="margin-top:3px">${how}</div>
+    ? 'Installing it adds Ostinary to your home screen, where it opens without the browser bars.'
+    : `In Safari, tap <b>Share</b> <span class="share">${ic('share')}</span> (in the <b>⋯</b> menu on newer iPhones), then <b>Add to Home Screen</b>. Ostinary then opens from its icon without the Safari bars. The Home Screen copy has its own sign-in, so you sign in once more there.`;
+  return `<div class="install-bar" role="dialog" aria-label="Add Ostinary to your Home Screen"><img src="/apple-touch-icon.png" alt="">
+    <div class="grow"><b>Put Ostinary on your Home Screen</b><div class="small muted" style="margin-top:3px">${how}</div>
       <div class="row" style="margin-top:8px">${installEvent ? `<button type="button" class="btn sm primary" data-act="install-now">Install</button>` : ''}
         <button type="button" class="btn sm ghost" data-act="install-later">Not now</button></div></div></div>`;
 }
@@ -1404,9 +1404,9 @@ function screenTimeView() {
   const sel = (key, value) => `<select class="input" style="width:auto" data-setting="${key}">${[[0, 'Off'], [30, '30 min'], [60, '1 hour'], [90, '1.5 hours'], [120, '2 hours'], [180, '3 hours'], [240, '4 hours'], [360, '6 hours'], [480, '8 hours']]
     .map(([v, l]) => `<option value="${v}" ${Number(value) === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
   const over = (sec, lim) => lim && sec > lim * 60;
-  return `<div class="header"><div class="grow"><h1>Screen Time</h1><div class="sub">The time spent in each app on your Mac, as recorded by the Cadence Mac app.</div></div></div>
+  return `<div class="header"><div class="grow"><h1>Screen Time</h1><div class="sub">The time spent in each app on your Mac, as recorded by the Mac app.</div></div></div>
     <div class="page stack" style="max-width:980px">
-      ${!today.has && !days.some(x => x.has) ? `<div class="callout"><span class="big">${ic('monitor')}</span><div class="grow"><b>Screen time comes from the Cadence Mac app</b>
+      ${!today.has && !days.some(x => x.has) ? `<div class="callout"><span class="big">${ic('monitor')}</span><div class="grow"><b>Screen time comes from the Mac app</b>
         <div class="small muted">A website cannot see which other apps you use, so this data comes from the Mac app. In the Mac app, open Screen Time and turn on tracking. It records how long each app is in front while you use the Mac, and the daily totals appear here and on your other devices.</div></div></div>` : ''}
       <div class="stats">
         <div class="stat" style="background:${tint('#5ac8fa', .12)}"><span style="color:#5ac8fa">${ic('monitor')}</span><div><b class="${over(today.total, s.screenLimitMinutes) ? 'red' : ''}">${today.has ? M.fmtDuration(today.total) : '—'}</b><span class="small muted">today${s.screenLimitMinutes ? ` · limit ${M.fmtDuration(s.screenLimitMinutes * 60)}` : ''}</span></div></div>
@@ -1936,7 +1936,7 @@ function bookingView() {
       <button class="btn" data-act="copy-avail" ${total ? '' : 'disabled'}>${ic('copy')} Copy open times</button></div>
     <div class="page stack" style="max-width:1200px">
       ${!store.google.connected ? `<div class="callout warn"><span class="big">${ic('cal')}</span><div class="grow"><b>Google Calendar isn’t connected</b>
-        <div class="small muted">Without Google Calendar, open time only accounts for items in Cadence, and bookings are saved as Cadence events without sending invitations.</div></div>
+        <div class="small muted">Without Google Calendar, open time only accounts for items in Ostinary, and bookings are saved as Ostinary events without sending invitations.</div></div>
         <a class="btn" href="/app/settings">Connect in Settings</a></div>` : ''}
       ${b.message ? `<div class="callout" style="background:${tint('#30d158', .12)}"><span class="big green">${ic('check')}</span><div class="grow">${esc(b.message)}</div></div>` : ''}
       <div class="ot-summary"><div><span class="ot-big">${durLabel(total)}</span> open this week</div><span class="grow"></span>
@@ -1967,7 +1967,7 @@ function bookingView() {
           <div class="grow"><div class="title">${esc(t.name)}</div><div class="meta"><span>${t.minutes} min</span><span class="ellipsis">${esc(t.url)}</span></div></div>
           <button class="btn sm" data-act="copy-text" data-text="${esc(t.url)}">${ic('copy')} Copy link</button>
           <a class="btn sm icon" href="${esc(t.url)}" target="_blank" rel="noopener" title="Open">${ic('link')}</a></div>`).join('')}</div></div>` : ''}
-      <div class="small muted">Closed items are taken out of your open time, and open items are shown for information only. Events made in Cadence start out closed and tasks start out open, which you can change in each item’s editor. “Copy open times” copies the list so you can paste it into an email.</div>
+      <div class="small muted">Closed items are taken out of your open time, and open items are shown for information only. Events made in Ostinary start out closed and tasks start out open, which you can change in each item’s editor. “Copy open times” copies the list so you can paste it into an email.</div>
     </div>`;
 }
 
@@ -1984,7 +1984,7 @@ function nagDialog(m) {
     <h2 class="nag-title">${esc(t.title)}</h2>
     <div class="muted">${esc(since)}${o.partDone ? ` · ${esc(M.partLabel(t, o.partDone))} done` : ''} · reminder ${m.count}${m.count > 1 ? `, every ${every} min` : ''}</div>
     ${putOff.length ? `<div class="nag-log"><b>Put off ${putOff.length} time${putOff.length === 1 ? '' : 's'} today:</b>${putOff.slice(-3).map(p => `<div>${M.fmtTime(p.at)} — “${esc(p.reason)}”</div>`).join('')}</div>` : ''}
-    ${strict ? '<div class="small muted">In the Cadence Mac app, your distracting apps and blocked websites stay blocked until this is done.</div>' : ''}
+    ${strict ? '<div class="small muted">In the Mac app, your distracting apps and blocked websites stay blocked until this is done.</div>' : ''}
     <div class="row nag-actions"><button class="btn primary" data-act="nag-done" autofocus>${ic('check')} Check it off…</button><button class="btn" data-act="nag-open">Open Today</button></div>
     ${strict ? `<div class="nag-why"><label class="field"><span>To put it off, write the reason in a few words.</span>
         <input class="input" id="nagWhy" value="${esc(m.why || '')}" placeholder="e.g. at dinner with family, back at 8" autocomplete="off"></label>
@@ -2003,7 +2003,7 @@ function addSite(raw, key = 'blockedSites') {
 }
 
 /** The app's typeface. Stored on this device and applied before first paint (see app.html); same choices as the Mac and iPhone. */
-const FONT_CHOICES = [['default', 'Cadence (as on the homepage)'], ['verdana', 'Verdana'], ['system', 'System'], ['helvetica', 'Helvetica'], ['georgia', 'Georgia'], ['mono', 'Menlo / monospace'], ['custom', 'Another font…']];
+const FONT_CHOICES = [['default', 'Ostinary (as on the homepage)'], ['verdana', 'Verdana'], ['system', 'System'], ['helvetica', 'Helvetica'], ['georgia', 'Georgia'], ['mono', 'Menlo / monospace'], ['custom', 'Another font…']];
 const currentFont = () => { try { return localStorage.getItem('cadence:font') || 'default'; } catch { return 'default'; } };
 function setFont(v) {
   try { localStorage.setItem('cadence:font', v); } catch { /* private mode: still applies for this visit */ }
@@ -2031,11 +2031,11 @@ function settingsView() {
   <div class="page settings">
     ${ui.flash ? `<div class="callout"><span class="big">${ic('check')}</span><div class="grow">${esc(ui.flash)}</div><button class="btn ghost sm" data-act="clear-flash">${ic('x')}</button></div>` : ''}
     <div><h3>Install the app</h3><div class="card">
-      ${isStandalone() ? `<div class="srow"><div>${ic('check')} Installed: you’re using Cadence as an app on this device.</div></div>` : `
-      <div class="srow"><div>iPhone or iPad<div class="small muted">In Safari, tap <b>Share</b> ${ic('share')} (in the <b>⋯</b> menu on newer iPhones), then <b>Add to Home Screen</b>. Cadence then opens from its icon without the Safari bars.</div></div></div>
+      ${isStandalone() ? `<div class="srow"><div>${ic('check')} Installed: you’re using Ostinary as an app on this device.</div></div>` : `
+      <div class="srow"><div>iPhone or iPad<div class="small muted">In Safari, tap <b>Share</b> ${ic('share')} (in the <b>⋯</b> menu on newer iPhones), then <b>Add to Home Screen</b>. Ostinary then opens from its icon without the Safari bars.</div></div></div>
       <div class="srow"><div>Android<div class="small muted">In Chrome, open the <b>⋮</b> menu and tap <b>Install app</b> (or <b>Add to Home screen</b>).</div></div></div>
-      <div class="srow"><div>Computer<div class="small muted">Chrome and Edge show an install button at the right end of the address bar. On a Mac, the <a href="/#download">Cadence Mac app</a> also blocks distracting apps and tracks focus.</div></div></div>
-      ${installEvent ? `<div class="srow"><div>This browser can install it right now.</div><button class="btn primary" data-act="install-now">${ic('plus')} Install Cadence</button></div>` : ''}`}
+      <div class="srow"><div>Computer<div class="small muted">Chrome and Edge show an install button at the right end of the address bar. On a Mac, the <a href="/#download">Mac app</a> also blocks distracting apps and tracks focus.</div></div></div>
+      ${installEvent ? `<div class="srow"><div>This browser can install it right now.</div><button class="btn primary" data-act="install-now">${ic('plus')} Install Ostinary</button></div>` : ''}`}
     </div></div>
     <div><h3>Appearance</h3><div class="card">
       <div class="srow"><div>Theme<div class="small muted">This device. Dark is the default.</div></div>
@@ -2049,7 +2049,7 @@ function settingsView() {
 
     <div><h3>Pressure</h3><div class="card">${(() => {
       const cur = M.currentPressure(s);
-      return `<div class="srow" style="flex-wrap:wrap"><div class="grow">How hard Cadence keeps after you<div class="small muted">A mode sets the checklist reminder, the check-in, how task reminders alert you, how new tasks keep after you and blocking during focus. Each of those can still be changed below. Tasks you already have are not changed.</div></div>
+      return `<div class="srow" style="flex-wrap:wrap"><div class="grow">How hard Ostinary keeps after you<div class="small muted">A mode sets the checklist reminder, the check-in, how task reminders alert you, how new tasks keep after you and blocking during focus. Each of those can still be changed below. Tasks you already have are not changed.</div></div>
         <div class="seg" role="group" aria-label="Pressure mode">${M.PRESSURE_MODES.map(x => `<button type="button" class="${cur?.id === x.id ? 'on' : ''}" data-act="pressure-set" data-mode="${x.id}">${x.title}</button>`).join('')}${cur ? '' : '<button type="button" class="on" disabled>Custom</button>'}</div></div>
       <div class="srow"><div class="grow">${cur ? `<div class="row" style="gap:10px;align-items:flex-start">${pressureMeter(cur.level)}<div class="grow">${esc(cur.who)}${pressureDoes(cur)}</div></div>`
         : '<div>Custom: some of the settings below were changed by hand. Picking a mode sets them all again.</div>'}</div></div>
@@ -2059,7 +2059,7 @@ function settingsView() {
     <div><h3>Tough love</h3><div class="card">
       <div class="srow"><div class="grow">For things you’d rather put off<div class="small muted">In a task’s editor, set <b>Persistent</b>, <b>Pushy</b> or <b>Strict</b> and it keeps reminding you until it is checked off. Strict covers the screen and asks for a reason when you put it off.</div></div></div>
       <div class="srow">${tog('blockDuringFocus', 'Block distracting apps and sites during focus and study sessions (Mac app)', s.blockDuringFocus)}</div>
-      <div class="srow" style="flex-wrap:wrap"><div class="grow">Blocked websites<div class="small muted">The Cadence Mac app blocks these in Safari, Chrome, Arc, Brave, Edge, Vivaldi, Opera and Firefox (Firefox needs Accessibility access for Cadence) while a strict task is overdue, and during focus sessions if that is turned on. A browser tab cannot block other sites, so this needs the Mac app.</div>
+      <div class="srow" style="flex-wrap:wrap"><div class="grow">Blocked websites<div class="small muted">The Mac app blocks these in Safari, Chrome, Arc, Brave, Edge, Vivaldi, Opera and Firefox (Firefox needs Accessibility access for Ostinary) while a strict task is overdue, and during focus sessions if that is turned on. A browser tab cannot block other sites, so this needs the Mac app.</div>
         <div class="chips" style="margin-top:8px">${(s.blockedSites || []).map(x => `<span class="chip-x">${esc(x)}<button data-act="site-remove" data-site="${esc(x)}" title="Remove">${ic('x')}</button></span>`).join('') || '<span class="small muted">None yet.</span>'}</div>
         <form class="row" data-form="site-add" style="margin-top:8px"><input class="input" id="siteNew" placeholder="e.g. youtube.com" style="max-width:240px" autocomplete="off"><button class="btn">Add</button>
           <select class="input" data-site-suggest style="width:auto"><option value="">Suggestions…</option>${['youtube.com', 'instagram.com', 'tiktok.com', 'reddit.com', 'x.com', 'facebook.com', 'netflix.com', 'twitch.tv'].filter(x => !(s.blockedSites || []).includes(x)).map(x => `<option>${x}</option>`).join('')}</select></form></div></div>
@@ -2077,23 +2077,23 @@ function settingsView() {
         : `<form class="row grow" data-form="ai-key"><input class="input grow" type="password" name="key" placeholder="Paste your Gemini API key" autocomplete="off"><button class="btn">Save</button></form>`}</div>
       <div class="srow" style="flex-wrap:wrap"><label class="row grow" style="gap:8px">Model <input class="input" data-ai-model value="${esc(ai.model)}" placeholder="${DEFAULT_MODEL}" style="max-width:260px"></label>
         <button class="btn sm" data-act="ai-test" ${ai.key ? '' : 'disabled'}>Test</button><span class="small" id="aiTest">${esc(ui.aiTest || '')}</span></div>
-      <div class="srow"><div class="small muted">Get a key at aistudio.google.com under API keys. The key is kept in this browser only and is not sent to Cadence or synced. Reflection text is sent to Google only while this is on.</div></div>
+      <div class="srow"><div class="small muted">Get a key at aistudio.google.com under API keys. The key is kept in this browser only and is not sent to Ostinary or synced. Reflection text is sent to Google only while this is on.</div></div>
     </div></div>
 
     <div><h3>Account & sync</h3><div class="card">
       <div class="srow"><div>Signed in as <b>${esc(store.user.username)}</b><div class="small muted">You stay signed in on this browser until you sign out.</div></div><button class="btn" data-act="sign-out">${ic('logout')} Sign out</button></div>
       <div class="srow"><div>Sync<div class="small muted">Changes sync a moment after you make them, and every 20 seconds.</div></div>${syncControl('big')}</div>
-      <div class="srow"><div>Your data<div class="small muted">Download everything Cadence stores for your account, as a JSON file.</div></div>
+      <div class="srow"><div>Your data<div class="small muted">Download everything Ostinary stores for your account, as a JSON file.</div></div>
         <a class="btn" href="/api/account/export" download>${ic('copy')} Download my data</a></div>
       <div class="srow"><div>Delete account<div class="small muted">Permanently removes your account, tasks, reflections and connections from our servers.</div></div>
         <button class="btn danger" data-act="delete-account">${ic('trash')} Delete account…</button></div>
-      <div class="srow"><div>Desktop apps<div class="small muted">Cadence for Mac, Windows and Linux keeps reminders running in the background.</div></div>
+      <div class="srow"><div>Desktop apps<div class="small muted">The apps for Mac, Windows and Linux keep reminders running in the background. They are still named Cadence until their next update.</div></div>
         <div class="row" style="flex-wrap:wrap;justify-content:flex-end">${downloadButtons()}</div></div>
-      <div class="srow"><div>Mac app<div class="small muted">In Cadence for Mac, open Settings › Sync with Cadence Web and sign in with this username and password. The Mac app finds this site by itself.</div></div></div>
+      <div class="srow"><div>Mac app<div class="small muted">In the Mac app, open Settings › Sync with Cadence Web and sign in with this username and password. The Mac app finds this site by itself.</div></div></div>
     </div></div>
 
     ${window.cadenceDesktop?.setOpenAtLogin ? `<div><h3>This computer</h3><div class="card">
-      <div class="srow"><label class="check"><input type="checkbox" data-act-change="open-at-login" ${ui.openAtLogin ? 'checked' : ''}>Open Cadence when I log in</label>
+      <div class="srow"><label class="check"><input type="checkbox" data-act-change="open-at-login" ${ui.openAtLogin ? 'checked' : ''}>Open Ostinary when I log in</label>
         <span class="small muted">It starts in the tray when the computer starts, so reminders and check-ins work all day.</span></div></div></div>` : ''}
     <div><h3>Reminders on this device</h3><div class="card">
       <div class="srow"><label class="check"><input type="checkbox" data-act-change="browser-reminders" ${reminders.enabled ? 'checked' : ''}>Show reminders in this browser</label>
@@ -2118,7 +2118,7 @@ function settingsView() {
     </div></div>
 
     <div><h3>Check-in when you open your computer</h3><div class="card">
-      <div class="srow">${tog('checkInOnLaunch', 'When Cadence opens (app launch / page load)', s.checkInOnLaunch)}</div>
+      <div class="srow">${tog('checkInOnLaunch', 'When Ostinary opens (app launch / page load)', s.checkInOnLaunch)}</div>
       <div class="srow">${tog('checkInOnWake', 'When the computer wakes from sleep', s.checkInOnWake)}</div>
       <div class="srow">${tog('checkInOnUnlock', 'When I unlock the Mac / come back to this tab after 10+ minutes', s.checkInOnUnlock)}</div>
       <div class="srow">${tog('checkInOnlyWhenIncomplete', 'Only if something is still unchecked', s.checkInOnlyWhenIncomplete)}</div>
@@ -2144,9 +2144,9 @@ function settingsView() {
             <div class="grow"><b>Google isn't returning your events</b><div class="small">${esc(g.error)}</div></div></div></div>` : ''}
           <div class="srow"><div class="green">${ic('check')} Connected${g.email ? ` as ${esc(g.email)}` : ''}</div>
             <div class="row"><button class="btn" data-act="google-refresh">${ic('refresh')} Refresh</button><button class="btn danger" data-act="google-disconnect">Disconnect</button></div></div>
-          <div class="srow">${tog('showGoogleEvents', 'Show Google events in Cadence calendars', s.showGoogleEvents)}</div>
+          <div class="srow">${tog('showGoogleEvents', 'Show Google events in Ostinary calendars', s.showGoogleEvents)}</div>
           <div class="srow">${g.tasks ? tog('syncGoogleTasks', 'Sync Google Tasks (they show up as tasks kept until done; checking one off completes it in Google)', s.syncGoogleTasks !== false)
-            : `<div class="grow">Google Tasks<div class="small muted">Your Google connection is from before Cadence supported Google Tasks. Connect again to add it.</div></div>
+            : `<div class="grow">Google Tasks<div class="small muted">Your Google connection is from before Ostinary supported Google Tasks. Connect again to add it.</div></div>
               <a class="btn" href="/api/google/connect">${ic('sync')} Connect again</a>`}</div>
           <div class="srow"><div class="grow">Notes in Google Docs<div class="small muted">${store.docs.on ? 'Every note has a Google Doc, and edits go both ways.' : 'Give every note a Google Doc that stays in step with it.'}</div></div>
             <button class="btn" data-act="${store.docs.on ? 'docs-off' : 'docs-connect'}">${store.docs.on ? 'Stop syncing' : 'Turn on'}</button></div>
@@ -2224,8 +2224,8 @@ function authView() {
   const a = ui.auth, create = a.mode === 'register';
   return `<div class="auth"><form class="auth-card" data-form="auth">
     <a href="/" class="small muted" style="text-decoration:none">← Back to home</a>
-    <div class="logo"><img src="/icon-192.png" alt=""><div><h1>Cadence</h1><div class="muted small">Your checklist, calendars and reflections, on the web and on your computer.</div></div></div>
-    ${isIOS && !isStandalone() ? `<div class="callout small"><span>${ic('share')}</span><div>On an iPhone, add Cadence to your Home Screen before signing in: in Safari tap <b>Share</b> (in the <b>⋯</b> menu on newer iPhones), then <b>Add to Home Screen</b>. Then sign in from the Home Screen icon, because it keeps its own sign-in, separate from Safari.</div></div>` : ''}
+    <div class="logo"><img src="/icon-192.png" alt=""><div><h1>Ostinary</h1><div class="muted small">Your checklist, calendars and reflections, on the web and on your computer.</div></div></div>
+    ${isIOS && !isStandalone() ? `<div class="callout small"><span>${ic('share')}</span><div>On an iPhone, add Ostinary to your Home Screen before signing in: in Safari tap <b>Share</b> (in the <b>⋯</b> menu on newer iPhones), then <b>Add to Home Screen</b>. Then sign in from the Home Screen icon, because it keeps its own sign-in, separate from Safari.</div></div>` : ''}
     <div class="seg" style="align-self:flex-start"><button type="button" class="${!create ? 'on' : ''}" data-act="auth-mode" data-mode="login">Sign in</button>
       <button type="button" class="${create ? 'on' : ''}" data-act="auth-mode" data-mode="register">Create account</button></div>
     <label class="field"><span>Username</span><input class="input" name="username" autocomplete="username" required minlength="3" maxlength="32" pattern="[A-Za-z0-9_.\\-]+" autofocus></label>
@@ -2270,7 +2270,7 @@ function renderModal() {
     <div class="muted">This event is synced with Google Calendar.</div>
     ${m.error ? `<div class="error">${esc(m.error)}</div>` : ''}</div>
     <div class="foot" style="flex-wrap:wrap"><button class="btn" data-act="close">Cancel</button><span class="grow"></span>
-      <button class="btn" data-act="google-hide">Hide in Cadence</button>
+      <button class="btn" data-act="google-hide">Hide in Ostinary</button>
       <button class="btn primary" style="background:var(--red)" data-act="google-delete" ${m.working ? 'disabled' : ''}>${m.working ? 'Deleting…' : 'Delete from Google too'}</button></div></div>`;
   else if (m.type === 'nag') html = nagDialog(m);
   else if (m.type === 'onboarding') html = onboardingDialog(m);
@@ -2333,9 +2333,9 @@ function onboardingDialog(m) {
   const progress = p > 0 ? `<div class="ob-progress">${Array.from({ length: n + 1 }, (_, i) => `<span class="${i < p ? 'on' : ''}"></span>`).join('')}</div>` : '';
   let body, next;
   if (p === 0) {
-    body = `<span class="ob-icon">${ic('gauge')}</span><h2 class="ob-title">Welcome to Cadence</h2>
-      <div>Cadence keeps your tasks, calendar, focus sessions and habits in one place, and reminds you about them.</div>
-      <div class="muted">First, four questions about how you work. Your answers decide how often Cadence reminds you and how hard it keeps after you when you put something off.</div>
+    body = `<span class="ob-icon">${ic('gauge')}</span><h2 class="ob-title">Welcome to Ostinary</h2>
+      <div>Ostinary keeps your tasks, calendar, focus sessions and habits in one place, and reminds you about them.</div>
+      <div class="muted">First, four questions about how you work. Your answers decide how often Ostinary reminds you and how hard it keeps after you when you put something off.</div>
       <div class="small muted">You can change this at any time in Settings › Pressure.</div>`;
     next = '<button type="button" class="btn primary" data-act="ob-next" autofocus>Start</button>';
   } else if (p <= n) {
@@ -2602,7 +2602,7 @@ function applyEdit(it, { title, start, minutes, busy } = {}) {
       const s0 = moveTime ? M.dayAt(new Date(t.startDate), t.timeMinutes) : null;
       store.updateGoogleEvent({ calendarID: t.sourceCalendar || 'primary', eventId: t.googleEventID, ...(title ? { title } : {}),
         ...(s0 ? { start: M.iso(s0), end: M.iso(M.addMinutes(s0, t.durationMinutes)), allDay: false } : {}), ...(busy != null ? { busy } : {}) })
-        .catch(err => toast(`Saved in Cadence, but Google didn’t take it: ${err.message}`, { icon: 'alert' }));
+        .catch(err => toast(`Saved in Ostinary, but Google didn’t take it: ${err.message}`, { icon: 'alert' }));
     }
   } else {
     const e = it.e, eventId = e.id.split('|').slice(1).join('|');
@@ -2911,7 +2911,7 @@ function habitFields(m) {
       <datalist id="habitTitles">${others.map(o => `<option value="${esc(o[0].toLowerCase() + o.slice(1))}">`).join('')}</datalist>` : ''}
     ${style === 'replace' ? field('replaces', 'Instead of… (the habit you’re replacing)', 'scrolling my phone in bed') : ''}
     ${style === 'break' ? `<div class="grid2">${field('app', 'Screen-time app to keep down (optional)', 'YouTube')}${field('limitMinutes', 'Daily limit (minutes)', '30')}</div>
-      <div class="small muted" style="margin-top:-6px">The Cadence Mac app measures screen time, so the habit can show your time against the limit.</div>` : ''}
+      <div class="small muted" style="margin-top:-6px">The Mac app measures screen time, so the habit can show your time against the limit.</div>` : ''}
     ${field('identity', 'Who you’re becoming: I am someone who…', 'reads every day')}
     <div class="grid2">${field('cue', 'Make it obvious: when and where', 'at 9 PM on the couch')}${field('twoMinute', 'Make it easy: the 2-minute version', 'read one page')}</div>
     ${field('reward', 'Make it satisfying: right after, I get…', 'a cup of tea')}
@@ -3124,7 +3124,7 @@ function editorDialog(m) {
     ${d.source === 'gtasks' ? `<div class="small muted">${ic('sync')} Synced with Google Tasks. Changing the title, notes or due date, or checking it off, also updates Google.</div>` : ''}
     ${!store.google.connected || d.googleEventID || d.source || bonus ? '' : M.isEvent(d)
       ? `<label class="check"><input type="checkbox" data-edit="syncGoogle" data-rerender ${m.syncGoogle ? 'checked' : ''}>${ic('sync')} Sync with Google Calendar</label>
-         <div class="small muted" style="margin-top:-8px">${m.syncGoogle ? `Creates it in your Google Calendar${r.frequency !== 'none' ? ' (with the repeat schedule)' : ''}; edits stay in sync both ways.` : 'Keep this event in Cadence only.'}</div>`
+         <div class="small muted" style="margin-top:-8px">${m.syncGoogle ? `Creates it in your Google Calendar${r.frequency !== 'none' ? ' (with the repeat schedule)' : ''}; edits stay in sync both ways.` : 'Keep this event in Ostinary only.'}</div>`
       : `<label class="check"><input type="checkbox" data-edit="addToGoogle" ${m.addToGoogle ? 'checked' : ''}>Also add to Google Calendar${r.frequency !== 'none' ? ' (with the repeat schedule)' : ''}</label>`}
     ${m.error ? `<div class="error">${esc(m.error)}</div>` : ''}
     </div><div class="foot">${!m.isNew ? `<button type="button" class="btn danger" data-act="delete-task" data-task="${d.id}">Delete</button>` : ''}<span class="grow"></span>
@@ -3327,7 +3327,7 @@ async function saveEditor() {
     closeModal();
     store.updateGoogleTask({ listId: t.sourceCalendar || '@default', taskId: t.googleTaskID, title: t.title, notes: t.notes,
       due: t.dueDate ? M.dateKey(t.dueDate) : null }).then(() => toast('Updated in Google Tasks too', { icon: 'sync', tone: 'good' }))
-      .catch(e => toast(`Saved in Cadence, but Google Tasks didn't update: ${e.message}`, { icon: 'alert', tone: 'bad' }));
+      .catch(e => toast(`Saved in Ostinary, but Google Tasks didn't update: ${e.message}`, { icon: 'alert', tone: 'bad' }));
     return;
   }
 
@@ -3340,10 +3340,10 @@ async function saveEditor() {
       store.upsertTask({ ...t, id: gid, source: 'gtasks', googleTaskID: gt.id, sourceCalendar: gt.listId,
         ...(gt.link ? { externalURL: gt.link } : {}) });
       if (listId) { store.setList(t.id, null); store.setList(gid, listId); }
-      closeModal(); toast('Added to Cadence and Google Tasks', { icon: 'sync', tone: 'good' });
+      closeModal(); toast('Added to Ostinary and Google Tasks', { icon: 'sync', tone: 'good' });
     } catch (e) {
       store.upsertTask(t);
-      m.saving = false; m.error = `Saved in Cadence only, because Google Tasks failed: ${e.message}`; renderModal();
+      m.saving = false; m.error = `Saved in Ostinary only, because Google Tasks failed: ${e.message}`; renderModal();
     }
     return;
   }
@@ -3354,7 +3354,7 @@ async function saveEditor() {
     closeModal();
     store.updateGoogleEvent({ ...googleFields, calendarID: t.sourceCalendar || 'primary', eventId: t.googleEventID })
       .then(() => toast('Updated in Google Calendar too', { icon: 'sync', tone: 'good' }))
-      .catch(e => toast(`Saved in Cadence, but Google Calendar didn't update: ${e.message}`, { icon: 'alert', tone: 'bad' }));
+      .catch(e => toast(`Saved in Ostinary, but Google Calendar didn't update: ${e.message}`, { icon: 'alert', tone: 'bad' }));
     return;
   }
 
@@ -3369,12 +3369,12 @@ async function saveEditor() {
           sourceCalendar: ev.calendarID || 'primary', ...(ev.link ? { externalURL: ev.link } : {}) });
       }
       closeModal();
-      toast(t.recurrence.frequency === 'none' ? 'Event added to Cadence and Google Calendar' : 'Repeating event created in Google Calendar; its dates appear here in a moment',
+      toast(t.recurrence.frequency === 'none' ? 'Event added to Ostinary and Google Calendar' : 'Repeating event created in Google Calendar; its dates appear here in a moment',
         { icon: 'sync', tone: 'good' });
       if (t.recurrence.frequency !== 'none') runImport();
     } catch (e) {
       store.upsertTask(t);
-      m.saving = false; m.error = `Saved in Cadence only, because Google Calendar failed: ${e.message}`; renderModal();
+      m.saving = false; m.error = `Saved in Ostinary only, because Google Calendar failed: ${e.message}`; renderModal();
     }
     return;
   }
@@ -3395,7 +3395,7 @@ async function saveEditor() {
     if (latest) store.upsertTask({ ...latest, googleEventID: ev.id });
     closeModal();
   } catch (e) {
-    m.saving = false; m.error = `Saved in Cadence, but Google Calendar failed: ${e.message}`; renderModal();
+    m.saving = false; m.error = `Saved in Ostinary, but Google Calendar failed: ${e.message}`; renderModal();
   }
 }
 
@@ -3414,7 +3414,7 @@ function bookingDialog(m) {
     <label class="field"><span>Notes</span><textarea class="input" name="notes" rows="2"></textarea></label>
     ${g ? `<label class="check"><input type="checkbox" name="meet" checked>Add a Google Meet link</label>
       <div class="small muted">Saved to Google Calendar as a closed event. If you add an email, Google sends them an invitation.</div>`
-      : '<div class="small muted">Google Calendar isn’t connected, so this is saved as a Cadence event only (no invitation).</div>'}
+      : '<div class="small muted">Google Calendar isn’t connected, so this is saved as an Ostinary event only (no invitation).</div>'}
     ${m.error ? `<div class="error">${esc(m.error)}</div>` : ''}
     </div><div class="foot"><span class="grow"></span><button type="button" class="btn" data-act="close">Cancel</button><button class="btn primary" ${m.working ? 'disabled' : ''}>Book</button></div></form>`;
 }
@@ -4056,7 +4056,7 @@ function studyTick() {
         const left = M.offlineMsLeft(r, now);
         if (left != null && left <= 0 && !studyNotified.has('offline-done')) {
           studyNotified.add('offline-done');
-          studyNotify("Time's up", `${r.plannedMinutes} min of ${r.title} away from the screen. End the session in Cadence to log it.`);
+          studyNotify("Time's up", `${r.plannedMinutes} min of ${r.title} away from the screen. End the session in Ostinary to log it.`);
         }
       }
     }
@@ -4130,7 +4130,7 @@ function studySetup() {
   if (mode === 'offline') {
     const pm = d.plannedMinutes ?? 60;
     options = `<label class="row small">How long <select class="input sm" style="width:auto" data-study-opt="plannedMinutes">${[30, 45, 60, 90, 120, 180, 0].map(m => `<option value="${m}" ${m === pm ? 'selected' : ''}>${m ? M.fmtDuration(m * 60) : 'Until I stop'}</option>`).join('')}</select></label>
-      <div class="small muted">Close the laptop or move away from it. If you use this page during the session, Cadence records it and reminds you.</div>`;
+      <div class="small muted">Close the laptop or move away from it. If you use this page during the session, Ostinary records it and reminds you.</div>`;
   } else {
     const changed = saved && JSON.stringify([saved.periods, saved.repeats, saved.autoAdvance, saved.taskBased]) !== JSON.stringify([c.periods, c.repeats, c.autoAdvance, c.taskBased]);
     options = `${c.showPhase !== false && saved ? phaseBanner(saved) : ''}
@@ -4348,9 +4348,9 @@ function noteDocLine(n) {
   if (!d.on) return '';
   const x = d.notes[n.id], btn = (act, label) => `<button class="linkbtn" data-act="${act}" data-id="${n.id}">${label}</button>`;
   const parts = !x ? [(n.title || n.body || '').trim() ? 'Making a Google Doc…' : 'A Google Doc is made once you write something.']
-    : x.state === 'off' ? ['Kept in Cadence only.', btn('note-doc-on', 'Sync with Google Docs')]
+    : x.state === 'off' ? ['Kept in Ostinary only.', btn('note-doc-on', 'Sync with Google Docs')]
     : x.state === 'gone' ? ['Its Google Doc was deleted in Drive. The note is still here.', btn('note-doc-on', 'Make a new one')]
-    : [`<a href="${esc(x.url)}" target="_blank" rel="noopener">Open in Google Docs</a>`, x.error ? `<span class="orange">${esc(x.error)}</span>` : '', btn('note-doc-off', 'Keep in Cadence only'),
+    : [`<a href="${esc(x.url)}" target="_blank" rel="noopener">Open in Google Docs</a>`, x.error ? `<span class="orange">${esc(x.error)}</span>` : '', btn('note-doc-off', 'Keep in Ostinary only'),
       x.kept?.length ? `<span>Only shown in Google Docs: ${esc(x.kept.join(', '))}.</span>` : ''];
   return `<div class="note-doc small muted">${parts.filter(Boolean).join('<span aria-hidden="true">·</span>')}</div>`;
 }
@@ -4365,7 +4365,7 @@ function notesView() {
   return `<div class="header"><div class="grow"><h1>Notes</h1><div class="sub">Notes sync to your Mac and iPhone${d.on ? ` and to <a href="${esc(d.folder || 'https://drive.google.com/drive/')}" target="_blank" rel="noopener">Google Docs</a>` : ''}.</div></div>
       ${d.configured && !d.on ? `<button class="btn" data-act="docs-connect">${ic('sync')} Sync with Google Docs</button>` : ''}
       <button class="btn primary" data-act="note-new">${ic('plus')} New note</button></div>
-    ${ui.docsFlash || d.lost || d.error ? `<div class="callout warn notes-warn"><span class="big">${ic('alert')}</span><div class="grow">${esc(ui.docsFlash || d.error || 'Google ended the connection, so notes aren’t syncing with Google Docs right now. Your notes are safe in Cadence.')}</div>
+    ${ui.docsFlash || d.lost || d.error ? `<div class="callout warn notes-warn"><span class="big">${ic('alert')}</span><div class="grow">${esc(ui.docsFlash || d.error || 'Google ended the connection, so notes aren’t syncing with Google Docs right now. Your notes are safe in Ostinary.')}</div>
       ${d.lost && !ui.docsFlash ? '<a class="btn" href="/api/google/connect?docs=1">Connect again</a>' : ui.docsFlash ? `<button class="btn ghost sm icon" data-act="docs-flash-x" title="Dismiss">${ic('x')}</button>` : ''}</div>` : ''}
     <div class="page notes-page"><div class="note-list"><input class="input" id="noteSearch" placeholder="Search" value="${esc(ui.noteSearch || '')}" data-bind="noteSearch">
         ${notes.map(x => `<button class="note-item ${x.id === sel ? 'on' : ''}" data-act="note-pick" data-id="${x.id}"><b class="ellipsis">${x.pinned ? ic('pin') + ' ' : ''}${esc(M.noteTitle(x))}</b>
@@ -4629,9 +4629,9 @@ const actions = {
   'note-new': () => { const n = store.upsertNote({ id: M.uuid(), title: '', body: '', createdAt: M.iso(new Date()) }); ui.noteSel = n.id; ui.noteSearch = ''; render(); setTimeout(() => document.getElementById(`noteTitle-${n.id}`)?.focus(), 0); },
   'docs-connect': () => {
     const d = store.docs, go = () => { if (d.granted) store.setDocs(true).catch(e => toast(e.message, { icon: 'alert' })); else location.href = '/api/google/connect?docs=1'; };
-    confirmThen('Sync notes with Google Docs?', 'Every note gets a Google Doc in a “Cadence Notes” folder in your Drive, and edits on either side show up on the other. You can keep single notes in Cadence only. Google asks you to let Cadence see and change the files it makes itself; it can’t open anything else in your Drive.', d.granted ? 'Turn on' : 'Continue to Google', go);
+    confirmThen('Sync notes with Google Docs?', 'Every note gets a Google Doc in a “Ostinary Notes” folder in your Drive, and edits on either side show up on the other. You can keep single notes in Ostinary only. Google asks you to let Ostinary see and change the files it makes itself; it can’t open anything else in your Drive.', d.granted ? 'Turn on' : 'Continue to Google', go);
   },
-  'docs-off': () => confirmThen('Stop syncing notes with Google Docs?', 'Your notes stay in Cadence and the docs stay in your Drive, but they no longer follow each other.', 'Stop syncing', () => store.setDocs(false).catch(e => toast(e.message, { icon: 'alert' }))),
+  'docs-off': () => confirmThen('Stop syncing notes with Google Docs?', 'Your notes stay in Ostinary and the docs stay in your Drive, but they no longer follow each other.', 'Stop syncing', () => store.setDocs(false).catch(e => toast(e.message, { icon: 'alert' }))),
   'docs-flash-x': () => { ui.docsFlash = null; render(); },
   'note-doc-on': el => store.setNoteDoc(el.dataset.id, true).catch(e => toast(e.message, { icon: 'alert' })),
   'note-doc-off': el => { const id = el.dataset.id; store.setNoteDoc(id, false).then(() => toast('This note is no longer synced. Its doc is still in your Drive.', { undo: () => store.setNoteDoc(id, true) })).catch(e => toast(e.message, { icon: 'alert' })); },
@@ -5035,7 +5035,7 @@ const actions = {
     if (l && m.picked.length) toast(`Added ${m.picked.length === 1 ? '1 item' : `${m.picked.length} items`} to ${l.title}`, { icon: 'plus' });
   },
   'export-refl': () => {
-    let md = '# Cadence Reflections\n\n', last = '';
+    let md = '# Ostinary Reflections\n\n', last = '';
     for (const r of store.sortedReflections()) {
       const k = M.dateKey(r.createdAt);
       if (k !== last) { md += `## ${M.fmtDay(r.createdAt, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}\n\n`; last = k; }
@@ -5043,7 +5043,7 @@ const actions = {
     }
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([md], { type: 'text/markdown' }));
-    a.download = `Cadence Reflections ${M.dateKey(new Date())}.md`;
+    a.download = `Ostinary Reflections ${M.dateKey(new Date())}.md`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   },
@@ -5080,14 +5080,14 @@ const actions = {
   'copy-origin': () => { navigator.clipboard?.writeText(location.origin); toast('Address copied', { icon: 'copy' }); },
   'clear-flash': () => { ui.flash = null; render(); },
   'ask-notify': async () => { if ('Notification' in window) await Notification.requestPermission(); render(); },
-  'test-reminder': () => reminders.deliver({ kind: 'test', title: 'Test reminder', body: 'This is how Cadence reminders will look.', tint: '#0a84ff' }, store.settings.defaultChannels),
+  'test-reminder': () => reminders.deliver({ kind: 'test', title: 'Test reminder', body: 'This is how Ostinary reminders will look.', tint: '#0a84ff' }, store.settings.defaultChannels),
   'google-refresh': () => store.refreshGoogle(),
   'delete-account': () => openModal({ type: 'delete-account' }),
   'google-hide': () => {
     const t = ui.modal.task;
     store.deleteTask(t.id);   // imported items are hidden, not deleted
     closeModal();
-    toast(`Hid “${t.title}” in Cadence`, { icon: 'trash', undo: () => store.upsertTask({ ...store.tasks.get(t.id), archived: false }) });
+    toast(`Hid “${t.title}” in Ostinary`, { icon: 'trash', undo: () => store.upsertTask({ ...store.tasks.get(t.id), archived: false }) });
   },
   'google-delete': async () => {
     const m = ui.modal, t = m.task;
@@ -5096,7 +5096,7 @@ const actions = {
       await store.deleteGoogleEvent(t.sourceCalendar || 'primary', t.googleEventID);
       store.deleteTask(t.id);
       closeModal();
-      toast(`Deleted “${t.title}” from Cadence and Google Calendar`, { icon: 'trash' });
+      toast(`Deleted “${t.title}” from Ostinary and Google Calendar`, { icon: 'trash' });
     } catch (e) {
       m.working = false; m.error = `Google Calendar didn't delete it: ${e.message}`; renderModal();
     }
@@ -5105,7 +5105,7 @@ const actions = {
   'calendly-disconnect': () => confirmThen('Disconnect Calendly?', 'Meetings already on your checklist stay; new ones won’t be imported.', 'Disconnect', () => store.disconnectCalendly()),
   'import-now': () => runImport({ manual: true }),
   'copy-text': el => { navigator.clipboard?.writeText(el.dataset.text); toast('Link copied', { icon: 'copy' }); },
-  'google-disconnect': () => confirmThen('Disconnect Google Calendar?', store.docs.on ? 'Cadence will stop showing your Google events, and notes will stop syncing with Google Docs. The docs stay in your Drive.' : 'Cadence will stop showing your Google events on the web.', 'Disconnect', () => store.disconnectGoogle()),
+  'google-disconnect': () => confirmThen('Disconnect Google Calendar?', store.docs.on ? 'Ostinary will stop showing your Google events, and notes will stop syncing with Google Docs. The docs stay in your Drive.' : 'Ostinary will stop showing your Google events on the web.', 'Disconnect', () => store.disconnectGoogle()),
   'avail-day': el => {
     const w = Number(el.dataset.w), a = store.settings.availability;
     const days = a.weekdays.includes(w) ? a.weekdays.filter(x => x !== w) : [...a.weekdays, w].sort();
@@ -5617,10 +5617,10 @@ document.addEventListener('submit', async e => {
         // Keep the synced copy right away (same ID the importer gives it) so open time updates at once.
         store.upsertTask({ ...local, id: await M.stableUUID(`google:${ev.id}`), source: 'google', googleEventID: ev.id,
           sourceCalendar: ev.calendarID || 'primary', ...(ev.link ? { externalURL: ev.link } : {}) });
-        ui.booking.message = email ? `Booked “${title}”, and an invitation was sent to ${email}.` : `Booked “${title}” in Cadence and Google Calendar.`;
+        ui.booking.message = email ? `Booked “${title}”, and an invitation was sent to ${email}.` : `Booked “${title}” in Ostinary and Google Calendar.`;
       } else {
         store.upsertTask(local);
-        ui.booking.message = `Booked “${title}” on your Cadence calendar.`;
+        ui.booking.message = `Booked “${title}” on your Ostinary calendar.`;
       }
       ui.booking.loadedFor = null;
       closeModal();

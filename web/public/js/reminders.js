@@ -102,7 +102,7 @@ export class Reminders {
       } else {
         this.ui.nag(o, level, n, this.putOff.get(o.id) || []);
         // Reaches you in another tab too.
-        if (document.hidden) this.deliver({ kind: 'task', title, tag: `nag-${o.id}`, occurrence: o, body: 'Open Cadence to check it off or put it off.' }, ['notification', 'sound']);
+        if (document.hidden) this.deliver({ kind: 'task', title, tag: `nag-${o.id}`, occurrence: o, body: 'Open Ostinary to check it off or put it off.' }, ['notification', 'sound']);
         else chime();
       }
       break;

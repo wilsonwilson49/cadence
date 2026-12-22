@@ -114,12 +114,12 @@ export async function sync(userId, { ids = [], check = false } = {}) {
         const stop = trouble(e);
         if (stop) throw e;
         console.error('note sync failed', e.google ?? '', e.message);
-        if (await linkOf(userId, id)) await save(userId, id, { error: 'This note couldn’t be synced. Cadence will try again.', retry_at: Date.now() + RETRY });
+        if (await linkOf(userId, id)) await save(userId, id, { error: 'This note couldn’t be synced. Ostinary will try again.', retry_at: Date.now() + RETRY });
       }
     }
     await db.execute({ sql: 'UPDATE google_docs SET error = NULL WHERE user_id = ?', args: [userId] });
   } catch (e) {
-    const t = trouble(e) ?? { message: 'Google couldn’t be reached. Cadence will try again.' };
+    const t = trouble(e) ?? { message: 'Google couldn’t be reached. Ostinary will try again.' };
     if (!trouble(e)) console.error('notes sync failed', e.message);
     if (t.wait) out.wait = t.wait;
     await db.execute({ sql: 'UPDATE google_docs SET error = ? WHERE user_id = ?', args: [t.message ?? null, userId] });
@@ -135,11 +135,11 @@ function trouble(e) {
   if (e.status === 409) return { message: e.message };
   if (e.google === 429 || /rateLimit|RATE_LIMIT|RESOURCE_EXHAUSTED/i.test(e.reason ?? '')) return { wait: 60 };
   if (/SERVICE_DISABLED|accessNotConfigured|has not been used in project/i.test(why)) {
-    return { message: `The Google ${/docs\.googleapis|Docs API/i.test(e.message) ? 'Docs' : 'Drive'} API isn’t turned on for this Cadence site yet. Its owner turns it on in Google Cloud.` };
+    return { message: `The Google ${/docs\.googleapis|Docs API/i.test(e.message) ? 'Docs' : 'Drive'} API isn’t turned on for this Ostinary site yet. Its owner turns it on in Google Cloud.` };
   }
   if (/storageQuota/i.test(why)) return { message: 'Your Google Drive is full, so new notes can’t be copied there.' };
-  if (e.google === 401 || /insufficient|SCOPE/i.test(e.reason ?? '')) return { message: 'Cadence no longer has permission to make Google Docs. Connect Google Docs again.' };
-  if (e.google >= 500 || e.name === 'TimeoutError' || e.name === 'TypeError') return { message: 'Google couldn’t be reached. Cadence will try again.' };
+  if (e.google === 401 || /insufficient|SCOPE/i.test(e.reason ?? '')) return { message: 'Ostinary no longer has permission to make Google Docs. Connect Google Docs again.' };
+  if (e.google >= 500 || e.name === 'TimeoutError' || e.name === 'TypeError') return { message: 'Google couldn’t be reached. Ostinary will try again.' };
   return null;
 }
 
@@ -165,7 +165,7 @@ async function folder(run) {
   const usable = f => f && f.mimeType === FOLDER && !f.trashed;
   let f = usable(run.files.get(id)) ? run.files.get(id) : [...run.files.values()].find(usable);
   if (!f) {
-    f = await call(run.userId, 'POST', `${DRIVE_API}/files`, { query: { fields: FIELDS }, body: { name: 'Cadence Notes', mimeType: FOLDER, appProperties: { cadence: 'folder' } } });
+    f = await call(run.userId, 'POST', `${DRIVE_API}/files`, { query: { fields: FIELDS }, body: { name: 'Ostinary Notes', mimeType: FOLDER, appProperties: { cadence: 'folder' } } });
     run.files.set(f.id, f);
   }
   if (f.id !== id) await db.execute({ sql: 'UPDATE google_docs SET folder_id = ? WHERE user_id = ?', args: [f.id, run.userId] });

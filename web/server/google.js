@@ -77,9 +77,9 @@ export async function handleCallback(params, origin) {
     email = (await info.json()).email ?? null;
   } catch { /* optional */ }
   if (docs) {
-    if (!tok.scope?.includes(DOCS_SCOPE)) throw new Error('The box for Google Drive wasn’t ticked, so notes stay in Cadence only.');
+    if (!tok.scope?.includes(DOCS_SCOPE)) throw new Error('The box for Google Drive wasn’t ticked, so notes stay in Ostinary only.');
     const had = (await db.execute({ sql: 'SELECT email FROM google_tokens WHERE user_id = ?', args: [pending.userId] })).rows[0];
-    if (had?.email && email && had.email !== email) throw new Error(`Cadence is connected to ${had.email}, but you picked ${email}. Pick the same account, or disconnect the other one in Settings first.`);
+    if (had?.email && email && had.email !== email) throw new Error(`Ostinary is connected to ${had.email}, but you picked ${email}. Pick the same account, or disconnect the other one in Settings first.`);
   }
   await db.execute({
     sql: `INSERT INTO google_tokens (user_id, refresh_token, access_token, expires_at, email, scopes) VALUES (?, ?, ?, ?, ?, ?)

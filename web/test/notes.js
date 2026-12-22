@@ -234,7 +234,7 @@ if (part === 'sync') {
   let s = await N.sync(user, { ids: ['a1'] });
   const link = await linkFor(user, 'A1'), id = link.doc_id;
   check(s.notes.A1?.url.includes(id) && s.on && !s.error, 'sync: a note gets a doc', s);
-  check(g.files.get(id).name === 'Chem' && g.files.get(g.files.get(id).parents[0]).name === 'Cadence Notes', 'sync: named after the note, in the Cadence Notes folder');
+  check(g.files.get(id).name === 'Chem' && g.files.get(g.files.get(id).parents[0]).name === 'Ostinary Notes', 'sync: named after the note, in the Ostinary Notes folder');
   eq(readG(id).blocks, mac.blocks('A1'), 'sync: with its headings and lists');
   eq(await fetches(() => N.sync(user, { check: true })).then(async () => fetches(() => N.sync(user, { check: true }))), ['GET drive'], 'sync: nothing changed, nothing read but the list');
   // Edited in Google.
@@ -286,7 +286,7 @@ if (part === 'sync') {
   // Kept in Cadence only, and back.
   s = await N.sync(user, {}); await N.setNote(user, 'A1', false);
   mac.edit('A1', [p('secret')]); await mac.sync(); await N.sync(user, { check: true, ids: ['A1'] });
-  check(!R.textOf(readG(id).blocks).includes('secret'), 'sync: a note kept in Cadence only isn’t sent');
+  check(!R.textOf(readG(id).blocks).includes('secret'), 'sync: a note kept in Ostinary only isn’t sent');
   await N.setNote(user, 'A1', true); s = await N.sync(user, { ids: ['A1'] });
   check(R.textOf(readG(id).blocks) === 'secret' && s.notes.A1.url.includes(id), 'sync: turned back on, it uses the same doc', [R.textOf(readG(id).blocks), s.notes]);
   // The doc is deleted in Drive: the note stays.
