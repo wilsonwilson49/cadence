@@ -133,7 +133,7 @@ final class SyncService: ObservableObject {
     }
 
     func signIn(username: String, password: String, create: Bool) async {
-        guard let base = baseURL else { status = .error("Couldn't reach Cadence. Try again."); return }
+        guard let base = baseURL else { status = .error("Couldn't reach Ostinary. Try again."); return }
         isSigningIn = true
         defer { isSigningIn = false }
         do {

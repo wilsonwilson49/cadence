@@ -55,8 +55,8 @@ enum StayRunning {
         AppModel.shared.windows.closeAll()
         if !UserDefaults.standard.bool(forKey: hintKey) {
             UserDefaults.standard.set(true, forKey: hintKey)
-            AppModel.shared.notifier.deliver(AlertContent(kind: .nudge, title: "Cadence is still running",
-                body: "Cadence is still running in the menu bar, so reminders keep coming. To quit it completely, press ⌥⌘Q or use the menu bar icon.",
+            AppModel.shared.notifier.deliver(AlertContent(kind: .nudge, title: "Ostinary is still running",
+                body: "Ostinary is still running in the menu bar, so reminders keep coming. To quit it completely, press ⌥⌘Q or use the menu bar icon.",
                 symbol: "menubar.arrow.up.rectangle", tint: .blue), channels: [.banner])
         }
         return .terminateCancel

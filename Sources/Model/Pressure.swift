@@ -29,8 +29,8 @@ enum PressureMode: String, CaseIterable, Identifiable {
     /// Who it suits.
     var who: String {
         switch self {
-        case .light: return "For people who rarely put things off and want Cadence to stay quiet."
-        case .steady: return "For people who sometimes put things off. These are Cadence's usual settings."
+        case .light: return "For people who rarely put things off and want Ostinary to stay quiet."
+        case .steady: return "For people who sometimes put things off. These are Ostinary's usual settings."
         case .firm: return "For people who often put things off and find reminders easy to ignore."
         case .maximum: return "For people who put off most things and need reminders they can't brush aside."
         }
@@ -41,7 +41,7 @@ enum PressureMode: String, CaseIterable, Identifiable {
         case .light: return [
             "Task reminders come once, as a notification.",
             "There is no checklist reminder while you use your computer.",
-            "A check-in opens when Cadence starts, only if something is left.",
+            "A check-in opens when Ostinary starts, only if something is left.",
             "New tasks remind you once and then leave it to you.",
         ]
         case .steady: return [

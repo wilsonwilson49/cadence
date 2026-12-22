@@ -1,4 +1,7 @@
-# Cadence
+# Ostinary
+
+Ostinary was called Cadence until December 21, 2026. The Mac app's file, bundle ID and data folder still use the old
+name, so updates replace the old app in place and keep its permissions and data. Finder and the Dock show "Ostinary".
 
 A macOS planner that keeps you checking your list: weekly and monthly calendars, recurring tasks,
 a to-do list, reminders that pop up when you choose, Google Calendar sync, a 7-day view of your open time, an Atomic Habits tracker, focus mode with scoring, Mac screen time, Google Tasks sync,
@@ -13,8 +16,8 @@ xcodebuild -project Cadence.xcodeproj -target Cadence -sdk macosx build
 open build/Debug/Cadence.app
 ```
 
-Copy `Cadence.app` into `/Applications`, then turn on **Settings › Startup › Open Cadence automatically when I log in**.
-Reminders only fire while Cadence is running (closing the window keeps it in the menu bar).
+Copy `Cadence.app` into `/Applications`, then turn on **Settings › Startup › Open Ostinary automatically when I log in**.
+Reminders only fire while Ostinary is running (closing the window keeps it in the menu bar).
 
 ## How reminders work
 
@@ -22,7 +25,7 @@ Reminders only fire while Cadence is running (closing the window keeps it in the
 |---|---|
 | A task's reminder time | Its chosen alert styles: Notification, on-screen banner, sound, and/or checklist window |
 | Every 30 min (configurable) while the Mac is in use | "Checklist check — N left" nudge; paused when locked/asleep |
-| Cadence starts, Mac wakes, screen unlocks | Check-in window with today's checklist |
+| Ostinary starts, Mac wakes, screen unlocks | Check-in window with today's checklist |
 | Before Google events | Reminder X minutes before (configurable) |
 
 ## Overlapping tasks
@@ -41,9 +44,9 @@ paste the Client ID + secret in Settings, and click Connect. Sign-in happens in 
 
 Drawn in code: `swift scripts/generate_icon.swift Sources/Assets.xcassets` regenerates every size.
 
-## Sync with Cadence Web
+## Sync with Ostinary Web
 
-`web/` is the online version (Vercel + Turso). In Settings › **Sync with Cadence Web**, enter its URL and your
+`web/` is the online version (Vercel + Turso). In Settings › **Sync with Ostinary Web**, enter its URL and your
 username/password; the session token is kept in the Keychain. See `web/README.md` for deployment.
 
 ## Data

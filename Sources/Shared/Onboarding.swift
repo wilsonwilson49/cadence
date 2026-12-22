@@ -53,10 +53,10 @@ struct OnboardingView: View {
         VStack(alignment: .leading, spacing: 16) {
             Image(systemName: "gauge.with.dots.needle.50percent")
                 .font(.system(size: 40, weight: .regular)).foregroundStyle(Theme.accent)
-            Text("Welcome to Cadence").font(Theme.heading(28))
-            Text("Cadence keeps your tasks, calendar, focus sessions and habits in one place, and reminds you about them.")
+            Text("Welcome to Ostinary").font(Theme.heading(28))
+            Text("Ostinary keeps your tasks, calendar, focus sessions and habits in one place, and reminds you about them.")
                 .font(.app(.body))
-            Text("First, four questions about how you work. Your answers decide how often Cadence reminds you and how hard it keeps after you when you put something off.")
+            Text("First, four questions about how you work. Your answers decide how often Ostinary reminds you and how hard it keeps after you when you put something off.")
                 .font(.app(.body)).foregroundStyle(.secondary)
             Text("You can change this at any time in Settings › Pressure.")
                 .font(.app(.callout)).foregroundStyle(.secondary)

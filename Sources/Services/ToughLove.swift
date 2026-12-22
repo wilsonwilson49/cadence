@@ -239,7 +239,7 @@ struct NagView: View {
             HStack(spacing: 10) {
                 Button { onCheckOff() } label: { Label("Check it off…", systemImage: "checkmark.circle") .padding(.horizontal, 6) }
                     .buttonStyle(.borderedProminent).controlSize(.large).keyboardShortcut(.defaultAction)
-                Button("Open Cadence") { onOpen() }.controlSize(.large)
+                Button("Open Ostinary") { onOpen() }.controlSize(.large)
                 if !strict {
                     Menu("Not now") {
                         ForEach([5, 10, 30, 60], id: \.self) { m in Button(m == 60 ? "In 1 hour" : "In \(m) minutes") { onSnooze(m, nil) } }
@@ -337,8 +337,8 @@ final class DistractionBlocker {
         guard FirefoxControl.allowed else {
             if !askedFirefoxAccess {
                 askedFirefoxAccess = true
-                model.notifier.deliver(AlertContent(kind: .nudge, title: "Cadence can't block sites in Firefox yet",
-                                                    body: "Turn Cadence on in System Settings › Privacy & Security › Accessibility.",
+                model.notifier.deliver(AlertContent(kind: .nudge, title: "Ostinary can't block sites in Firefox yet",
+                                                    body: "Turn Ostinary on in System Settings › Privacy & Security › Accessibility.",
                                                     symbol: "lock.slash", tint: .orange), channels: [.notification, .banner])
                 FirefoxControl.askForAccess()
             }
@@ -367,8 +367,8 @@ final class DistractionBlocker {
         if let error, (error[NSAppleScript.errorNumber] as? Int) == -1743 {
             denied.insert(browser)
             if warnedDenied.insert(browser).inserted {
-                model.notifier.deliver(AlertContent(kind: .nudge, title: "Cadence can't block sites in this browser",
-                                                    body: "Allow it in System Settings › Privacy & Security › Automation › Cadence.",
+                model.notifier.deliver(AlertContent(kind: .nudge, title: "Ostinary can't block sites in this browser",
+                                                    body: "Allow it in System Settings › Privacy & Security › Automation › Ostinary.",
                                                     symbol: "lock.slash", tint: .orange), channels: [.notification, .banner])
             }
             return nil
@@ -388,7 +388,7 @@ final class DistractionBlocker {
         p.contentView = NSHostingView(rootView: VStack(spacing: 6) {
             Label("Blocked", systemImage: "lock.fill").font(.app(.headline)).foregroundStyle(.red)
             Text(text).font(.app(.callout)).multilineTextAlignment(.center)
-            Button("Open Cadence") { [weak self] in self?.hideHUD(); self?.model.openChecklist() }.controlSize(.small)
+            Button("Open Ostinary") { [weak self] in self?.hideHUD(); self?.model.openChecklist() }.controlSize(.small)
         }
         .padding(16).frame(width: 420)
         .background(RoundedRectangle(cornerRadius: Theme.radius).fill(Color(nsColor: .windowBackgroundColor)))

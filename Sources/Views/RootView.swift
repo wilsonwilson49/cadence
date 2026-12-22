@@ -17,7 +17,7 @@ struct RootView: View {
                     Image(nsImage: AppIconArt.badge(points: 26))
                         .resizable()
                         .frame(width: 26, height: 26)
-                    Text("Cadence").font(.app(.title3).weight(.bold))
+                    Text("Ostinary").font(.app(.title3).weight(.bold))
                     Spacer()
                 }
                 .padding(.horizontal, 16)

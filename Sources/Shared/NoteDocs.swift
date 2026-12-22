@@ -137,14 +137,14 @@ struct NoteDocLine: View {
                     if let x = docs.link(note.id) {
                         switch x.state {
                         case "off":
-                            Text("Kept in Cadence only.")
+                            Text("Kept in Ostinary only.")
                             Button("Sync with Google Docs") { Task { await docs.set(note.id, on: true) } }.foregroundStyle(Theme.accent)
                         case "gone":
                             Text("Its Google Doc was deleted in Drive. The note is still here.")
                             Button("Make a new one") { Task { await docs.set(note.id, on: true) } }.foregroundStyle(Theme.accent)
                         default:
                             if let u = x.url.flatMap(URL.init(string:)) { Link("Open in Google Docs", destination: u).foregroundStyle(Theme.accent) }
-                            Button("Keep in Cadence only") { Task { await docs.set(note.id, on: false) } }.foregroundStyle(Theme.accent)
+                            Button("Keep in Ostinary only") { Task { await docs.set(note.id, on: false) } }.foregroundStyle(Theme.accent)
                         }
                     } else {
                         Text((note.title + note.body).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "A Google Doc is made once you write something." : "Making a Google Doc…")
@@ -167,7 +167,7 @@ struct NoteDocsProblem: View {
     var body: some View {
         if docs.status.lost == true {
             HStack(spacing: 10) {
-                Label("Google ended the connection, so notes aren’t syncing with Google Docs right now. Your notes are safe in Cadence.", systemImage: "exclamationmark.triangle")
+                Label("Google ended the connection, so notes aren’t syncing with Google Docs right now. Your notes are safe in Ostinary.", systemImage: "exclamationmark.triangle")
                 Link("Connect again on the website", destination: NoteDocs.website)
             }
             .font(.app(.caption)).foregroundStyle(.secondary)
@@ -201,10 +201,10 @@ struct NoteDocsButton: View {
                     else if docs.status.granted == true { Button("Turn on") { Task { await docs.turn(on: true) } } }
                     else { Button("Open the website") { openURL(NoteDocs.website) } }
                 } message: {
-                    if docs.on { Text("Your notes stay in Cadence and the docs stay in your Drive, but they no longer follow each other.") }
+                    if docs.on { Text("Your notes stay in Ostinary and the docs stay in your Drive, but they no longer follow each other.") }
                     else {
-                        Text("Every note gets a Google Doc in a “Cadence Notes” folder in your Drive, and edits on either side show up on the other. You can keep single notes in Cadence only."
-                             + (docs.status.granted == true ? "" : " You connect it once on the website: click “Sync with Google Docs” on the Notes page there. Cadence can only open the files it makes itself."))
+                        Text("Every note gets a Google Doc in an “Ostinary Notes” folder in your Drive, and edits on either side show up on the other. You can keep single notes in Ostinary only."
+                             + (docs.status.granted == true ? "" : " You connect it once on the website: click “Sync with Google Docs” on the Notes page there. Ostinary can only open the files it makes itself."))
                     }
                 }
         }

@@ -33,7 +33,7 @@ enum AppFont {
     static let defaultFamily = system
     /// The short list offered first. More fonts are a menu away.
     static let presets: [(family: String, label: String)] = [
-        (system, "Cadence (as on the homepage)"), ("Verdana", "Verdana"), ("Helvetica Neue", "Helvetica"), ("Georgia", "Georgia"), ("Menlo", "Menlo"),
+        (system, "Ostinary (as on the homepage)"), ("Verdana", "Verdana"), ("Helvetica Neue", "Helvetica"), ("Georgia", "Georgia"), ("Menlo", "Menlo"),
     ]
     static var family: String { UserDefaults.standard.string(forKey: key) ?? defaultFamily }
     /// Wide faces (Verdana, Menlo) run large, so they're set a little smaller than the system sizes.

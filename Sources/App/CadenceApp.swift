@@ -34,7 +34,7 @@ struct CadenceApp: App {
         .menuBarExtraStyle(.window)
         .commands {
             CommandGroup(after: .appTermination) {
-                Button("Quit Cadence Completely") { StayRunning.quitCompletely() }
+                Button("Quit Ostinary Completely") { StayRunning.quitCompletely() }
                     .keyboardShortcut("q", modifiers: [.command, .option])
             }
         }
@@ -59,7 +59,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         AppIconArt.applyToDock()
         // Reminders run on a timer; keep App Nap from delaying it while Cadence has no window open.
         activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiatedAllowingIdleSystemSleep],
-                                                         reason: "Cadence reminders and check-ins")
+                                                         reason: "Ostinary reminders and check-ins")
     }
 
     private var activity: NSObjectProtocol?

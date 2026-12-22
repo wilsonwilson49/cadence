@@ -1,0 +1,5 @@
+/* The name people see. The app's file, executable, bundle ID and data folder are still called Cadence, so an update
+   replaces the old app in place and keeps its permissions, Dock icon, login item and data. Finder only uses this name when
+   CFBundleDisplayName in Info.plist matches the file name (Cadence) and LSHasLocalizedDisplayName is on (Support/Mac-Info.plist). */
+CFBundleName = "Ostinary";
+CFBundleDisplayName = "Ostinary";

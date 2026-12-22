@@ -92,10 +92,10 @@ struct MenuBarView: View {
             HStack(spacing: 6) {
                 Button { model.newTask() } label: { Image(systemName: "plus") }.help("New task")
                 Button { engine.triggerCheckIn(reason: .manual) } label: { Image(systemName: "sun.max") }.help("Check in")
-                Button("Open Cadence") { model.openChecklist() }
+                Button("Open Ostinary") { model.openChecklist() }
                 Spacer()
                 Button("Quit completely") { StayRunning.quitCompletely() }.buttonStyle(.borderless).foregroundStyle(.secondary)
-                    .help("Stops reminders until Cadence is opened again (⌥⌘Q). Closing the window or pressing ⌘Q keeps it running in the menu bar.")
+                    .help("Stops reminders until Ostinary is opened again (⌥⌘Q). Closing the window or pressing ⌘Q keeps it running in the menu bar.")
             }
             .controlSize(.small)
         }

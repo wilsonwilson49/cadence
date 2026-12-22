@@ -637,7 +637,7 @@ struct ScreenTimeView: View {
                             Image(systemName: "desktopcomputer").font(.app(.title2)).foregroundStyle(.cyan)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Turn on screen time").font(.app(.callout).weight(.semibold))
-                                Text("Cadence records which app is in front while you use the Mac, but not while it is idle, locked or asleep, and keeps a daily total for each app. Only those totals sync to your account, and nothing else about what you do is recorded.")
+                                Text("Ostinary records which app is in front while you use the Mac, but not while it is idle, locked or asleep, and keeps a daily total for each app. Only those totals sync to your account, and nothing else about what you do is recorded.")
                                     .font(.app(.caption)).foregroundStyle(.secondary)
                             }
                             Spacer()
@@ -740,7 +740,7 @@ struct ScreenTimeView: View {
 
     private var runningApps: [String] {
         let names = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.compactMap(\.localizedName)
-        return Array(Set(names)).filter { n in !store.settings.distractingApps.contains { $0.lowercased() == n.lowercased() } && n != "Cadence" }.sorted()
+        return Array(Set(names)).filter { n in !store.settings.distractingApps.contains { $0.lowercased() == n.lowercased() } && !["Ostinary", "Cadence"].contains(n) }.sorted()
     }
 
     private var settings: some View {
@@ -748,11 +748,11 @@ struct ScreenTimeView: View {
             SectionTitle(text: "Focus settings", symbol: "slider.horizontal.3")
             Card {
                 VStack(alignment: .leading, spacing: 12) {
-                    limitPicker("Daily screen-time limit", $store.settings.screenLimitMinutes, note: "Cadence nudges you once you go past it.")
+                    limitPicker("Daily screen-time limit", $store.settings.screenLimitMinutes, note: "Ostinary nudges you once you go past it.")
                     limitPicker("Daily limit for distracting apps", $store.settings.distractingLimitMinutes)
                     Divider()
                     Text("Distracting apps").font(.app(.callout).weight(.medium))
-                    Text("During a focus session, Cadence reminds you when one of these comes to the front, and time spent in them lowers your focus score.")
+                    Text("During a focus session, Ostinary reminds you when one of these comes to the front, and time spent in them lowers your focus score.")
                         .font(.app(.caption)).foregroundStyle(.secondary)
                     FlowRow(store.settings.distractingApps.map { app in
                         AnyView(HStack(spacing: 4) {

@@ -22,7 +22,7 @@ enum StudyMode: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .timed: return "Study and break periods on a clock, for as many rounds as you choose."
         case .dynamic: return "Run a preset of intervals, such as the class period, 25 minutes on and 5 off, or your own. Every length can be changed."
-        case .offline: return "Put the computer away and study on paper. Cadence keeps the time and records it if you use the computer during the session."
+        case .offline: return "Put the computer away and study on paper. Ostinary keeps the time and records it if you use the computer during the session."
         }
     }
 }

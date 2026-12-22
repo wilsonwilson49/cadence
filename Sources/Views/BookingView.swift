@@ -53,7 +53,7 @@ struct BookingView: View {
                             Image(systemName: "calendar.badge.exclamationmark").font(.app(.title2)).foregroundStyle(.orange)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Google Calendar isn't connected").font(.app(.callout).weight(.semibold))
-                                Text("Without Google Calendar, open time only accounts for items in Cadence, and bookings are saved as Cadence events without sending invitations.")
+                                Text("Without Google Calendar, open time only accounts for items in Ostinary, and bookings are saved as Ostinary events without sending invitations.")
                                     .font(.app(.caption)).foregroundStyle(.secondary)
                             }
                             Spacer()
@@ -85,7 +85,7 @@ struct BookingView: View {
 
                     if calendly.isConnected && !calendly.eventTypes.isEmpty { calendlyLinks }
 
-                    Text("Closed items are taken out of your open time, and open items are shown for information only. Events made in Cadence start out closed and tasks start out open, which you can change in each item's editor. “Copy open times” copies the list so you can paste it into an email.")
+                    Text("Closed items are taken out of your open time, and open items are shown for information only. Events made in Ostinary start out closed and tasks start out open, which you can change in each item's editor. “Copy open times” copies the list so you can paste it into an email.")
                         .font(.app(.caption)).foregroundStyle(.secondary)
                 }
                 .padding(22)
@@ -532,7 +532,7 @@ private struct BookingSheet: View {
                     Text("Saved to Google Calendar as a closed event. If you add an email, Google sends them an invitation.")
                         .font(.app(.caption)).foregroundStyle(.secondary)
                 } else {
-                    Text("Google Calendar isn't connected, so this is saved as a Cadence event only (no invitation).")
+                    Text("Google Calendar isn't connected, so this is saved as an Ostinary event only (no invitation).")
                         .font(.app(.caption)).foregroundStyle(.secondary)
                 }
                 if let error { Text(error).foregroundStyle(.red) }
@@ -580,13 +580,13 @@ private struct BookingSheet: View {
                     local.sourceCalendar = ev.calendarID; local.externalURL = ev.link?.absoluteString
                     store.upsert(local)
                 }
-                done(mail.isEmpty ? "Booked “\(finalTitle)” in Cadence and Google Calendar." : "Booked “\(finalTitle)”, and an invitation was sent to \(mail).")
+                done(mail.isEmpty ? "Booked “\(finalTitle)” in Ostinary and Google Calendar." : "Booked “\(finalTitle)”, and an invitation was sent to \(mail).")
             } catch {
                 self.error = error.localizedDescription
             }
         } else {
             store.upsert(local)
-            done("Booked “\(finalTitle)” on your Cadence calendar.")
+            done("Booked “\(finalTitle)” on your Ostinary calendar.")
         }
     }
 }

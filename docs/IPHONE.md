@@ -1,4 +1,4 @@
-# Cadence for iPhone
+# Ostinary for iPhone
 
 The iPhone app (`iOS/`, Xcode target **CadenceMobile**, bundle ID `com.ryanpark.cadence.ios`) shares the Mac app's data model and sync code (`Sources/Model`, `SyncService`), so it uses the same account as the Mac and the website.
 
@@ -80,7 +80,7 @@ There's no free way onto the App Store. It requires the **Apple Developer Progra
 1. Open https://appstoreconnect.apple.com and go to **Apps › + › New App**.
 2. Fill it in:
    - **Platform:** iOS
-   - **Name:** "Cadence". If that's taken, try something like "Cadence: Habits & Reflection".
+   - **Name:** "Ostinary". If that's taken, try something like "Ostinary: Habits & Reflection".
    - **Primary language:** English (US)
    - **Bundle ID:** `com.ryanpark.cadence.ios`. Xcode registers it the first time you build with your paid team.
    - **SKU:** anything, e.g. `cadence-ios`
@@ -95,7 +95,7 @@ There's no free way onto the App Store. It requires the **Apple Developer Progra
 In **App Privacy**, click **Get Started** and answer that data **is collected**:
 
 - **User Content › Other User Content:** your tasks, habits, reflections and focus sessions. Linked to the user, used for App Functionality, not used for tracking.
-- **Identifiers › User ID:** your Cadence username. Linked to the user, used for App Functionality, not used for tracking.
+- **Identifiers › User ID:** your Ostinary username. Linked to the user, used for App Functionality, not used for tracking.
 - Nothing else: no tracking, no analytics, no ads.
 
 This matches `iOS/PrivacyInfo.xcprivacy`, which is already in the app.
@@ -105,7 +105,7 @@ This matches `iOS/PrivacyInfo.xcprivacy`, which is already in the app.
 - **Promotional text:** Plan your day, build habits that stick, and reflect on what you finish.
 - **Description:**
 
-  > Cadence is a daily planner that keeps you honest. Check off your list, and every time you do, write a short reflection — they add up to a record of how you work best.
+  > Ostinary is a daily planner that keeps you honest. Check off your list, and every time you do, write a short reflection — they add up to a record of how you work best.
   >
   > • Today: your tasks, habits and schedule in one place
   > • Habits that stick: stack new habits on old ones, replace bad ones, keep streaks, and never miss twice
@@ -113,7 +113,7 @@ This matches `iOS/PrivacyInfo.xcprivacy`, which is already in the app.
   > • Tasks that stay on your list until they're done, with due dates
   > • Focus mode: set a timer, race your list, earn points and level up
   > • Reminders that find you, plus a morning check-in
-  > • Syncs with Cadence on the Mac and the web
+  > • Syncs with Ostinary on the Mac and the web
 - **Keywords:** planner,habits,habit tracker,checklist,to-do,reflection,journal,focus,routine,productivity
 - **Support URL:** https://cadenceplanner.vercel.app
 - **Copyright:** 2026 your name
@@ -132,6 +132,6 @@ This matches `iOS/PrivacyInfo.xcprivacy`, which is already in the app.
 ### Review rules the app already handles
 - **Account deletion (5.1.1(v)):** More › Account › Delete account.
 - **Minimum functionality (4.2):** it's a native app, not a website wrapper.
-- **Sign in with Apple:** not required, because Cadence uses its own accounts and no third-party login.
+- **Sign in with Apple:** not required, because Ostinary uses its own accounts and no third-party login.
 - **Export compliance:** set to HTTPS only (`ITSAppUsesNonExemptEncryption = NO`), so there are no export questions.
 - **Privacy manifest:** `PrivacyInfo.xcprivacy` is included.

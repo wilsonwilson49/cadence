@@ -129,9 +129,9 @@ struct ReflectionsView: View {
     private func export() {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [UTType(filenameExtension: "md") ?? .plainText]
-        panel.nameFieldStringValue = "Cadence Reflections \(DateKey.string(Date())).md"
+        panel.nameFieldStringValue = "Ostinary Reflections \(DateKey.string(Date())).md"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        var out = "# Cadence Reflections\n\n"
+        var out = "# Ostinary Reflections\n\n"
         let groups = Dictionary(grouping: store.reflections) { $0.createdAt.startOfDay }.sorted { $0.key > $1.key }
         for (day, items) in groups {
             out += "## \(day.formatted(.dateTime.weekday(.wide).month(.wide).day().year()))\n\n"

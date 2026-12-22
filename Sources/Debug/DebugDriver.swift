@@ -106,7 +106,7 @@ enum DebugDriver {
         if LaunchOptions.has("-demo") && model.store.notes.isEmpty {
             var n = Note(title: "Chem test topics", rich: RichBlock.demo)
             n.pinned = true
-            model.store.notes = [n, Note(title: "Ideas", body: "Cadence: study timer in the menu bar")]
+            model.store.notes = [n, Note(title: "Ideas", body: "Ostinary: study timer in the menu bar")]
         }
         // -study <timed|dynamic|offline>: opens Study with a session running (class period: on the first demo course).
         if let m = LaunchOptions.value("-study"), let mode = StudyMode(rawValue: m) {
@@ -419,7 +419,7 @@ enum DebugDriver {
                 case "skip": break
                 case "note":
                     let win = KeyWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 500), styleMask: [.titled], backing: .buffered, defer: false)
-                    win.contentViewController = NSHostingController(rootView: CoverNote(text: "Cadence: time to decide what's next", moveHere: {})
+                    win.contentViewController = NSHostingController(rootView: CoverNote(text: "Ostinary: time to decide what's next", moveHere: {})
                         .frame(width: 900, height: 500).background(Color(nsColor: ScreenCover.color)).modifier(AppFontScope()))
                     win.title = "Other screen preview"; win.isReleasedWhenClosed = false
                     win.center(); win.orderFrontRegardless()

@@ -124,7 +124,7 @@ final class MobileStudy: ObservableObject {
                 }
             }
         case .offline:
-            if r.plannedMinutes > 0 { events.append((Double(r.plannedMinutes * 60), "Time's up", "\(r.plannedMinutes) min of \(r.title) away from the phone. Open Cadence to log it.")) }
+            if r.plannedMinutes > 0 { events.append((Double(r.plannedMinutes * 60), "Time's up", "\(r.plannedMinutes) min of \(r.title) away from the phone. Open Ostinary to log it.")) }
         }
         for (i, e) in events.enumerated() where e.0 > done + 1 {
             let c = UNMutableNotificationContent()
@@ -211,7 +211,7 @@ private struct MobileStudySetup: View {
                     }
                 }
             } footer: {
-                if mode == .offline { Text("Put the phone face down or in another room. Time with Cadence open is counted as phone use.") }
+                if mode == .offline { Text("Put the phone face down or in another room. Time with Ostinary open is counted as phone use.") }
             }
             Section {
                 Button { start() } label: { Label("Start \(mode == .offline ? "no-phone" : "interval") session", systemImage: "play.fill").frame(maxWidth: .infinity) }
@@ -287,7 +287,7 @@ private struct MobileRunningStudy: View {
                 if r.mode == .dynamic { classPeriod(r, course) }
                 if r.mode == .offline {
                     Section {
-                        Label(r.screenSeconds < 10 ? "Phone not used so far" : "Cadence open \(durationString(seconds: r.screenSeconds))",
+                        Label(r.screenSeconds < 10 ? "Phone not used so far" : "Ostinary open \(durationString(seconds: r.screenSeconds))",
                               systemImage: r.screenSeconds < 10 ? "checkmark.circle" : "iphone")
                             .foregroundStyle(r.screenSeconds < 10 ? .green : .orange)
                     } footer: { Text("Put the phone down. A notification arrives when the time is up.") }

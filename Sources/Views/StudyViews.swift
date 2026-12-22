@@ -173,7 +173,7 @@ private struct StudySetup: View {
                 MinutesField(value: $offlineMinutes, range: 0...600, choices: [30, 45, 60, 90, 120, 180])
                 Text(offlineMinutes == 0 ? "(0 = until I stop)" : "").font(.app(.caption)).foregroundStyle(.secondary)
             }
-            Text("Close the laptop or move away from it. If you use the computer during the session, Cadence records it and reminds you.")
+            Text("Close the laptop or move away from it. If you use the computer during the session, Ostinary records it and reminds you.")
                 .font(.app(.caption)).foregroundStyle(.secondary)
         }
     }

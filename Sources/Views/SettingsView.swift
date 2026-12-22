@@ -174,7 +174,7 @@ struct SettingsView: View {
                 Button("Preview the strict cover") { model.nag.preview(.strict) }
             }
         } header: { Text("Tough love") } footer: {
-            Text("A task set to Strict (in its editor, under “For things you'd rather put off”) blocks these until it is checked off. Blocked apps are hidden as soon as they come to the front. Websites are blocked in Safari, Chrome, Arc, Brave, Edge, Vivaldi, Opera and Firefox. The first time, macOS asks whether Cadence may control the browser. Firefox can't be controlled that way, so it needs Cadence turned on in System Settings › Privacy & Security › Accessibility, and a blocked Firefox tab is closed and replaced by the blocked page (⌘⇧T brings it back afterwards).")
+            Text("A task set to Strict (in its editor, under “For things you'd rather put off”) blocks these until it is checked off. Blocked apps are hidden as soon as they come to the front. Websites are blocked in Safari, Chrome, Arc, Brave, Edge, Vivaldi, Opera and Firefox. The first time, macOS asks whether Ostinary may control the browser. Firefox can't be controlled that way, so it needs Ostinary turned on in System Settings › Privacy & Security › Accessibility, and a blocked Firefox tab is closed and replaced by the blocked page (⌘⇧T brings it back afterwards).")
         }
     }
 
@@ -187,7 +187,7 @@ struct SettingsView: View {
                     .font(.app(.caption)).foregroundStyle(.green)
             } else {
                 HStack(spacing: 8) {
-                    Label("Firefox needs Accessibility access before Cadence can block sites in it.", systemImage: "exclamationmark.triangle.fill")
+                    Label("Firefox needs Accessibility access before Ostinary can block sites in it.", systemImage: "exclamationmark.triangle.fill")
                         .font(.app(.caption)).foregroundStyle(.orange)
                     Button("Allow…") { FirefoxControl.askForAccess(); FirefoxControl.openAccessibilitySettings() }
                         .controlSize(.small)
@@ -242,7 +242,7 @@ struct SettingsView: View {
                 Button("Preview the away wall") { model.walls.show(.away(from: Date().addingTimeInterval(-47 * 60), to: Date()), preview: true) }
             }
         } header: { Text("Screen time walls") } footer: {
-            Text("Walls cover every screen until you answer. While one is up, other apps, ⌘-Tab, the Dock and the menu bar are out of reach, and an app that comes forward is sent back. To get out of one, ⌥⌘Q quits Cadence completely. Your answers are kept under Reflections.")
+            Text("Walls cover every screen until you answer. While one is up, other apps, ⌘-Tab, the Dock and the menu bar are out of reach, and an app that comes forward is sent back. To get out of one, ⌥⌘Q quits Ostinary completely. Your answers are kept under Reflections.")
                 .font(.app(.caption)).foregroundStyle(.secondary)
         }
     }
@@ -290,7 +290,7 @@ struct SettingsView: View {
 
     private var runningApps: [String] {
         NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular }.compactMap(\.localizedName)
-            .filter { n in n != "Cadence" && !store.settings.distractingApps.contains { $0.lowercased() == n.lowercased() } }.sorted()
+            .filter { n in !["Ostinary", "Cadence"].contains(n) && !store.settings.distractingApps.contains { $0.lowercased() == n.lowercased() } }.sorted()
     }
 
     private func addApp() {
@@ -330,7 +330,7 @@ struct SettingsView: View {
                     .font(.app(.caption)).foregroundStyle(.secondary)
             }
         } header: {
-            Text("Sync with Cadence Web")
+            Text("Sync with Ostinary Web")
         } footer: {
             Text("Tasks, completions, reflections and shared settings sync both ways about every minute and a few seconds after each change. Google sign-in and calendar picks stay on each device.")
                 .font(.app(.caption)).foregroundStyle(.secondary)
@@ -352,7 +352,7 @@ struct SettingsView: View {
                     NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")!)
                 }
             }
-            Text("To make macOS notifications stay on screen until you act on them, set Cadence's style to “Persistent” in System Settings › Notifications. Cadence's own on-screen banners always stay until dismissed.")
+            Text("To make macOS notifications stay on screen until you act on them, set Ostinary's style to “Persistent” in System Settings › Notifications. Ostinary's own on-screen banners always stay until dismissed.")
                 .font(.app(.caption)).foregroundStyle(.secondary)
 
             VStack(alignment: .leading, spacing: 6) {
@@ -373,7 +373,7 @@ struct SettingsView: View {
             HStack {
                 Button("Send a test reminder") {
                     Notifier.shared.deliver(AlertContent(kind: .test, title: "Test reminder",
-                                                         body: "This is how Cadence reminders will look.",
+                                                         body: "This is how Ostinary reminders will look.",
                                                          symbol: "bell.badge.fill", tint: .blue),
                                             channels: store.settings.defaultChannels)
                 }
@@ -439,7 +439,7 @@ struct SettingsView: View {
 
     private var checkInSection: some View {
         Section {
-            Toggle("When Cadence starts (including at login)", isOn: $store.settings.checkInOnLaunch)
+            Toggle("When Ostinary starts (including at login)", isOn: $store.settings.checkInOnLaunch)
             Toggle("When the Mac wakes from sleep", isOn: $store.settings.checkInOnWake)
             Toggle("When the screen is unlocked", isOn: $store.settings.checkInOnUnlock)
             Toggle("Only if something is still unchecked", isOn: $store.settings.checkInOnlyWhenIncomplete)
@@ -476,7 +476,7 @@ struct SettingsView: View {
             }
             Button("Answer the questions again…") { model.retakeOnboarding() }
         } header: { Text("Pressure") } footer: {
-            Text("How hard Cadence keeps after you. A mode sets the checklist reminder, the check-in, how task reminders alert you, how new tasks keep after you and blocking during focus. Each of those can still be changed below. Tasks you already have are not changed.")
+            Text("How hard Ostinary keeps after you. A mode sets the checklist reminder, the check-in, how task reminders alert you, how new tasks keep after you and blocking during focus. Each of those can still be changed below. Tasks you already have are not changed.")
         }
     }
 
@@ -514,7 +514,7 @@ struct SettingsView: View {
 
     private var startupSection: some View {
         Section {
-            Toggle("Open Cadence automatically when I log in (on by default)", isOn: Binding(get: { loginItemOn }, set: setLoginItem))
+            Toggle("Open Ostinary automatically when I log in (on by default)", isOn: Binding(get: { loginItemOn }, set: setLoginItem))
             if SMAppService.mainApp.status == .requiresApproval {
                 Text("macOS needs your approval in System Settings › General › Login Items.")
                     .font(.app(.caption)).foregroundStyle(.orange)
@@ -524,16 +524,16 @@ struct SettingsView: View {
                 ForEach(DockIconMode.allCases) { Text($0.title).tag($0) }
             }
             Toggle("⌘Q closes the windows instead of quitting", isOn: Binding(get: { quitCloses }, set: { quitCloses = $0; StayRunning.quitClosesWindows = $0 }))
-            Toggle("Keep Cadence alive", isOn: Binding(get: { keepAlive }, set: { on in
+            Toggle("Keep Ostinary alive", isOn: Binding(get: { keepAlive }, set: { on in
                 do { try StayRunning.setKeepAlive(on); keepAlive = on; keepAliveError = nil }
                 catch { keepAliveError = "Couldn't change it: \(error.localizedDescription)" }
             }))
             Text(keepAlive
-                 ? "macOS starts Cadence when you log in and brings it back within seconds if it crashes or is force-quit. Only “Quit completely” stops it, until your next login. Turning this on restarts Cadence once."
-                 : "Turn on to have macOS keep Cadence running all the time, even if it crashes or is force-quit.")
+                 ? "macOS starts Ostinary when you log in and brings it back within seconds if it crashes or is force-quit. Only “Quit completely” stops it, until your next login. Turning this on restarts Ostinary once."
+                 : "Turn on to have macOS keep Ostinary running all the time, even if it crashes or is force-quit.")
                 .font(.app(.caption)).foregroundStyle(.secondary)
             if let keepAliveError { Text(keepAliveError).font(.app(.caption)).foregroundStyle(.red) }
-            Text("Closing the window does not quit Cadence. It keeps running in the menu bar, so reminders, check-ins and blocking keep working\(dockMode == .never ? ", with no Dock icon at all" : ""). To quit completely, press ⌥⌘Q or use the menu bar icon.")
+            Text("Closing the window does not quit Ostinary. It keeps running in the menu bar, so reminders, check-ins and blocking keep working\(dockMode == .never ? ", with no Dock icon at all" : ""). To quit completely, press ⌥⌘Q or use the menu bar icon.")
                 .font(.app(.caption)).foregroundStyle(.secondary)
         } header: {
             Text("Running in the background")
@@ -551,16 +551,16 @@ struct SettingsView: View {
                     Button("Disconnect", role: .destructive) { google.disconnect() }
                 }
                 if google.viaServer {
-                    Text("Using the Google connection from your Cadence account, so it's the same on the web and every device. Disconnecting here disconnects it everywhere.")
+                    Text("Using the Google connection from your Ostinary account, so it's the same on the web and every device. Disconnecting here disconnects it everywhere.")
                         .font(.app(.caption)).foregroundStyle(.secondary)
                 }
-                Toggle("Show Google events in Cadence calendars", isOn: $store.settings.showGoogleEvents)
+                Toggle("Show Google events in Ostinary calendars", isOn: $store.settings.showGoogleEvents)
                 if google.viaServer {
                     if google.tasksGranted {
                         Toggle("Sync Google Tasks (they show up as tasks kept until done; checking one off completes it in Google)", isOn: $store.settings.syncGoogleTasks)
                     } else {
                         HStack {
-                            Text("Google Tasks: your Google connection is from before Cadence supported it. Connect again on the website to add it.")
+                            Text("Google Tasks: your Google connection is from before Ostinary supported it. Connect again on the website to add it.")
                                 .font(.app(.caption)).foregroundStyle(.secondary)
                             Spacer()
                             Link("Open website settings", destination: URL(string: "\(SyncService.defaultServer)/app/settings")!)
@@ -694,7 +694,7 @@ struct SettingsView: View {
                 Spacer()
                 if let s = importer.lastSummary { Text(s).font(.app(.caption)).foregroundStyle(.secondary).lineLimit(2) }
             }
-            Text("Imported items never send notifications, but you can turn them on for one item in its editor. Deleting an imported item hides it permanently. Google Calendar is re-checked every 2 minutes (and when Cadence comes to the front), so edits, moves and deletions there show up here quickly; Calendly every 30 minutes.")
+            Text("Imported items never send notifications, but you can turn them on for one item in its editor. Deleting an imported item hides it permanently. Google Calendar is re-checked every 2 minutes (and when Ostinary comes to the front), so edits, moves and deletions there show up here quickly; Calendly every 30 minutes.")
                 .font(.app(.caption)).foregroundStyle(.secondary)
         } header: {
             Text("Calendar imports")
@@ -770,7 +770,7 @@ struct SettingsView: View {
         switch authStatus {
         case .authorized: return "Notifications are allowed"
         case .provisional: return "Notifications are delivered quietly"
-        case .denied: return "Notifications are turned off for Cadence, so on-screen banners are used instead"
+        case .denied: return "Notifications are turned off for Ostinary, so on-screen banners are used instead"
         default: return "Notification permission not requested yet"
         }
     }

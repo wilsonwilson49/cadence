@@ -2089,7 +2089,7 @@ function settingsView() {
         <button class="btn danger" data-act="delete-account">${ic('trash')} Delete account…</button></div>
       <div class="srow"><div>Desktop apps<div class="small muted">The apps for Mac, Windows and Linux keep reminders running in the background. They are still named Cadence until their next update.</div></div>
         <div class="row" style="flex-wrap:wrap;justify-content:flex-end">${downloadButtons()}</div></div>
-      <div class="srow"><div>Mac app<div class="small muted">In the Mac app, open Settings › Sync with Cadence Web and sign in with this username and password. The Mac app finds this site by itself.</div></div></div>
+      <div class="srow"><div>Mac app<div class="small muted">In the Mac app, open Settings › Sync with Ostinary Web and sign in with this username and password. Older versions call it Sync with Cadence Web. The Mac app finds this site by itself.</div></div></div>
     </div></div>
 
     ${window.cadenceDesktop?.setOpenAtLogin ? `<div><h3>This computer</h3><div class="card">
@@ -4629,7 +4629,7 @@ const actions = {
   'note-new': () => { const n = store.upsertNote({ id: M.uuid(), title: '', body: '', createdAt: M.iso(new Date()) }); ui.noteSel = n.id; ui.noteSearch = ''; render(); setTimeout(() => document.getElementById(`noteTitle-${n.id}`)?.focus(), 0); },
   'docs-connect': () => {
     const d = store.docs, go = () => { if (d.granted) store.setDocs(true).catch(e => toast(e.message, { icon: 'alert' })); else location.href = '/api/google/connect?docs=1'; };
-    confirmThen('Sync notes with Google Docs?', 'Every note gets a Google Doc in a “Ostinary Notes” folder in your Drive, and edits on either side show up on the other. You can keep single notes in Ostinary only. Google asks you to let Ostinary see and change the files it makes itself; it can’t open anything else in your Drive.', d.granted ? 'Turn on' : 'Continue to Google', go);
+    confirmThen('Sync notes with Google Docs?', 'Every note gets a Google Doc in an “Ostinary Notes” folder in your Drive, and edits on either side show up on the other. You can keep single notes in Ostinary only. Google asks you to let Ostinary see and change the files it makes itself; it can’t open anything else in your Drive.', d.granted ? 'Turn on' : 'Continue to Google', go);
   },
   'docs-off': () => confirmThen('Stop syncing notes with Google Docs?', 'Your notes stay in Ostinary and the docs stay in your Drive, but they no longer follow each other.', 'Stop syncing', () => store.setDocs(false).catch(e => toast(e.message, { icon: 'alert' }))),
   'docs-flash-x': () => { ui.docsFlash = null; render(); },

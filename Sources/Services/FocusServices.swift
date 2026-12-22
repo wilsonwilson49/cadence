@@ -355,7 +355,7 @@ final class FocusEngine: ObservableObject {
         if let awake { ProcessInfo.processInfo.endActivity(awake); self.awake = nil }
         guard on, let medium else { return }
         awake = ProcessInfo.processInfo.beginActivity(options: medium == .paper ? [.idleDisplaySleepDisabled, .idleSystemSleepDisabled] : [.idleSystemSleepDisabled],
-                                                      reason: "Cadence quick focus")
+                                                      reason: "Ostinary quick focus")
     }
     /// (Never in a test copy.)
     func turnDisplayOff(after seconds: Double = 0) {
@@ -371,7 +371,7 @@ final class FocusEngine: ObservableObject {
     private func wakeDisplay() {
         guard !LaunchOptions.has("-dataDir") else { return }
         var id = IOPMAssertionID(0)
-        IOPMAssertionDeclareUserActivity("Cadence quick focus is over" as CFString, kIOPMUserActiveLocal, &id)
+        IOPMAssertionDeclareUserActivity("Ostinary quick focus is over" as CFString, kIOPMUserActiveLocal, &id)
     }
 
     /// Off screen, using the Mac counts as away, except the first 10 seconds each time (to look at the clock, or stop).

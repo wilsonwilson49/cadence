@@ -290,7 +290,7 @@ final class MobileModel: ObservableObject {
         if s.checkInOnLaunch {
             let c = UNMutableNotificationContent()
             c.title = "Time to check in"
-            c.body = "Open Cadence to see today's checklist and habits."
+            c.body = "Open Ostinary to see today's checklist and habits."
             c.sound = .default
             center.add(UNNotificationRequest(identifier: "checkin", content: c,
                                              trigger: UNCalendarNotificationTrigger(dateMatching: DateComponents(hour: 8, minute: 30), repeats: true)))
@@ -298,7 +298,7 @@ final class MobileModel: ObservableObject {
         if focus.running && !focus.isPaused {
             let c = UNMutableNotificationContent()
             c.title = "Your focus session is over"
-            c.body = "Open Cadence to see your score and write your reflections."
+            c.body = "Open Ostinary to see your score and write your reflections."
             c.sound = .default
             center.add(UNNotificationRequest(identifier: "focus-end", content: c,
                                              trigger: UNTimeIntervalNotificationTrigger(timeInterval: max(1, focus.endsAt.timeIntervalSinceNow), repeats: false)))

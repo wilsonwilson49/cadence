@@ -100,7 +100,7 @@ final class StudyEngine: ObservableObject {
             }
             if pendingScreen >= 15 { update { _ in } }
             if let left = r.offlineSecondsLeft(now), left <= 0, notified.insert("offline-done").inserted {
-                notify("Time's up", "\(r.plannedMinutes) min of \(r.title) away from the screen. End the session in Cadence to log it.", symbol: "book.closed")
+                notify("Time's up", "\(r.plannedMinutes) min of \(r.title) away from the screen. End the session in Ostinary to log it.", symbol: "book.closed")
             }
         }
     }

@@ -425,7 +425,7 @@ struct TaskEditor: View {
                         if task.isEvent {
                             Toggle(isOn: $syncGoogle) { Label("Sync with Google Calendar", systemImage: "arrow.triangle.2.circlepath") }
                             Text(syncGoogle ? "Creates it in your Google Calendar\(task.recurrence.isRepeating ? " (with the repeat schedule)" : ""); edits stay in sync both ways."
-                                            : "Keep this event in Cadence only.")
+                                            : "Keep this event in Ostinary only.")
                                 .font(.app(.caption)).foregroundStyle(.secondary)
                         } else {
                             Toggle("Also add to Google Calendar", isOn: $addToGoogle)
@@ -465,7 +465,7 @@ struct TaskEditor: View {
         }
         .confirmationDialog(isGoogleSynced ? "Remove “\(task.title)”?" : "Delete “\(task.title)”?", isPresented: $confirmDelete) {
             if isGoogleSynced {
-                Button("Hide in Cadence") { store.delete(taskID: task.id); model.editingTask = nil }
+                Button("Hide in Ostinary") { store.delete(taskID: task.id); model.editingTask = nil }
                 Button("Delete from Google Calendar too", role: .destructive) {
                     let t = task
                     Task {
@@ -1006,7 +1006,7 @@ struct TaskEditor: View {
                     model.editingTask = nil
                 } catch {
                     store.upsert(t)
-                    self.error = "Saved in Cadence only, because Google Tasks failed: \(error.localizedDescription)"
+                    self.error = "Saved in Ostinary only, because Google Tasks failed: \(error.localizedDescription)"
                 }
                 saving = false
             }
@@ -1051,7 +1051,7 @@ struct TaskEditor: View {
                     model.editingTask = nil
                 } catch {
                     store.upsert(t)
-                    self.error = "Saved in Cadence only, because Google Calendar failed: \(error.localizedDescription)"
+                    self.error = "Saved in Ostinary only, because Google Calendar failed: \(error.localizedDescription)"
                 }
                 saving = false
             }
@@ -1074,7 +1074,7 @@ struct TaskEditor: View {
                 }
                 model.editingTask = nil
             } catch {
-                self.error = "Saved in Cadence, but Google Calendar failed: \(error.localizedDescription)"
+                self.error = "Saved in Ostinary, but Google Calendar failed: \(error.localizedDescription)"
             }
             saving = false
         }

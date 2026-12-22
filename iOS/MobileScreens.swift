@@ -463,7 +463,7 @@ struct FocusScreen: View {
                 }
                 .buttonStyle(.plain)
             }
-        } footer: { Text("Tick each task as you finish it. The reflections are written after the time is up. Time outside Cadence is counted as away.") }
+        } footer: { Text("Tick each task as you finish it. The reflections are written after the time is up. Time outside Ostinary is counted as away.") }
         let bonus = store.bonusTasks().filter { !$0.isDone || focus.bonusDone($0.task.id) > 0 }
         if !bonus.isEmpty {
             Section {
@@ -647,7 +647,7 @@ struct MoreScreen: View {
                     Link(destination: URL(string: "\(SyncService.defaultServer)/terms")!) { Label("Terms of Service", systemImage: "doc.text") }
                     Link(destination: URL(string: "mailto:cadencemain26@gmail.com")!) { Label("Contact", systemImage: "envelope") }
                 } footer: {
-                    Text("Cadence \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")")
+                    Text("Ostinary \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")")
                 }
             }
             .navigationTitle("More")
@@ -758,7 +758,7 @@ struct SettingsScreen: View {
                 }
             } header: { Text("Reminders") } footer: {
                 Text(model.notificationsAllowed ? "Reminders come as notifications, planned ahead for the next few days."
-                     : "Notifications are off for Cadence. Turn them on in the Settings app › Notifications › Cadence.")
+                     : "Notifications are off for Ostinary. Turn them on in the Settings app › Notifications › Ostinary.")
             }
             Section {
                 Toggle("Keep new tasks on my list until they are done", isOn: $store.settings.defaultUntilDone)
@@ -809,7 +809,7 @@ struct SettingsScreen: View {
             .padding(.vertical, 2)
             Button("Answer the questions again") { model.retakeOnboarding() }
         } header: { Text("Pressure") } footer: {
-            Text("How hard Cadence keeps after you. It syncs, so the Mac app and the website use the same mode. Tasks you already have are not changed.")
+            Text("How hard Ostinary keeps after you. It syncs, so the Mac app and the website use the same mode. Tasks you already have are not changed.")
         }
     }
 }
@@ -835,7 +835,7 @@ struct AccountScreen: View {
                 } footer: { Text("Your checklist, habits, reflections and focus sessions sync with the Mac app and \(SyncService.defaultServer.replacingOccurrences(of: "https://", with: "")).") }
                 Section {
                     Button("Delete account…", role: .destructive) { confirmDelete = true }
-                } footer: { Text("Permanently erases your Cadence account and everything stored with it on our servers, and disconnects Google and Calendly.") }
+                } footer: { Text("Permanently erases your Ostinary account and everything stored with it on our servers, and disconnects Google and Calendly.") }
             } else {
                 Section {
                     Picker("", selection: $creating) { Text("Sign in").tag(false); Text("Create account").tag(true) }.pickerStyle(.segmented)
@@ -847,7 +847,7 @@ struct AccountScreen: View {
                     .disabled(username.trimmingCharacters(in: .whitespaces).isEmpty || password.isEmpty || sync.isSigningIn)
                     if case .error(let msg) = sync.status { Text(msg).foregroundStyle(.red).font(.app(.footnote)) }
                 } footer: {
-                    Text("Use the same account as the Mac app and the website. Cadence also works on this iPhone without an account, but then nothing syncs.")
+                    Text("Use the same account as the Mac app and the website. Ostinary also works on this iPhone without an account, but then nothing syncs.")
                 }
             }
         }

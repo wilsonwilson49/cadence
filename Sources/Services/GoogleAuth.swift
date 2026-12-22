@@ -237,14 +237,14 @@ final class LoopbackServer: @unchecked Sendable {
     }
 
     private static func page(ok: Bool) -> String {
-        let msg = ok ? "Cadence is connected to Google Calendar. You can close this tab."
-                     : "Sign-in didn't complete. Return to Cadence and try again."
+        let msg = ok ? "Ostinary is connected to Google Calendar. You can close this tab."
+                     : "Sign-in didn't complete. Return to Ostinary and try again."
         return """
-        <!doctype html><html><head><meta charset="utf-8"><title>Cadence</title>
+        <!doctype html><html><head><meta charset="utf-8"><title>Ostinary</title>
         <style>body{font:16px -apple-system,system-ui;display:grid;place-items:center;height:100vh;margin:0;background:#f5f5f7;color:#1d1d1f}
         div{background:#fff;padding:32px 40px;border-radius:16px;box-shadow:0 4px 24px #0001;max-width:420px;text-align:center}
         @media(prefers-color-scheme:dark){body{background:#1d1d1f;color:#f5f5f7}div{background:#2c2c2e}}</style></head>
-        <body><div><h2>Cadence</h2><p>\(msg)</p></div></body></html>
+        <body><div><h2>Ostinary</h2><p>\(msg)</p></div></body></html>
         """
     }
 }

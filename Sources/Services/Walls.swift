@@ -55,7 +55,7 @@ final class Walls: ObservableObject {
             return
         }
         let wall = AnyView(content.frame(maxWidth: .infinity, maxHeight: .infinity).preferredColorScheme(.dark))
-        let note = "Cadence: \(Self.otherScreenText(kind))"
+        let note = "Ostinary: \(Self.otherScreenText(kind))"
         let other = { (here: @escaping () -> Void) in AnyView(CoverNote(text: note, moveHere: here)) }
         if let cover, cover.isUp {
             // The next reflection: same cover, new wall.

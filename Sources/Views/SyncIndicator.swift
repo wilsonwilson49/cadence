@@ -23,7 +23,7 @@ struct SyncIndicator: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(SyncButtonStyle(prominent: prominent))
-            .help("This Mac isn't connected to your Cadence account. Click to sign in.")
+            .help("This Mac isn't connected to your Ostinary account. Click to sign in.")
         } else {
             Button { sync.sync(manual: true) } label: {
                 HStack(spacing: 6) {

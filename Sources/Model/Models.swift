@@ -21,7 +21,7 @@ enum AlertChannel: String, Codable, CaseIterable, Identifiable {
     var detail: String {
         switch self {
         case .notification: return "macOS Notification Center. Banner vs. persistent alert style is chosen in System Settings."
-        case .banner: return "A Cadence banner in the top-right corner that stays until you dismiss it."
+        case .banner: return "An Ostinary banner in the top-right corner that stays until you dismiss it."
         case .sound: return "Play a chime."
         case .checkIn: return "Pop open the daily checklist window."
         }

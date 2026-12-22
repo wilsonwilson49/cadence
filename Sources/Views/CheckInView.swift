@@ -107,7 +107,7 @@ struct CheckInView: View {
             HStack {
                 Button { onClose(); model.newTask() } label: { Label("Add task", systemImage: "plus") }
                 Spacer()
-                Button("Open Cadence") { onClose(); model.openChecklist() }
+                Button("Open Ostinary") { onClose(); model.openChecklist() }
                 Button("Done for now", action: onClose)
                     .keyboardShortcut(.defaultAction)
                     .buttonStyle(.borderedProminent)
