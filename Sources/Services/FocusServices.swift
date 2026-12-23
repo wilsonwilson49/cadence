@@ -169,9 +169,19 @@ final class FocusEngine: ObservableObject {
     var isAutoPaused: Bool { isPaused && pauseReason != nil }
     /// Paused time so far in this session (finished breaks).
     var totalPausedSeconds: Int { pausedSeconds }
-    /// Off the computer: a task in it is marked so. Leaving or sleeping doesn't pause it, and a locked screen or
-    /// sleeping display isn't time away.
-    var isOffComputer: Bool { picked.contains { occurrence($0)?.task.workPlace == .paper } }
+    /// "Off-computer work" switched on or off during this session. nil = as its tasks are marked.
+    @Published private(set) var offComputer: Bool?
+    /// Off the computer: switched on, or a task in it is marked so. Leaving or sleeping doesn't pause it, and a locked
+    /// screen or sleeping display isn't time away. (Work on an off-screen task has its own rules: isOffScreen.)
+    var isOffComputer: Bool { !isOffScreen && (offComputer ?? picked.contains { occurrence($0)?.task.workPlace != nil }) }
+    /// The switch. An off-screen task goes back to being off screen when it's turned on again.
+    func setOffComputer(_ on: Bool) {
+        guard running, mode != .quick else { return }
+        offComputer = on
+        if mode == .work { medium = on ? workOccurrence?.task.workPlace ?? .paper : nil }
+        useStreak = 0; lastUse = Date(); awaySinceInput = 0
+        stayAwake(isOffScreen && !isPaused)
+    }
     /// How long the current break has lasted.
     var pauseSeconds: Int { pausedAt.map { max(0, Int(now.timeIntervalSince($0))) } ?? 0 }
     /// The stretches of this session spent focusing so far (for the calendar).
@@ -231,11 +241,8 @@ final class FocusEngine: ObservableObject {
     var workOccurrence: Occurrence? { workID.flatMap(occurrence) }
     /// Time spent so far, not counting pauses.
     var elapsedSeconds: Int { max(0, Int((pausedAt ?? now).timeIntervalSince(startedAt)) - pausedSeconds) }
-    /// Share of the time so far not spent away or in distracting apps.
-    var focusPercent: Int {
-        let e = max(1, elapsedSeconds)
-        return Int((100 * Double(e - min(e, awaySeconds + distractingSeconds)) / Double(e)).rounded())
-    }
+    /// The focus score so far: time away, in distracting apps or paused lowers it (a pause once you resume).
+    var focusPercent: Int { Focus.percent(elapsed: elapsedSeconds, lost: awaySeconds + distractingSeconds, paused: pausedSeconds) }
 
     init(model: AppModel) {
         self.model = model
@@ -309,7 +316,7 @@ final class FocusEngine: ObservableObject {
         if Double(away) <= Self.autoResumeLimit {
             resume(); autoResumedAt = now
             model.notifier.deliver(AlertContent(kind: .nudge, title: "Welcome back: \(what) is running again",
-                body: "It was paused for \(gone) while you were away, so that time is not counted.",
+                body: "It was paused for \(gone) while you were away, which lowers your focus score. If you were working away from the computer, turn on Off-computer work.",
                 symbol: "play.circle", tint: .pink), channels: [.banner])
         } else {
             autoResume = false; lastPauseNudge = now
@@ -421,7 +428,7 @@ final class FocusEngine: ObservableObject {
         self.minutes = minutes; self.picked = picked; finished = []
         bonusTicks = []; bonusCredited = []
         pausedAt = nil; pausedSeconds = 0; pauses = []; pauseReason = nil; autoResume = false; awaySinceInput = 0
-        awaySeconds = 0; distractingSeconds = 0; distractingStreak = 0
+        offComputer = nil; awaySeconds = 0; distractingSeconds = 0; distractingStreak = 0
         lastTickAt = Date()
         // The game: what it's for, and the challenge picked for it.
         let settings = model.store.settings, task = mode == .work ? workOccurrence?.task : nil
@@ -549,7 +556,7 @@ final class FocusEngine: ObservableObject {
         let end = min(pausedAt ?? Date(), endsAt)
         let elapsed = max(1, Int(end.timeIntervalSince(startedAt)) - pausedSeconds)
         let lost = min(elapsed, awaySeconds + distractingSeconds)
-        let percent = Int((100 * Double(elapsed - lost) / Double(elapsed)).rounded())
+        let percent = Focus.percent(elapsed: elapsed, lost: lost, paused: pausedSeconds)
         // Bonus tasks don't count toward clearing the list; each one finished is worth bonus points instead.
         let ticked = tickedBonusOccurrences()
         let extras = ticked.map(\.id) + bonusCredited

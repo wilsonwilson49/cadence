@@ -113,6 +113,9 @@ struct FocusView: View {
                     if focus.distractingSeconds + focus.awaySeconds > 0 {
                         Text("\(durationString(seconds: focus.distractingSeconds)) distracted").font(.app(.caption2)).foregroundStyle(.secondary)
                     }
+                    if focus.totalPausedSeconds >= 60 {
+                        Text("\(durationString(seconds: focus.totalPausedSeconds)) paused · \(focus.focusPercent)% focused").font(.app(.caption2)).foregroundStyle(.secondary)
+                    }
                 }
             }
             .frame(width: 230, height: 230)
@@ -120,7 +123,7 @@ struct FocusView: View {
                 Text("Tick each task as you finish it. The reflections are written after the time is up, so they do not use any of the session. Time in a distracting app lowers your focus score.")
                     .font(.app(.caption)).foregroundStyle(.secondary)
                 RunningGameLine()
-                awayRule
+                offComputerRow
                 if !occs.isEmpty {
                 Card {
                     VStack(spacing: 0) {
@@ -163,22 +166,26 @@ struct FocusView: View {
 
     private var pausedNote: String {
         focus.isAutoPaused
-            ? "The session paused because you were away\(focus.pauseReason == "sleep" ? " and the Mac slept" : ""). The clock stopped at your last input, so the time away is not counted."
-            : "The session is paused. The clock is stopped, nothing is counted as distracted, and blocking is lifted until you resume."
+            ? "The session paused because you were away\(focus.pauseReason == "sleep" ? " and the Mac slept" : ""). The clock stopped at your last input. When you resume, the pause lowers your focus score, half as much as distracted time."
+            : "The session is paused. The clock is stopped and blocking is lifted. When you resume, the pause lowers your focus score, half as much as distracted time."
     }
 
-    /// What happens if you leave the computer during this session.
-    private var awayRule: some View {
-        Label(focus.isOffScreen ? "This task is done off screen, so the display was turned off. Using the Mac is counted as away, except for the first 10 seconds each time. Locking it or letting it sleep is not."
-              : focus.isOffComputer ? "This task is done partly away from the computer, so the session keeps running while you are away or the Mac sleeps."
-              : "If there is no input for 5 minutes, or the Mac sleeps, the session pauses. The pause starts at your last input, so the time away is not counted.",
-              systemImage: focus.isOffScreen ? "moon" : focus.isOffComputer ? "figure.walk" : "moon.zzz")
-            .font(.app(.caption)).foregroundStyle(.secondary)
+    /// Off-computer work on or off, and what happens if you leave the computer during this session.
+    private var offComputerRow: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Toggle("Off-computer work", isOn: Binding(get: { focus.isOffScreen || focus.isOffComputer }, set: { focus.setOffComputer($0) }))
+                .toggleStyle(.checkbox)
+                .help("For work on paper, in a book or anywhere else away from the Mac. It applies to this session only.")
+            Text(focus.isOffScreen ? "This task is done off screen. Using the Mac is counted as away, except for the first 10 seconds each time. Locking it or letting it sleep is not."
+                 : focus.isOffComputer ? "The session keeps running while you are away or the Mac sleeps. Time in distracting apps still lowers your focus score."
+                 : "If there is no input for 5 minutes, or the Mac sleeps, the session pauses from your last input. \(focus.isPaused ? "" : "Pauses lower your focus score, half as much as distracted time. ")Turn this on when you work on paper.")
+                .font(.app(.caption)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     private var openItems: [Occurrence] { store.todayChecklist().filter { !$0.isResolved } }
 
-    /// Pause / Resume (⇧⌘P): a break that doesn't count, for sprints and work.
+    /// Pause / Resume (⇧⌘P): a break. It gives no points and lowers the focus score (Focus.percent).
     private var pauseButton: some View {
         Button { focus.togglePause() } label: {
             Label(focus.isPaused ? "Resume" : "Pause", systemImage: focus.isPaused ? "play.fill" : "pause.fill")
@@ -186,7 +193,7 @@ struct FocusView: View {
         .keyboardShortcut("p", modifiers: [.command, .shift])
         .tint(focus.isPaused ? .green : nil)
         .buttonStyle(.bordered)
-        .help(focus.isPaused ? "Back to it (⇧⌘P)" : "Pause the session (⇧⌘P). The clock stops and nothing is counted until you resume.")
+        .help(focus.isPaused ? "Back to it (⇧⌘P)" : "Pause the session (⇧⌘P). The clock stops until you resume. Pauses lower your focus score.")
     }
 
     // MARK: Bonus tasks
@@ -227,7 +234,7 @@ struct FocusView: View {
                     SectionTitle(text: "What are you working on?", symbol: "scope")
                     Text("Clicking a task starts the session at once. The task stays at the top of the page, the clock runs, and distracting apps and websites (Settings › Tough love) are blocked until you complete it or stop.")
                         .font(.app(.caption)).foregroundStyle(.secondary)
-                    Text("Every 5 minutes of work gives 2 points, and paused time is not counted. Completing the task adds 10. Staying 90% focused multiplies both by 1.5 (75% by 1.25), and completing the task adds another 20.")
+                    Text("Every 5 minutes of work gives 2 points. Paused time gives none, and it lowers your focus score half as much as distracted time. Completing the task adds 10. Staying 90% focused multiplies both by 1.5 (75% by 1.25), and completing the task adds another 20.")
                         .font(.app(.caption)).foregroundStyle(.secondary)
                     HStack {
                         TextField("Something else? Type it and press Return", text: $newWork).onSubmit(startNewWork)
@@ -336,7 +343,8 @@ struct FocusView: View {
                       : "Blocking is off for this session.",
                       systemImage: model.nag.blocker.isOn ? "lock.fill" : "lock.open")
                     .font(.app(.caption)).foregroundStyle(.secondary)
-                if focus.isPaused { Text(pausedNote).font(.app(.caption)).foregroundStyle(.secondary) } else { awayRule }
+                if focus.isPaused { Text(pausedNote).font(.app(.caption)).foregroundStyle(.secondary) }
+                offComputerRow
                 Divider()
                 FocusSoundCard(compact: true)
 
@@ -466,7 +474,7 @@ struct FocusView: View {
                 Text(r.isQuick ? "\(r.quickTitle) for \(Focus.label(max(1, r.actualMinutes)))"
                      : r.isWork ? "\(r.finished > 0 ? "Done" : units(r) > 0 ? "\(units(r)) done, some left" : "Stopped"): \(r.title ?? "work") after \(Focus.label(max(1, r.actualMinutes)))"
                               : "Session over: \(r.finished) of \(r.picked) done in \(r.actualMinutes) min").font(.app(.headline))
-                Text("\(r.focusPercent)% focused (\(durationString(seconds: r.distractingSeconds + r.awaySeconds)) away or distracted) · ×\(String(format: "%g", Focus.multiplier(r.focusPercent))) · +\(r.points) points")
+                Text("\(r.focusPercent)% focused (\(durationString(seconds: r.distractingSeconds + r.awaySeconds)) away or distracted\(pausedText(r, ", "))) · ×\(String(format: "%g", Focus.multiplier(r.focusPercent))) · +\(r.points) points")
                     .font(.app(.caption)).foregroundStyle(.secondary)
                 if r.bonusCount > 0 {
                     Label("Bonus: \((r.bonusTitles ?? []).joined(separator: ", ")) (+\(Bonus.points) each)", systemImage: "star.fill")
@@ -487,6 +495,11 @@ struct FocusView: View {
         .padding(16)
         .background(RoundedRectangle(cornerRadius: Theme.radius).fill(Theme.accent.opacity(0.08)))
         .overlay(RoundedRectangle(cornerRadius: Theme.radius).strokeBorder(Theme.accent.opacity(0.3)))
+    }
+
+    /// ", 12 min paused", or nothing under a minute.
+    private func pausedText(_ s: FocusSession, _ lead: String) -> String {
+        (s.pausedSeconds ?? 0) >= 60 ? "\(lead)\(durationString(seconds: s.pausedSeconds ?? 0)) paused" : ""
     }
 
     /// How many of a task's several times a session finished (0 for other tasks).
@@ -517,7 +530,7 @@ struct FocusView: View {
                         QuickCard(medium: .offscreen, detail: "For anything away from the screen. The display turns off after 4 seconds. Using the Mac is counted as away, except for the first 10 seconds each time. A sound plays when the time is up.") { startQuick(.offscreen) }
                     }
                     Toggle("Block distracting apps and websites during it", isOn: $focus.workBlocks)
-                    Text("No tasks are attached. Every 5 minutes gives 2 points, and paused time is not counted. Staying 90% focused multiplies the points by 1.5 (75% by 1.25).")
+                    Text("No tasks are attached. Every 5 minutes gives 2 points. Paused time gives none, and it lowers your focus score half as much as distracted time. Staying 90% focused multiplies the points by 1.5 (75% by 1.25).")
                         .font(.app(.caption)).foregroundStyle(.secondary)
                 }
             }
@@ -543,7 +556,8 @@ struct FocusView: View {
                 Label("Paused for \(focus.pauseClock)", systemImage: "pause.fill").font(.app(.callout).weight(.semibold)).foregroundStyle(.orange)
             } else {
                 Text("\(focus.noLimit ? "No limit" : "\(Focus.label(focus.minutes)) session") · \(focus.focusPercent)% focused"
-                     + (focus.awaySeconds + focus.distractingSeconds > 0 ? " · \(durationString(seconds: focus.awaySeconds + focus.distractingSeconds)) \(dark ? "on the Mac" : "in distracting apps")" : ""))
+                     + (focus.awaySeconds + focus.distractingSeconds > 0 ? " · \(durationString(seconds: focus.awaySeconds + focus.distractingSeconds)) \(dark ? "on the Mac" : "in distracting apps")" : "")
+                     + (focus.totalPausedSeconds >= 60 ? " · \(durationString(seconds: focus.totalPausedSeconds)) paused" : ""))
                     .font(.app(.callout)).foregroundStyle(.secondary)
                 Text("+\(focus.timePointsSoFar) points for time so far").font(.app(.caption).monospacedDigit()).foregroundStyle(.green)
             }
@@ -586,7 +600,7 @@ struct FocusView: View {
                                       : s.isWork ? "\(s.finished > 0 ? "Finished" : units(s) > 0 ? "Finished \(units(s)) of" : "Worked on") “\(s.title ?? "a task")” for \(Focus.label(max(1, s.actualMinutes)))"
                                               : "\(s.finished) of \(s.picked) done in \(s.actualMinutes) min")
                                      + (s.bonusCount > 0 ? " · \(s.bonusCount) bonus" : "")).lineLimit(1)
-                                Text("\(s.focusPercent)% focused\(s.distractingSeconds > 0 ? " · \(durationString(seconds: s.distractingSeconds)) in distracting apps" : "") · \(s.device == "mac" ? "Mac" : "Web")")
+                                Text("\(s.focusPercent)% focused\(s.distractingSeconds > 0 ? " · \(durationString(seconds: s.distractingSeconds)) in distracting apps" : "")\(pausedText(s, " · ")) · \(s.device == "mac" ? "Mac" : "Web")")
                                     .font(.app(.caption)).foregroundStyle(.secondary)
                             }
                             Spacer()

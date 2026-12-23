@@ -510,15 +510,16 @@ extension Focus {
 
 extension Store {
     /// A finished study session also counts as a focus session (points, levels, streak, "in focus today").
-    func logStudyAsFocus(_ l: StudyLog, device: String) {
+    /// `paused`: seconds it was paused, which lower the focus score like any other pause.
+    func logStudyAsFocus(_ l: StudyLog, paused: Int, device: String) {
         guard l.minutes > 0 else { return }
-        let total = max(1, l.minutes * 60)
-        let percent = l.mode == .offline ? max(0, 100 - Int((100 * Double(l.screenSeconds) / Double(total)).rounded())) : 100
+        let percent = Focus.percent(elapsed: l.minutes * 60, lost: l.mode == .offline ? l.screenSeconds : 0, paused: paused)
         var f = FocusSession(id: l.id, startedAt: l.startedAt, endedAt: l.endedAt, plannedMinutes: l.minutes, actualMinutes: l.minutes,
                              picked: 1, finished: 1, points: Focus.studyPoints(minutes: l.minutes, focusPercent: percent))
         f.finishedTitles = ["Study: \(l.title)"]
         f.awaySeconds = l.mode == .offline ? l.screenSeconds : 0
         f.focusPercent = percent
+        if paused > 0 { f.pausedSeconds = paused }
         f.device = device
         saveFocusSession(f)
     }

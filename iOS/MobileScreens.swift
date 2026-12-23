@@ -463,7 +463,13 @@ struct FocusScreen: View {
                 }
                 .buttonStyle(.plain)
             }
-        } footer: { Text("Tick each task as you finish it. The reflections are written after the time is up. Time outside Ostinary is counted as away.") }
+        } footer: { Text("Tick each task as you finish it. The reflections are written after the time is up.") }
+        Section {
+            Toggle("Off-computer work", isOn: $focus.offComputer)
+        } footer: {
+            Text(focus.offComputer ? "You can lock the iPhone or leave Ostinary, and that time is not counted as away."
+                 : "Time outside Ostinary is counted as away. Turn this on when you work on paper or at something else away from the screen.")
+        }
         let bonus = store.bonusTasks().filter { !$0.isDone || focus.bonusDone($0.task.id) > 0 }
         if !bonus.isEmpty {
             Section {
@@ -492,7 +498,7 @@ struct FocusScreen: View {
             }
             Button { focus.addFiveMinutes() } label: { Label("Add 5 minutes", systemImage: "plus") }
             Button("End now", role: .destructive) { focus.end() }
-        }
+        } footer: { Text("Pauses lower your focus score, half as much as time away.") }
     }
 
     @ViewBuilder private var setup: some View {

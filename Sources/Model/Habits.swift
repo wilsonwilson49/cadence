@@ -209,7 +209,8 @@ struct FocusSession: Codable, Identifiable, Hashable {
     var bonusTitles: [String]?
     var bonusIds: [String]?
     var bonusCount: Int { bonus ?? 0 }
-    /// Breaks taken with Pause (not counted in actualMinutes, and gaps on the calendar). nil = none.
+    /// Breaks, taken with Pause or automatic (not counted in actualMinutes, gaps on the calendar, and they lower the
+    /// focus score: Focus.percent). nil = none.
     var pausedSeconds: Int?
     var pauses: [FocusPause]?
     /// Ticked as finished but not checked off yet: their points come with the check-off (see FocusCredit).
@@ -284,6 +285,14 @@ enum Focus {
     /// `items`: how many different things those are (a task done several times gives 10 points each time, but is one of the list).
     static func points(finished: Int, picked: Int, focusPercent: Int, bonus: Int = 0, items: Int? = nil) -> Int {
         Int((Double(finished * 10 + bonus * Bonus.points) * multiplier(focusPercent)).rounded()) + (picked > 0 && (items ?? finished) >= picked ? 20 : 0)
+    }
+    /// How much a paused second lowers the focus score, next to a second away or in a distracting app.
+    static let pauseWeight = 0.5
+    /// The focus score: the share of the session not lost, in seconds. `elapsed` leaves pauses out; `lost` is time away or
+    /// in distracting apps; `paused` is every finished pause, the automatic ones too. Same as focusScore() on the web.
+    static func percent(elapsed: Int, lost: Int, paused: Int) -> Int {
+        let e = max(1, elapsed)
+        return Int((100 * Double(e - min(e, max(0, lost))) / (Double(e) + Double(max(0, paused)) * pauseWeight)).rounded())
     }
     static func levelStart(_ l: Int) -> Int { 50 * (l - 1) * l }
     static func level(points: Int) -> (level: Int, into: Int, span: Int) {

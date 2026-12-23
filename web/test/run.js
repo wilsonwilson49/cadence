@@ -329,6 +329,9 @@ check(gtask.id === await stableUUID('gtasks:abc') && gtask.kind === 'task' && is
 {
   const M2 = await import('../public/js/model.js');
   const now = 10_000_000, min = 60_000;
+  const sc = (elapsed, lost, paused) => M2.focusScore({ elapsed: elapsed * 60, lost: lost * 60, paused: paused * 60 });
+  check([[40, 0, 0], [40, 0, 5], [40, 0, 10], [30, 0, 30], [40, 4, 0], [40, 4, 10], [10, 20, 0], [0, 0, 5]].map(x => sc(...x)).join() === '100,94,89,67,90,80,0,1',
+    'focus score: a pause lowers it, half as much as time away');
   const a = M2.autoPauseAt({ now, lastTick: now - 1000, lastInput: now - 5 * min, inFront: true });
   const b = M2.autoPauseAt({ now, lastTick: now - 1000, lastInput: now - 4 * min, inFront: true });
   const c = M2.autoPauseAt({ now, lastTick: now - 1000, lastInput: now - 20 * min, inFront: false });

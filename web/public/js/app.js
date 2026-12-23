@@ -822,8 +822,23 @@ const fmtHMS = ms => {
   return s >= 3600 ? `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 };
 const pauseClock = () => fmtHMS(focus.pausedAt ? Date.now() - focus.pausedAt : 0);
-/** Off the computer: a task in it is marked so. Leaving doesn't pause it, and time away from this tab isn't away. */
-const focusOffComputer = () => (focus.picked || []).some(id => M.placeOf(findOcc(id)?.task) === 'paper');
+/** Off the computer: switched on during the session, or a task in it is marked so. Leaving doesn't pause it, and time
+ *  away from this tab isn't away. (Work on an off-screen task has its own rules: isOffscreen.) */
+const focusOffComputer = () => !isOffscreen() && (focus.offComputer ?? (focus.picked || []).some(id => M.placeOf(findOcc(id)?.task)));
+/** The "Off-computer work" switch, for this session only. An off-screen task is off screen again when it's turned back on. */
+function setOffComputer(on) {
+  if (!focus.running || isQuick()) return;
+  Object.assign(focus, { offComputer: on, useStreak: 0 });
+  if (isWorking()) focus.medium = on ? M.placeOf(findOcc(focus.workId)?.task) ?? 'paper' : null;
+  lastInputAt = Date.now();
+  followAway(); saveFocus(); render(); followQuick();
+}
+/** The focus score so far: time away or paused lowers it (a pause once you resume). */
+const focusPct = () => M.focusScore({ elapsed: focusElapsed(), lost: awayNow(), paused: focus.pausedMs || 0 });
+/** "94% focused · away 2 min · 10 min paused", kept up to date by focusTick. */
+const focusLine = (word = 'away') => `<span data-focus-pct>${focusPct()}</span>% focused · ${word} <span data-focus-away>${M.fmtDuration(awayNow() / 1000)}</span>${pausedText(focus.pausedMs / 1000)}`;
+/** " · 12 min paused", or nothing under a minute. */
+const pausedText = seconds => (seconds >= 60 ? ` · ${M.fmtDuration(seconds)} paused` : '');
 /** Leaving the computer doesn't pause it: that, or a quick session (on paper, off screen). */
 const focusKeepsRunning = () => isQuick() || isOffscreen() || focusOffComputer();
 /** Pauses from `at`, which can be in the past (an automatic pause starts when you left) but not before the session
@@ -880,7 +895,7 @@ function focusBack() {
   const gone = away < 60_000 ? 'less than a minute' : M.fmtDuration(away / 1000);
   if (away <= M.AUTO_RESUME_MS) {
     resumeFocus(); autoResumedAt = Date.now();
-    reminders.deliver({ kind: 'nudge', title: `Resumed ${what}`, body: `It was paused for ${gone} while you were away, so that time is not counted.`, tint: '#82a8ef' }, ['banner']);
+    reminders.deliver({ kind: 'nudge', title: `Resumed ${what}`, body: `It was paused for ${gone} while you were away, which lowers your focus score. If you were working away from the computer, turn on Off-computer work.`, tint: '#82a8ef' }, ['banner']);
   } else {
     Object.assign(focus, { autoResume: false, pauseNudgedAt: Date.now() });
     saveFocus(); render();
@@ -902,20 +917,22 @@ const awayRule = () => isQuick()
     : 'Using the computer is counted as away, except for the first 10 seconds each time. The computer can sleep. A website cannot tell a locked screen from another app in front, so let the computer sleep or leave this page open instead of locking it.')
   : isOffscreen() ? 'This task is done off screen. Using the computer is counted as away, except for the first 10 seconds each time.'
   : focusOffComputer()
-  ? 'This task is done partly away from the computer, so the session keeps running while you are away, and time outside this tab is not counted as away.'
-  : 'If there is no input on this page for 5 minutes, or the computer sleeps, the session pauses. The pause starts at your last input, so the time away is not counted.';
+  ? 'The session keeps running while you are away, and time outside this tab is not counted as away.'
+  : `If there is no input on this page for 5 minutes, or the computer sleeps, the session pauses from your last input. ${focus.pausedAt ? '' : 'Pauses lower your focus score, half as much as time away. '}Turn this on when you work on paper.`;
+/** Off-computer work on or off, and what happens if you leave the computer during this session. */
+const offCheck = () => `<label class="check"><input type="checkbox" data-act-change="focus-off" ${isOffscreen() || focusOffComputer() ? 'checked' : ''}>Off-computer work</label>`;
+const offRow = () => `<div class="stack" style="gap:4px"><div>${offCheck()}</div><div class="small muted">${awayRule()}</div></div>`;
 const pausedNote = () => focus.pauseReason
-  ? `The session paused because you were away${focus.pauseReason === 'sleep' ? ' and the computer slept' : ''}. The clock stopped at your last input, so the time away is not counted.`
-  : 'The session is paused. The clock is stopped, and time in other tabs is not counted as away until you resume.';
+  ? `The session paused because you were away${focus.pauseReason === 'sleep' ? ' and the computer slept' : ''}. The clock stopped at your last input. When you resume, the pause lowers your focus score, half as much as time away.`
+  : 'The session is paused and the clock is stopped. When you resume, the pause lowers your focus score, half as much as time away.';
 /** Work mode: the points the time so far is worth (2 per 5 minutes, times the multiplier), before completing it. */
 function workTimePoints() {
-  const e = Math.max(1, focusElapsed()), pct = Math.round(100 * (e - Math.min(e, awayNow())) / e);
-  return M.studyPoints(Math.floor(focusElapsed() / 60_000), pct);
+  return M.studyPoints(Math.floor(focusElapsed() / 60_000), focusPct());
 }
 /** How the running session's challenge stands (see G.challengeState). */
 const challengeNow = () => {
   const e = Math.max(1, focusElapsed()), lost = Math.min(e, awayNow());
-  return { minutes: Math.round(focusElapsed() / 60_000), lost: Math.round(lost / 1000), percent: Math.round(100 * (e - lost) / e),
+  return { minutes: Math.round(focusElapsed() / 60_000), lost: Math.round(lost / 1000), percent: focusPct(),
     paused: Boolean(focus.pausedAt || (focus.pauses || []).length), hard: focus.hard, guess: focus.guess };
 };
 function updateChallenge() {
@@ -972,7 +989,7 @@ const focusDone = () => (focus.picked || []).filter(id => { const o = findOcc(id
 function startFocus(minutes, picked, work = null, quick = null) {
   const ch = G.CHALLENGES.find(c => c.id === ui.challenge && (work || !c.work) && !game.off('creativity'));
   Object.assign(focus, { running: true, id: M.uuid(), startedAt: Date.now(), endsAt: Date.now() + minutes * 60_000, minutes, picked, finished: [], bonusTicks: [], bonusCredited: [],
-    pausedAt: null, pausedMs: 0, pauses: [], pauseReason: null, autoResume: false, resumedAt: null, seenAt: Date.now(),
+    pausedAt: null, pausedMs: 0, pauses: [], pauseReason: null, autoResume: false, resumedAt: null, seenAt: Date.now(), offComputer: null,
     units: [], unitMark: 0, useStreak: 0,
     awayMs: 0, awaySince: document.hasFocus() ? null : Date.now(), mode: work ? 'work' : quick ? 'quick' : 'sprint', workId: work?.id ?? null, title: work?.task.title ?? quick?.title ?? null,
     medium: quick?.medium ?? (work ? M.placeOf(work.task) : null), noLimit: Boolean(quick?.noLimit),
@@ -1043,7 +1060,7 @@ function endFocus({ quiet = false } = {}) {
   // Ended while paused: it ended when the break began. Pauses aren't part of the time.
   const end = Math.min(focusNow(), focus.endsAt), elapsed = Math.max(1, end - focus.startedAt - (focus.pausedMs || 0));
   const away = Math.min(elapsed, awayNow());
-  const focusPercent = Math.round(100 * (elapsed - away) / elapsed);
+  const focusPercent = M.focusScore({ elapsed, lost: away, paused: focus.pausedMs || 0 });
   const finished = focusDone().length, picked = focus.picked.length, units = focus.units || [];
   // Bonus tasks don't count toward clearing the list; each one finished is worth bonus points instead.
   const isB = id => M.isBonus(findOcc(id)?.task);
@@ -1105,6 +1122,7 @@ function focusTick() {
     if (focusLeft() <= 0) { clearInterval(focusTimer); endFocus(); return; }
     followAway(); offscreenTick();
     updateChallenge();
+    for (const el of document.querySelectorAll('[data-focus-pct]')) el.textContent = focusPct();
     // Update just the clock pieces, not the whole page.
     if (isWorking()) {
       const t = workClock();
@@ -1171,7 +1189,7 @@ function focusView() {
           ${focus.pausedAt ? `<div class="small paused-tag">${ic('pause')} ${focus.pauseReason ? 'Away' : 'Paused'} <span data-pause-clock>${pauseClock()}</span></div>` : ''}
           <div class="small muted">${focusDone().length} of ${occs.length} done</div>
           ${(focus.bonusTicks || []).length + (focus.bonusCredited || []).length ? `<div class="small bonus-pts">${ic('star-fill')} ${(focus.bonusTicks || []).length + (focus.bonusCredited || []).length} bonus</div>` : ''}
-          <div class="tiny muted">away <span data-focus-away>${M.fmtDuration(awayNow() / 1000)}</span></div></div></div>
+          <div class="tiny muted">${focusLine()}</div></div></div>
       <div class="grow stack" style="gap:10px;min-width:0">
         ${game.running(focus, challengeNow())}
         <div class="small muted">Tick each task as you finish it. The reflections are written after the time is up, so they do not use any of the session.</div>
@@ -1183,8 +1201,9 @@ function focusView() {
         ${bonusCard()}
         <div class="row">${pauseBtn()}<button class="btn" data-act="focus-more">${ic('plus')} 5 minutes</button><span class="grow"></span>
           <button class="btn danger" data-act="focus-end">End now</button></div>
+        ${focus.pausedAt ? `<div class="small muted">${pausedNote()}</div>` : ''}
+        ${offRow()}
         ${soundCard(true)}
-        <div class="small muted">${focus.pausedAt ? pausedNote() : awayRule()}</div>
       </div></div>`;
   } else {
     const open = store.todayChecklist().filter(o => !o.resolved);
@@ -1202,7 +1221,7 @@ function focusView() {
     body = `${modeSeg}${r ? `<div class="focus-result"><div class="fr-big">${r.mode === 'quick' ? M.fmtFocusLength(Math.max(1, r.actualMinutes)) : unitsIn(r) || r.finished}</div><div class="grow"><b>${r.mode === 'quick' ? `${esc(M.quickTitle(r))} for ${M.fmtFocusLength(Math.max(1, r.actualMinutes))}`
         : r.mode === 'work' ? `${r.finished ? 'Done' : unitsIn(r) ? `${unitsIn(r)} done, some left` : 'Stopped'}: ${esc(r.title || 'work')} after ${M.fmtFocusLength(Math.max(1, r.actualMinutes))}`
         : `Session over: ${r.finished} of ${r.picked} done in ${r.actualMinutes} min`}</b>
-        <div class="small muted">${r.focusPercent}% focused (${M.fmtDuration(r.awaySeconds)} away) · ×${M.focusMultiplier(r.focusPercent)} · <b class="green">+${r.points} points</b></div>
+        <div class="small muted">${r.focusPercent}% focused (${M.fmtDuration(r.awaySeconds)} away${pausedText(r.pausedSeconds).replace(' · ', ', ')}) · ×${M.focusMultiplier(r.focusPercent)} · <b class="green">+${r.points} points</b></div>
         ${r.bonus ? `<div class="small muted">${ic('star-fill')} Bonus: ${esc((r.bonusTitles || []).join(', '))} (+${M.BONUS_POINTS} each)</div>` : ''}
         ${waiting ? `<div class="small muted" style="margin-top:6px">${waiting} more ${waiting === 1 ? 'is' : 'are'} waiting for a reflection. The points for ${waiting === 1 ? 'it' : 'them'} come when ${waiting === 1 ? 'it is' : 'they are'} checked off.</div>`
           : r.finished || r.bonus ? '<div class="small green" style="margin-top:6px">Everything is reflected on and checked off.</div>' : ''}
@@ -1235,7 +1254,7 @@ function focusView() {
       ${sessions.length && !onProgress ? `<div><div class="section-title">${ic('clock')}Recent sessions</div><div class="card">${sessions.slice(0, 8).map(x => `<div class="crow">
         <span class="evt-time">${M.fmtDay(x.startedAt, { month: 'short', day: 'numeric' })}<small>${M.fmtTime(x.startedAt)}</small></span>
         <div class="grow"><div class="title ellipsis">${x.mode === 'quick' ? `${esc(M.quickTitle(x))} for ${M.fmtFocusLength(Math.max(1, x.actualMinutes))}` : x.mode === 'work' ? `${x.finished ? 'Finished' : unitsIn(x) ? `Finished ${unitsIn(x)} of` : 'Worked on'} “${esc(x.title || 'a task')}” for ${M.fmtFocusLength(Math.max(1, x.actualMinutes))}` : `${x.finished} of ${x.picked} done in ${x.actualMinutes} min`}${x.bonus ? ` · ${x.bonus} bonus` : ''}</div>
-          <div class="meta"><span>${x.focusPercent}% focused</span>${x.distractingSeconds ? `<span>${M.fmtDuration(x.distractingSeconds)} in distracting apps</span>` : ''}<span>${x.device === 'mac' ? 'Mac' : 'Web'}</span></div></div>
+          <div class="meta"><span>${x.focusPercent}% focused</span>${x.distractingSeconds ? `<span>${M.fmtDuration(x.distractingSeconds)} in distracting apps</span>` : ''}${x.pausedSeconds >= 60 ? `<span>${M.fmtDuration(x.pausedSeconds)} paused</span>` : ''}<span>${x.device === 'mac' ? 'Mac' : 'Web'}</span></div></div>
         <b class="green">+${x.points}</b></div>`).join('')}</div></div>` : ''}
     </div>`;
 }
@@ -1254,7 +1273,7 @@ function quickSetup() {
     <label class="field" style="max-width:420px"><span>What is it? <span class="muted" style="font-weight:400">optional</span></span><input class="input" data-bind="quickTitle" value="${esc(ui.quickTitle || '')}" placeholder="e.g. Essay outline" maxlength="80" autocomplete="off"></label>
     <div class="quick-cards">${Object.entries(M.MEDIUMS).map(([k, m]) => `<button class="quick-card" data-act="quick-start" data-medium="${k}"><span class="qc-ic">${ic(icons[k])}</span>
       <span class="grow"><b>Start: ${m.title.toLowerCase()}</b><span class="small muted">${m.detail}</span></span></button>`).join('')}</div>
-    <div class="small muted">No tasks are attached. Every 5 minutes gives 2 points, and paused time is not counted. Staying 90% focused multiplies the points by 1.5 (75% by 1.25).</div></div>`;
+    <div class="small muted">No tasks are attached. Every 5 minutes gives 2 points. Paused time gives none, and it lowers your focus score half as much as time away. Staying 90% focused multiplies the points by 1.5 (75% by 1.25).</div></div>`;
 }
 /** A quick session while it runs: the clock, and for off screen a black page over everything (see offscreenCover). */
 function quickView() {
@@ -1267,7 +1286,7 @@ function quickView() {
         ${game.running(focus, challengeNow())}
         <div class="work-clock quick-clock ${focus.pausedAt ? 'paused' : ''}" data-focus-clock>${quickClock()}</div>
         ${focus.pausedAt ? `<div class="small paused-tag">${ic('pause')} Paused for <span data-pause-clock>${pauseClock()}</span></div>`
-          : `<div class="small muted">${focus.noLimit ? 'No limit' : `${M.fmtFocusLength(focus.minutes)} session`} · ${focus.medium === 'offscreen' ? 'on the computer' : 'away'} <span data-focus-away>${M.fmtDuration(awayNow() / 1000)}</span></div>`}
+          : `<div class="small muted">${focus.noLimit ? 'No limit' : `${M.fmtFocusLength(focus.minutes)} session`} · ${focusLine(focus.medium === 'offscreen' ? 'on the computer' : 'away')}</div>`}
         <div class="small green mono">+<span data-work-points>${workTimePoints()}</span> points for time so far</div>
         <div class="row" style="gap:8px;flex-wrap:wrap">${pauseBtn()}${focus.noLimit ? '' : `<button class="btn" data-act="focus-more">${ic('plus')} 5 minutes</button>`}<span class="grow"></span>
           <button class="btn danger" data-act="work-stop">End</button></div>
@@ -1280,7 +1299,7 @@ function quickView() {
 const offscreenCover = () => `<div class="off-cover" id="offCover"><div class="off-in">
     <div class="off-clock mono" data-focus-clock>${isWorking() ? workClock() : quickClock()}</div>${focus.title ? `<div>${esc(focus.title)}</div>` : ''}
     <div class="small">On the computer: <span data-focus-away>${M.fmtDuration(awayNow() / 1000)}</span>. The first 10 seconds each time are not counted.</div>
-    <div class="row" style="justify-content:center;gap:8px"><button class="btn" data-act="focus-pause">${ic('pause')} Pause</button><button class="btn danger" data-act="work-stop">End</button></div></div></div>`;
+    <div class="row" style="justify-content:center;gap:8px"><button class="btn" data-act="focus-pause">${ic('pause')} Pause</button><button class="btn danger" data-act="work-stop">End</button></div>${isWorking() ? `<div>${offCheck()}</div>` : ''}</div></div>`;
 let coverTimer = null;
 for (const ev of ['pointermove', 'pointerdown', 'keydown']) window.addEventListener(ev, () => {
   const c = document.getElementById('offCover');
@@ -1308,7 +1327,7 @@ function workSetup(open, bonus = []) {
   return `<div class="card pad stack" style="gap:12px">
     <div class="section-title" style="margin:0">${ic('target')}What are you working on?</div>
     <div class="small muted">Clicking a task starts the session at once. The task stays at the top of the page and the clock runs until you complete it. Time in other tabs and apps is counted as away.</div>
-    <div class="small muted">Every 5 minutes of work gives 2 points, and paused time is not counted. Completing the task adds 10. Staying 90% focused multiplies both by 1.5 (75% by 1.25), and completing the task adds another 20.</div>
+    <div class="small muted">Every 5 minutes of work gives 2 points. Paused time gives none, and it lowers your focus score half as much as time away. Completing the task adds 10. Staying 90% focused multiplies both by 1.5 (75% by 1.25), and completing the task adds another 20.</div>
     <form class="row" data-form="work-new"><input class="input grow" name="title" placeholder="Something else? Type it and press Enter" autocomplete="off"><button class="btn">Start</button></form>
     ${list.length ? `<div class="work-pick">${list.map(o => {
       const t = o.task, pr = M.priorityOf(t), hd = M.hardnessOf(t), typ = M.typicalMinutes(t);
@@ -1326,7 +1345,7 @@ function workSetup(open, bonus = []) {
 }
 
 /** Pause / Resume for a running session (sprint or work). */
-const pauseBtn = () => `<button class="btn ${focus.pausedAt ? 'primary' : ''}" data-act="focus-pause" title="${focus.pausedAt ? 'Resume the session' : 'Pause the session. The clock stops and nothing is counted until you resume.'}">${ic(focus.pausedAt ? 'play' : 'pause')} ${focus.pausedAt ? 'Resume' : 'Pause'}</button>`;
+const pauseBtn = () => `<button class="btn ${focus.pausedAt ? 'primary' : ''}" data-act="focus-pause" title="${focus.pausedAt ? 'Resume the session' : 'Pause the session. The clock stops until you resume. Pauses lower your focus score.'}">${ic(focus.pausedAt ? 'play' : 'pause')} ${focus.pausedAt ? 'Resume' : 'Pause'}</button>`;
 
 /** While a sprint runs: the bonus tasks, to tick off each time you do one (up to its limit). */
 function bonusCard() {
@@ -1365,7 +1384,7 @@ function workingView() {
         <div class="row" style="gap:28px;align-items:center;flex-wrap:wrap">
           <div><div class="work-clock ${focus.pausedAt ? 'paused' : ''}" data-focus-clock>${workClock()}</div>${focus.pausedAt
             ? `<div class="small paused-tag">${ic('pause')} Paused · ${focus.pauseReason ? 'away' : 'on a break'} for <span data-pause-clock>${pauseClock()}</span></div>`
-            : `<div class="small muted">away <span data-focus-away>${M.fmtDuration(awayNow() / 1000)}</span></div>`}
+            : `<div class="small muted">${focusLine()}</div>`}
             <div class="small green mono" title="2 points for every 5 minutes, multiplied by your focus multiplier. Completing the task adds more.">+<span data-work-points>${workTimePoints()}</span> points for time so far</div></div>
           ${target ? `<div class="grow" style="max-width:320px"><div class="progress"><div data-work-bar data-target="${target}" style="width:${Math.min(100, (elapsedMin / target) * 100)}%"></div></div>
             <div class="small muted" style="margin-top:4px">${elapsedMin > target ? `Past the ${M.fmtMinutes(target)} it usually takes` : `It usually takes ${M.fmtMinutes(target)}`}</div></div>` : ''}
@@ -1380,8 +1399,9 @@ function workingView() {
           <span class="grow"></span>
           <button class="btn danger" data-act="work-stop" title="Stop without checking it off (the time is still logged)">Stop</button>
         </div>
+        ${focus.pausedAt ? `<div class="small muted">${pausedNote()}</div>` : ''}
+        ${offRow()}
         ${soundCard(true)}
-        <div class="small muted">${focus.pausedAt ? pausedNote() : awayRule()}</div>
       </div>
     </div>${isOffscreen() && !focus.pausedAt ? offscreenCover() : ''}`;
 }
@@ -4001,9 +4021,10 @@ function finishStudy() {
   if (log.minutes > 0 || log.completed > 0) store.saveStudyLog(log);
   // Studying counts for Focus too (points, levels, streak).
   if (log.minutes > 0) {
-    const percent = log.mode === 'offline' ? Math.max(0, 100 - Math.round(100 * log.screenSeconds / (log.minutes * 60))) : 100;
+    const paused = Math.round((r.pausedMs || 0) / 1000);
+    const percent = M.focusScore({ elapsed: log.minutes * 60, lost: log.mode === 'offline' ? log.screenSeconds : 0, paused });
     store.saveFocusSession({ id: log.id, startedAt: log.startedAt, endedAt: log.endedAt, plannedMinutes: log.minutes, actualMinutes: log.minutes, picked: 1, finished: 1,
-      finishedTitles: [`Study: ${log.title}`], finishedIds: [], awaySeconds: log.mode === 'offline' ? log.screenSeconds : 0, focusPercent: percent, device: 'web', points: M.studyPoints(log.minutes, percent) });
+      finishedTitles: [`Study: ${log.title}`], finishedIds: [], awaySeconds: log.mode === 'offline' ? log.screenSeconds : 0, focusPercent: percent, ...(paused ? { pausedSeconds: paused } : {}), device: 'web', points: M.studyPoints(log.minutes, percent) });
   }
   if (r.mode === 'dynamic' && r.courseId) store.editCourse(r.courseId, c => { c.phase = r.phase; });
   studyRun = null; saveRun();
@@ -4208,7 +4229,7 @@ function runningStudy() {
       <span class="small muted"><span data-study-elapsed>${M.fmtStudyClock(M.runElapsed(r, now))}</span> so far</span>
       <button class="btn" data-act="study-pause">${ic(r.pausedAt ? 'play' : 'pause')} ${r.pausedAt ? 'Resume' : 'Pause'}</button>
       <button class="btn" data-act="study-end">End…</button></div>
-    ${body}${r.pausedAt ? `<div class="orange">${ic('pause')} Paused. The clock picks up where it left off.</div>` : ''}`;
+    ${body}${r.pausedAt ? `<div class="orange">${ic('pause')} Paused. The clock picks up where it left off. The pause lowers this session’s focus score.</div>` : ''}`;
 }
 
 function studyHistory() {
@@ -5393,6 +5414,7 @@ document.addEventListener('change', e => {
   }
   if (el.dataset.actChange === 'ai-toggle') { ai.on = el.checked; render(); return; }
   if (el.dataset.actChange === 'browser-reminders') { store.setDevice('browserReminders', el.checked); render(); return; }
+  if (el.dataset.actChange === 'focus-off') { setOffComputer(el.checked); return; }
   if (el.dataset.actChange === 'focus-pick') {
     const pick = ui.focusPick ?? new Set(store.todayChecklist().filter(o => !o.resolved).map(o => o.id));
     if (el.checked) pick.add(el.value); else pick.delete(el.value);

@@ -1245,6 +1245,14 @@ export const clampFocus = m => Math.min(FOCUS_MAX_MINUTES, Math.max(1, Math.roun
 export const focusLengths = list => [...new Set((Array.isArray(list) ? list : DEFAULT_SETTINGS.focusLengths).filter(m => Number(m) > 0).map(clampFocus))].sort((a, b) => a - b).slice(0, 8);
 /** "25 min", "1h 30m", "2h". */
 export const fmtFocusLength = m => m < 60 ? `${m} min` : m % 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m / 60}h`;
+/** How much a paused second lowers the focus score, next to a second away or in a distracting app. */
+export const PAUSE_WEIGHT = 0.5;
+/** The focus score: the share of the session not lost. `elapsed` leaves pauses out; `lost` is time away; `paused` is every
+ *  finished pause, the automatic ones too (all in the same unit). Same as Focus.percent on the Mac. */
+export function focusScore({ elapsed, lost = 0, paused = 0 }) {
+  const e = Math.max(1, elapsed);
+  return Math.round(100 * (e - Math.min(e, Math.max(0, lost))) / (e + Math.max(0, paused) * PAUSE_WEIGHT));
+}
 export function focusMultiplier(percent) { return percent >= 90 ? 1.5 : percent >= 75 ? 1.25 : 1; }
 /** `finished`/`picked`: the list (not bonus tasks); `bonus`: bonus tasks finished, 15 points each before the multiplier.
  *  `items`: how many different ones those are (a task done several times gives 10 points each time, but is one of the list). */

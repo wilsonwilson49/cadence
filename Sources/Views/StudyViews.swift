@@ -277,7 +277,7 @@ private struct RunningStudy: View {
                 case .offline: OfflineRunView(run: r)
                 }
                 if r.paused {
-                    Label("Paused. The clock picks up where it left off.", systemImage: "pause.circle").foregroundStyle(.orange)
+                    Label("Paused. The clock picks up where it left off. The pause lowers this session's focus score.", systemImage: "pause.circle").foregroundStyle(.orange)
                 }
             }
             .confirmationDialog("End this session?", isPresented: $confirmEnd) {

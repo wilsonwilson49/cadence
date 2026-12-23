@@ -339,6 +339,9 @@ final class MobileFocus: ObservableObject {
     private var pausedSeconds = 0
     private var pauses: [FocusPause] = []
     var isPaused: Bool { running && pausedAt != nil }
+    /// Off-computer work: time outside the app (or with the iPhone locked) isn't time away. Starts on if a task in the
+    /// session is marked as done away from the computer.
+    @Published var offComputer = false
 
     init(store: Store) { self.store = store }
 
@@ -379,6 +382,7 @@ final class MobileFocus: ObservableObject {
         self.minutes = minutes; self.picked = picked; finished = []; awaySeconds = 0; awaySince = nil
         bonusTicks = []; bonusCredited = []
         pausedAt = nil; pausedSeconds = 0; pauses = []
+        offComputer = picked.contains { model?.occurrence($0)?.task.workPlace != nil }
         goal = store.settings.driveOn(.meaning) && !store.settings.focusGoal.isEmpty ? store.settings.focusGoal : nil
         challenge = store.settings.driveOn(.creativity) ? nextChallenge : nil; nextChallenge = nil
         startedAt = Date(); endsAt = startedAt.addingTimeInterval(Double(minutes * 60)); now = startedAt
@@ -407,7 +411,7 @@ final class MobileFocus: ObservableObject {
 
     func addFiveMinutes() { endsAt = endsAt.addingTimeInterval(300); minutes += 5; model?.scheduleNotifications() }
 
-    func wentAway() { if running && pausedAt == nil && awaySince == nil { awaySince = Date() } }
+    func wentAway() { if running && pausedAt == nil && awaySince == nil && !offComputer { awaySince = Date() } }
 
     func cameBack() {
         guard running else { return }
@@ -424,7 +428,7 @@ final class MobileFocus: ObservableObject {
         let end = min(pausedAt ?? Date(), endsAt)
         if let a = awaySince { awaySeconds += Int(max(0, end.timeIntervalSince(a))); awaySince = nil }
         let elapsed = max(1, Int(end.timeIntervalSince(startedAt)) - pausedSeconds)
-        let percent = Int((100 * Double(elapsed - min(elapsed, awaySeconds)) / Double(elapsed)).rounded())
+        let percent = Focus.percent(elapsed: elapsed, lost: awaySeconds, paused: pausedSeconds)
         // Ticked bonus tasks, each with its own check-off key and never past its limit.
         let today = Date().startOfDay
         var sim: [UUID: PlanTask] = [:], ticked: [String] = []

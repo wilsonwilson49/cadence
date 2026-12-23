@@ -95,6 +95,53 @@ enum DebugDriver {
         at(38) { f.end(quiet: true); print("done"); fflush(stdout); exit(0) }
     }
 
+    /// Off-computer work switched on and off, and pauses in the focus score.
+    private static func offTest(_ model: AppModel) {
+        var lastInput = Date()
+        FocusEngine.idleOverride = { Date().timeIntervalSince(lastInput) }
+        let f = model.focus, st = model.store, today = Date().startOfDay
+        func check(_ ok: Bool, _ what: String) {
+            print(ok ? "PASS" : "FAIL", what, "· paused \(f.isPaused), away \(f.awaySeconds), \(f.focusPercent)%"); fflush(stdout)
+        }
+        func at(_ s: Double, _ step: @escaping () -> Void) { DispatchQueue.main.asyncAfter(deadline: .now() + s, execute: step) }
+        func add(_ title: String, _ place: FocusMedium?) -> Occurrence {
+            var t = PlanTask(title: title, startDate: today, channels: []).withDefaults(st.settings)
+            t.setWorkPlace(place); st.upsert(t)
+            return Occurrence(task: t, day: today)
+        }
+        let desk = add("Desk", nil), paper = add("Paper", .paper), dark = add("Dark", .offscreen)
+        at(1) { f.startWork(desk); lastInput = Date(); check(!f.isOffComputer && !f.keepsRunning, "a task at the computer: off") }
+        at(2) { f.setOffComputer(true); check(f.isOffComputer && f.keepsRunning, "switched on") }
+        at(8) { check(!f.isPaused && f.focusPercent == 100, "6 s without input: still running") }
+        at(8.5) { lastInput = Date(); f.setOffComputer(false); check(!f.isOffComputer && f.medium == nil, "switched off") }
+        at(13) { check(f.isPaused && f.pauseReason == "away", "4.5 s without input: paused") }
+        at(13.5) { lastInput = Date() }
+        at(15) {
+            let want = Focus.percent(elapsed: f.elapsedSeconds, lost: 0, paused: f.totalPausedSeconds)
+            check(!f.isPaused && f.totalPausedSeconds >= 4 && f.focusPercent == want && want < 100, "back: \(f.elapsedSeconds) s worked, \(f.totalPausedSeconds) s paused lowers the score")
+            f.startWork(paper); check(f.isOffComputer && f.offComputer == nil, "a task on paper: on by itself, and the last session's switch is gone")
+            f.setOffComputer(false); check(!f.keepsRunning, "and it can be switched off")
+            f.startWork(dark); check(f.isOffScreen && !f.isOffComputer, "an off-screen task: its own rules")
+            f.setOffComputer(false); check(!f.isOffScreen && !f.keepsRunning, "switched off: like any other task")
+            f.setOffComputer(true); check(f.isOffScreen, "back on: off screen again")
+            f.start(minutes: 10, picked: [desk.id, dark.id]); check(f.isOffComputer && !f.isOffScreen, "a sprint with an off-screen task: on")
+            f.start(minutes: 10, picked: [desk.id]); lastInput = Date(); check(!f.isOffComputer, "a sprint at the computer: off")
+        }
+        for x in [17.0, 19.0] { at(x) { lastInput = Date() } }   // (at the computer until the pause)
+        at(20) { f.pause() }
+        at(28) { f.resume(); lastInput = Date() }
+        at(29) {
+            let e = f.elapsedSeconds, p = f.totalPausedSeconds
+            f.end(quiet: true)
+            let r = f.result
+            check(r?.focusPercent == Focus.percent(elapsed: e, lost: 0, paused: p) && (r?.focusPercent ?? 100) < 70 && r?.pausedSeconds == p,
+                  "saved: \(e) s worked and \(p) s paused by hand = \(r?.focusPercent ?? -1)%")
+            check([(40, 0, 0), (40, 0, 5), (40, 0, 10), (30, 0, 30), (40, 4, 0), (40, 4, 10), (10, 20, 0), (0, 0, 5)]
+                .map { Focus.percent(elapsed: $0.0 * 60, lost: $0.1 * 60, paused: $0.2 * 60) } == [100, 94, 89, 67, 90, 80, 0, 1], "the same scores as the web")
+            exit(0)
+        }
+    }
+
     static func prepare(_ model: AppModel) {
         if LaunchOptions.has("-demo") && model.store.tasks.isEmpty {
             seed(model.store)
@@ -243,6 +290,16 @@ enum DebugDriver {
         // -awayTest (with -silent -awayAfter 3 -autoResumeLimit 6): a scripted run of the automatic pause, with
         // a stand-in for the time since your last input. Prints what happened, then quits.
         if LaunchOptions.has("-awayTest") { awayTest(model); return }
+        // -snap <png>: the main window draws itself to a file after 7 s (works with the screen locked).
+        if let out = LaunchOptions.value("-snap") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 7) {
+                guard let v = NSApp.windows.filter({ $0.frame.width > 700 }).first?.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
+                v.cacheDisplay(in: v.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out))
+            }
+        }
+        // -offTest (with -silent -awayAfter 3): the Off-computer work switch, and pauses in the focus score.
+        if LaunchOptions.has("-offTest") { offTest(model); return }
         // -workDemo: logs a few work/focus/study sessions today (for the calendar strip), then starts work mode
         // on the first open item.
         if LaunchOptions.has("-workDemo") {
