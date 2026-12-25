@@ -218,12 +218,7 @@ struct FocusView: View {
 
     // MARK: Work mode
 
-    /// Today's open items, most important first (then in checklist order).
-    private var workChoices: [Occurrence] {
-        openItems.filter { !$0.isEvent }.enumerated()
-            .sorted { ($0.element.task.priorityLevel?.rank ?? 5, $0.offset) < ($1.element.task.priorityLevel?.rank ?? 5, $1.offset) }
-            .map(\.element)
-    }
+    private var workChoices: [Occurrence] { store.workList() }
 
     private var workSetup: some View {
         let choices = workChoices

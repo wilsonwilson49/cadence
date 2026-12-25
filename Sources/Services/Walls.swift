@@ -46,11 +46,15 @@ final class Walls: ObservableObject {
             .tint(Theme.accent).modifier(AppFontScope())
         // -wallPreview: an ordinary window, so a test never covers the screen.
         if LaunchOptions.has("-wallPreview") {
-            let w = KeyWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 760), styleMask: [.titled, .closable], backing: .buffered, defer: false)
-            w.contentViewController = NSHostingController(rootView: content.frame(width: 1100, height: 760).background(Color(nsColor: NSColor(srgbRed: 0.06, green: 0.07, blue: 0.09, alpha: 1))).preferredColorScheme(.dark))
+            // -wallSize 1512x945: as big as a real screen. With -snap it stays behind other windows.
+            let size = LaunchOptions.value("-wallSize")?.split(separator: "x").compactMap { Double($0) } ?? []
+            let (wide, tall) = size.count == 2 ? (size[0], size[1]) : (1100, 760)
+            let w = KeyWindow(contentRect: NSRect(x: 0, y: 0, width: wide, height: tall), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+            w.contentViewController = NSHostingController(rootView: content.frame(width: wide, height: tall).background(Color(nsColor: NSColor(srgbRed: 0.06, green: 0.07, blue: 0.09, alpha: 1))).preferredColorScheme(.dark))
             w.isReleasedWhenClosed = false
             w.title = "Wall preview"
-            w.center(); w.orderFrontRegardless()
+            w.center()
+            if LaunchOptions.has("-snap") { w.orderBack(nil) } else { w.orderFrontRegardless() }
             windows = [w]
             return
         }
@@ -111,6 +115,10 @@ struct WallView: View {
     @EnvironmentObject private var store: Store
 
     var body: some View {
+        GeometryReader { g in wall(height: g.size.height) }
+    }
+
+    private func wall(height: CGFloat) -> some View {
         ScrollView {
             VStack(spacing: 0) {
                 if walls.previewing {
@@ -140,7 +148,7 @@ struct WallView: View {
                         }
                     }
                 case .decision:
-                    DecisionWall(walls: walls)
+                    DecisionWall(walls: walls, height: height)
                 case .away(let from, let to):
                     AwayWall(from: from, to: to, walls: walls)
                 }
@@ -204,15 +212,17 @@ struct WallWriting: View {
 /// The minutes you gave yourself are up: work on something, keep going (with a reason), or stop.
 struct DecisionWall: View {
     let walls: Walls
+    /// How tall the wall is: the task list scrolls inside what's left, so the buttons under it stay in view.
+    let height: CGFloat
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var store: Store
     @State private var more = 15
-    @State private var keepGoing = false
+    @State private var keepGoing = LaunchOptions.has("-wallKeepGoing")
+
+    private var listHeight: CGFloat { keepGoing ? max(150, height - 760) : max(240, height - 500) }
 
     var body: some View {
-        let open = store.todayChecklist().filter { !$0.isResolved && !$0.isEvent }.enumerated()
-            .sorted { ($0.element.task.priorityLevel?.rank ?? 5, $0.offset) < ($1.element.task.priorityLevel?.rank ?? 5, $1.offset) }
-            .map(\.element).prefix(5)
+        let open = store.workList(), bonus = store.openBonusTasks()
         VStack(alignment: .leading, spacing: 18) {
             Image(systemName: "hourglass.bottomhalf.filled").font(.system(size: 38)).foregroundStyle(.orange)
             Text("TIME TO DECIDE").font(.app(.caption).weight(.bold)).tracking(1.4).foregroundStyle(.secondary)
@@ -220,14 +230,20 @@ struct DecisionWall: View {
             Text("You gave yourself \(Focus.label(model.guardian.allowanceMinutes)) when you sat down. Choose what to do next.")
                 .font(.app(.title3)).foregroundStyle(.secondary)
 
-            if !open.isEmpty {
-                Text("Work on one of these").font(.app(.headline)).padding(.top, 6)
-                VStack(spacing: 0) {
-                    ForEach(Array(open)) { o in
-                        WorkPickRow(occ: o) { let p = walls.previewing; walls.hide(); if !p { model.workOn(o) } }
+            if !open.isEmpty || !bonus.isEmpty {
+                SectionTitle(text: "Work on one of these", count: open.count + bonus.count).padding(.top, 6)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(open) { o in pick(o) }
+                        if !bonus.isEmpty {
+                            SectionTitle(text: "Bonus", symbol: "star", count: bonus.count).padding(.horizontal, 6).padding(.top, open.isEmpty ? 4 : 12)
+                            ForEach(bonus) { o in pick(o) }
+                        }
                     }
+                    .padding(8)
                 }
-                .padding(8)
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(maxHeight: listHeight)
                 .background(RoundedRectangle(cornerRadius: Theme.radius).fill(Color(nsColor: .controlBackgroundColor)))
             }
 
@@ -255,6 +271,10 @@ struct DecisionWall: View {
         }
         .frame(maxWidth: 640, alignment: .leading)
         .padding(32)
+    }
+
+    private func pick(_ o: Occurrence) -> some View {
+        WorkPickRow(occ: o) { let p = walls.previewing; walls.hide(); if !p { model.workOn(o) } }
     }
 }
 

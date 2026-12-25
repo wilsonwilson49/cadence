@@ -503,6 +503,13 @@ final class Store: ObservableObject {
     func events(on day: Date) -> [Occurrence] { occurrences(on: day).filter(\.isEvent) }
 
     func todayChecklist() -> [Occurrence] { overdue() + checklist(on: Date()) }
+    /// Everything on today's list you can start working on (Focus tab, decision wall): most important first, then in
+    /// checklist order. Bonus tasks are listed apart (openBonusTasks).
+    func workList() -> [Occurrence] {
+        todayChecklist().filter { !$0.isResolved && !$0.isEvent }.enumerated()
+            .sorted { ($0.element.task.priorityLevel?.rank ?? 5, $0.offset) < ($1.element.task.priorityLevel?.rank ?? 5, $1.offset) }
+            .map(\.element)
+    }
 
     var remainingToday: Int { DayCount(countedToday()).left + projectToday().filter { $0.item?.isDone == false }.count }
 

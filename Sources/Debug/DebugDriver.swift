@@ -290,10 +290,10 @@ enum DebugDriver {
         // -awayTest (with -silent -awayAfter 3 -autoResumeLimit 6): a scripted run of the automatic pause, with
         // a stand-in for the time since your last input. Prints what happened, then quits.
         if LaunchOptions.has("-awayTest") { awayTest(model); return }
-        // -snap <png>: the main window draws itself to a file after 7 s (works with the screen locked).
+        // -snap <png>: the main window (or the -wallPreview one) draws itself to a file after 7 s (works with the screen locked).
         if let out = LaunchOptions.value("-snap") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 7) {
-                guard let v = NSApp.windows.filter({ $0.frame.width > 700 }).first?.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
+                guard let v = (NSApp.windows.first { $0.title == "Wall preview" } ?? NSApp.windows.first { $0.frame.width > 700 })?.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
                 v.cacheDisplay(in: v.bounds, to: rep)
                 try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: out))
             }
@@ -469,7 +469,11 @@ enum DebugDriver {
             }
         }
         if LaunchOptions.has("-coverTest") { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { coverTest() } }
+        // -wallPickTest (with -wallPreview decision): scrolls the wall's list to its end, clicks the last row and prints
+        // which task that started.
+        if LaunchOptions.has("-wallPickTest") { DispatchQueue.main.asyncAfter(deadline: .now() + 5) { wallPickTest(model) } }
         // -wallPreview decision|away|reflect|note: shows that wall (or what the other screens show) in an ordinary window.
+        // With -wallKeepGoing, the decision wall opens with "Keep going…" already unfolded.
         if let w = LaunchOptions.value("-wallPreview") {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
                 switch w {
@@ -810,6 +814,27 @@ enum DebugDriver {
     private static var keep: [NSWindow] = []
 
     /// -coverTest: the cover's layout on the real screens, with invisible click-through windows, then ⌥⌘Q from the cover.
+    static func wallPickTest(_ model: AppModel) {
+        func scrolls(_ v: NSView) -> [NSScrollView] { v.subviews.flatMap { (($0 as? NSScrollView).map { [$0] } ?? []) + scrolls($0) } }
+        guard let w = NSApp.windows.first(where: { $0.title == "Wall preview" }), let root = w.contentView,
+              let list = scrolls(root).filter({ $0.enclosingScrollView != nil && !($0.documentView is NSTextView) }).first, let doc = list.documentView else { print("FAIL no list"); return }
+        let hidden = doc.frame.height - list.contentView.bounds.height
+        list.contentView.scroll(to: NSPoint(x: 0, y: doc.isFlipped ? max(0, hidden) : 0)); list.reflectScrolledClipView(list.contentView)
+        let expected = (model.store.workList() + model.store.openBonusTasks()).last?.task.title ?? "-"
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+            let r = list.convert(list.bounds, to: nil)
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                if let e = NSEvent.mouseEvent(with: type, location: NSPoint(x: r.midX, y: r.minY + 28), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                              windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) { w.sendEvent(e) }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                let got = model.focus.workOccurrence?.task.title ?? "nothing"
+                print("\(got == expected && !model.walls.isShowing ? "PASS" : "FAIL") scrolled \(Int(hidden)) pt, clicked the last row: working on “\(got)” (expected “\(expected)”), wall gone: \(!model.walls.isShowing)")
+                fflush(stdout)
+            }
+        }
+    }
+
     private static func coverTest() {
         func say(_ s: String) { print(s); fflush(stdout) }
         func check(_ name: String, _ c: ScreenCover) {
