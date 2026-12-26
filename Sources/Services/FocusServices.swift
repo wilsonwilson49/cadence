@@ -112,11 +112,44 @@ final class ScreenTimeTracker: ObservableObject {
     }
 }
 
+/// A running focus session as it's kept on this Mac while it runs (see FocusEngine.save and restore). It doesn't sync.
+struct FocusRun: Codable {
+    var savedAt: Date
+    var sessionID: UUID
+    var mode: String
+    var startedAt: Date
+    var endsAt: Date
+    var minutes: Int
+    var picked: [String]
+    var finished: [String]
+    var workID: String?
+    var medium: String?
+    var quickTitle: String
+    var noLimit: Bool
+    var offComputer: Bool?
+    var awaySeconds: Int
+    var distractingSeconds: Int
+    var bonusTicks: [UUID]
+    var bonusCredited: [String]
+    var units: [String]
+    var unitMark: Int
+    var pausedAt: Date?
+    var pausedSeconds: Int
+    var pauses: [FocusPause]
+    var pauseReason: String?
+    var autoResume: Bool
+    var goal: String?
+    var challenge: String?
+    var guess: Int?
+    var hardTask: Bool
+}
+
 /// Time-pressure focus sessions: pick what you'll get through, race the clock, score points.
 /// Time in a distracting app (or with the Mac locked) counts against your focus percentage.
 /// Leaving the computer pauses it: 5 minutes with no input, or the Mac going to sleep, and the session is paused
 /// from your last input; it picks up again when you're back (after more than an hour away it waits for you to
 /// resume). Not for tasks done away from the computer (`offComputer`): those keep running.
+/// The running session is kept in focusRun.json (FocusRun), so it's still there after quitting and reopening.
 @MainActor
 final class FocusEngine: ObservableObject {
     private unowned let model: AppModel
@@ -146,7 +179,8 @@ final class FocusEngine: ObservableObject {
     private var pauses: [FocusPause] = []
     private var lastPauseNudge = Date.distantPast
     var isPaused: Bool { running && pausedAt != nil }
-    /// Why the current pause began: nil = you paused it; "away" (no input for 5 minutes) or "sleep" (the Mac slept).
+    /// Why the current pause began: nil = you paused it; "away" (no input for 5 minutes), "sleep" (the Mac slept) or
+    /// "closed" (Ostinary wasn't open).
     @Published private(set) var pauseReason: String?
     /// An automatic pause that ends by itself when you're back (cleared after more than an hour away).
     private var autoResume = false
@@ -181,6 +215,7 @@ final class FocusEngine: ObservableObject {
         if mode == .work { medium = on ? workOccurrence?.task.workPlace ?? .paper : nil }
         useStreak = 0; lastUse = Date(); awaySinceInput = 0
         stayAwake(isOffScreen && !isPaused)
+        save()
     }
     /// How long the current break has lasted.
     var pauseSeconds: Int { pausedAt.map { max(0, Int(now.timeIntervalSince($0))) } ?? 0 }
@@ -283,6 +318,7 @@ final class FocusEngine: ObservableObject {
         pauseReason = reason; autoResume = reason != nil
         NoisePlayer.shared.session(on: false)
         stayAwake(false)
+        save()
     }
 
     /// Back to it: the break is left out of the time, and a sprint gets its paused minutes back.
@@ -296,6 +332,7 @@ final class FocusEngine: ObservableObject {
         useStreak = 0; lastUse = t
         NoisePlayer.shared.session(on: true)
         if isQuick || isOffScreen { stayAwake(true) }
+        save()
     }
 
     /// The Mac is going to sleep: paused from your last input (moments ago if you closed the lid).
@@ -313,15 +350,17 @@ final class FocusEngine: ObservableObject {
         let away = Int(now.timeIntervalSince(p))
         let gone = away < 60 ? "less than a minute" : durationString(seconds: away)
         let what = mode == .work ? "“\(workOccurrence?.task.title ?? "your task")”" : mode == .quick ? "your quick session" : "your focus sprint"
+        let closed = pauseReason == "closed"
         if Double(away) <= Self.autoResumeLimit {
             resume(); autoResumedAt = now
             model.notifier.deliver(AlertContent(kind: .nudge, title: "Welcome back: \(what) is running again",
-                body: "It was paused for \(gone) while you were away, which lowers your focus score. If you were working away from the computer, turn on Off-computer work.",
+                body: closed ? "Ostinary was closed for \(gone). That counts as a pause, which lowers your focus score."
+                    : "It was paused for \(gone) while you were away, which lowers your focus score. If you were working away from the computer, turn on Off-computer work.",
                 symbol: "play.circle", tint: .pink), channels: [.banner])
         } else {
             autoResume = false; lastPauseNudge = now
             model.notifier.deliver(AlertContent(kind: .nudge, title: "Still on \(what)?",
-                body: "It has been paused for \(gone), since you left the computer. Resume it or end it.",
+                body: "It has been paused for \(gone), since \(closed ? "Ostinary was closed" : "you left the computer"). Resume it or end it.",
                 symbol: "pause.circle", tint: .pink), channels: [.banner])
         }
     }
@@ -439,11 +478,70 @@ final class FocusEngine: ObservableObject {
         nextChallenge = nil; nextGuess = nil
         startedAt = Date(); endsAt = startedAt.addingTimeInterval(Double(minutes * 60)); now = startedAt
         sessionID = UUID(); result = nil; running = true
+        startTimer()
+        NoisePlayer.shared.session(on: true)
+        save()
+    }
+
+    private func startTimer() {
         timer?.invalidate()
         let t = Timer(timeInterval: 1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
         RunLoop.main.add(t, forMode: .common)
         timer = t
-        NoisePlayer.shared.session(on: true)
+    }
+
+    // MARK: Quitting and reopening
+
+    static var runFile: URL { LaunchOptions.dataDirectory.appendingPathComponent("focusRun.json") }
+    private var savedAt = Date.distantPast
+
+    /// Keeps the running session: when it starts, pauses or resumes, every 10 seconds while the clock runs (in case
+    /// the app is stopped without quitting), and when Ostinary quits.
+    func save() {
+        guard running else { return }
+        savedAt = Date()
+        let r = FocusRun(savedAt: savedAt, sessionID: sessionID, mode: mode.rawValue, startedAt: startedAt, endsAt: endsAt, minutes: minutes,
+                         picked: picked, finished: finished, workID: workID, medium: medium?.rawValue, quickTitle: quickTitle, noLimit: noLimit,
+                         offComputer: offComputer, awaySeconds: awaySeconds, distractingSeconds: distractingSeconds,
+                         bonusTicks: bonusTicks, bonusCredited: bonusCredited, units: units, unitMark: unitMark,
+                         pausedAt: pausedAt, pausedSeconds: pausedSeconds, pauses: pauses, pauseReason: pauseReason, autoResume: autoResume,
+                         goal: goal, challenge: challenge?.rawValue, guess: guess, hardTask: hardTask)
+        try? JSONEncoder().encode(r).write(to: Self.runFile, options: .atomic)
+    }
+
+    /// At launch: carries on with the session that was running when Ostinary closed. Closed for less than 5 minutes
+    /// (an update, say) and the clock just goes on. Longer than that is a pause from when it closed, like being away:
+    /// it picks up again when you're back, and after more than an hour it waits for you. Work away from the computer
+    /// goes on for up to that hour, since it doesn't need the app.
+    func restore() {
+        guard !running, let data = try? Data(contentsOf: Self.runFile) else { return }
+        guard let r = try? JSONDecoder().decode(FocusRun.self, from: data), let mode = Mode(rawValue: r.mode) else {
+            try? FileManager.default.removeItem(at: Self.runFile)
+            return
+        }
+        self.mode = mode
+        sessionID = r.sessionID; startedAt = r.startedAt; endsAt = r.endsAt; minutes = r.minutes
+        picked = r.picked; finished = r.finished; workID = r.workID
+        medium = r.medium.flatMap(FocusMedium.init); quickTitle = r.quickTitle; noLimit = r.noLimit; offComputer = r.offComputer
+        awaySeconds = r.awaySeconds; distractingSeconds = r.distractingSeconds; distractingStreak = 0; awaySinceInput = 0
+        bonusTicks = r.bonusTicks; bonusCredited = r.bonusCredited; units = r.units; unitMark = r.unitMark
+        pausedAt = r.pausedAt; pausedSeconds = r.pausedSeconds; pauses = r.pauses; pauseReason = r.pauseReason; autoResume = r.autoResume
+        goal = r.goal; challenge = r.challenge.flatMap(FocusChallenge.init); guess = r.guess; hardTask = r.hardTask
+        result = nil; running = true
+        now = Date(); lastTickAt = now; lastPauseNudge = now; useStreak = 0; lastUse = now
+        if mode == .work, workOccurrence == nil {
+            // Its task has been deleted since: the time up to then is logged.
+            if pausedAt == nil { pausedAt = min(now, r.savedAt) }
+            end(quiet: true)
+            return
+        }
+        let closed = now.timeIntervalSince(r.savedAt)
+        if pausedAt == nil, closed >= (keepsRunning ? Self.autoResumeLimit : Self.awayAfter) { pause(at: r.savedAt, reason: "closed") }
+        startTimer()
+        if !isPaused {
+            NoisePlayer.shared.session(on: true)
+            if isQuick || isOffScreen { stayAwake(true) }
+        }
     }
 
     func toggleFinished(_ id: String) {
@@ -515,6 +613,7 @@ final class FocusEngine: ObservableObject {
             return
         }
         if now >= endsAt { end(); return }
+        if now.timeIntervalSince(savedAt) >= 10 { save() }
         let engine = model.engine
         let away = engine.screenLocked || engine.displayAsleep
         if !keepsRunning {
@@ -550,6 +649,7 @@ final class FocusEngine: ObservableObject {
         guard running else { return }
         timer?.invalidate(); timer = nil
         running = false
+        try? FileManager.default.removeItem(at: Self.runFile)
         NoisePlayer.shared.session(on: false)
         stayAwake(false)
         // Ended while paused: it ended when the break began.

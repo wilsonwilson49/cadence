@@ -142,6 +142,112 @@ enum DebugDriver {
         }
     }
 
+    private static func keepLaunch(_ model: AppModel, _ step: String) {
+        let f = model.focus
+        func say(_ what: String) {
+            print(what, "· running \(f.running), “\(f.workOccurrence?.task.title ?? "-")”, \(f.elapsedSeconds) s since \(Int(f.startedAt.timeIntervalSince1970)), paused \(f.isPaused), screen \(model.screen)"); fflush(stdout)
+        }
+        if step == "check" { DispatchQueue.main.asyncAfter(deadline: .now() + 2) { say("reopened") }; return }
+        let t = PlanTask(title: "Calculus set 4", startDate: Date().startOfDay, channels: []).withDefaults(model.store.settings)
+        model.store.upsert(t)
+        f.startWork(Occurrence(task: t, day: t.startDate)); say("started")
+        if step == "quit" { DispatchQueue.main.asyncAfter(deadline: .now() + 6) { say("quitting"); NSApp.terminate(nil) } }
+    }
+
+    private static func keepTest(_ model: AppModel) {
+        var idle = 100.0
+        FocusEngine.idleOverride = { idle }
+        let st = model.store, today = Date().startOfDay
+        var fails = 0
+        func check(_ ok: Bool, _ what: String, _ f: FocusEngine? = nil) {
+            if !ok { fails += 1 }
+            print(ok ? "PASS" : "FAIL", what, f.map { "· \($0.elapsedSeconds / 60) min worked, paused \($0.isPaused) (\($0.pauseReason ?? "-")), \($0.totalPausedSeconds) s paused before, \($0.focusPercent)%" } ?? ""); fflush(stdout)
+        }
+        func at(_ s: Double, _ step: @escaping () -> Void) { DispatchQueue.main.asyncAfter(deadline: .now() + s, execute: step) }
+        func add(_ title: String, _ change: (inout PlanTask) -> Void = { _ in }) -> Occurrence {
+            var t = PlanTask(title: title, startDate: today, channels: []).withDefaults(st.settings)
+            change(&t); st.upsert(t)
+            return Occurrence(task: t, day: today)
+        }
+        func text(_ r: FocusRun) -> String {
+            let e = JSONEncoder(); e.outputFormatting = .sortedKeys
+            var r = r; r.savedAt = .distantPast
+            return String(decoding: (try? e.encode(r)) ?? Data(), as: UTF8.self)
+        }
+        func onDisk() -> FocusRun? { (try? Data(contentsOf: FocusEngine.runFile)).flatMap { try? JSONDecoder().decode(FocusRun.self, from: $0) } }
+        /// Starts a session, makes it `worked` minutes old, closes Ostinary for `closed` minutes, opens it again.
+        func reopen(worked: Double, closed: Double, meanwhile: () -> Void = {}, _ begin: (FocusEngine) -> Void) -> FocusEngine {
+            let a = FocusEngine(model: model)
+            begin(a); a.save()
+            guard var r = onDisk() else { check(false, "nothing was saved"); return a }
+            a.end(quiet: true)
+            if onDisk() != nil { check(false, "still on disk after the session ended") }
+            let gone = closed * 60, old = gone + worked * 60
+            r.savedAt -= gone; r.pausedAt = r.pausedAt.map { $0 - gone }
+            r.startedAt -= old; r.endsAt -= old
+            try? JSONEncoder().encode(r).write(to: FocusEngine.runFile)
+            meanwhile()
+            let b = FocusEngine(model: model); b.restore()
+            return b
+        }
+        func near(_ a: Int, _ b: Int) -> Bool { abs(a - b) <= 3 }
+        let desk = add("Desk"), two = add("Two"), three = add("Three"), gone = add("Gone")
+        let bonus = add("Bonus") { $0.kind = "bonus"; $0.bonusLimit = 3 }
+
+        let short = reopen(worked: 40, closed: 0.3) { $0.startWork(desk) }
+        check(short.isWorking && short.workID == desk.id && !short.isPaused && near(short.elapsedSeconds, 2418) && short.focusPercent == 100, "closed 20 s: carries on", short)
+        let four = reopen(worked: 40, closed: 4) { $0.startWork(desk) }
+        check(four.isWorking && !four.isPaused && near(four.elapsedSeconds, 44 * 60), "closed 4 min: carries on", four)
+        let twenty = reopen(worked: 40, closed: 20) { $0.startWork(desk) }
+        check(twenty.isPaused && twenty.pauseReason == "closed" && near(twenty.elapsedSeconds, 2400) && near(twenty.pauseSeconds, 1200), "closed 20 min: paused from when it closed", twenty)
+        let hours = reopen(worked: 40, closed: 180) { $0.startWork(desk) }
+        check(hours.isPaused && near(hours.elapsedSeconds, 2400), "closed 3 h: paused", hours)
+        let mine = reopen(worked: 40, closed: 20) { $0.startWork(desk); $0.pause() }
+        check(mine.isPaused && mine.pauseReason == nil, "paused by hand before closing: still your pause", mine)
+        let sprint = reopen(worked: 10, closed: 20) {
+            $0.start(minutes: 60, picked: [desk.id, two.id, three.id]); $0.toggleFinished(two.id); $0.tickBonus(bonus.task); $0.setOffComputer(true)
+        }
+        check(sprint.running && sprint.mode == .sprint && !sprint.isPaused && sprint.finished == [two.id] && sprint.picked.count == 3 && sprint.bonusTicks == [bonus.task.id]
+              && sprint.isOffComputer && near(sprint.secondsLeft, 1800), "an off-computer sprint, closed 20 min: ran on, its ticks and switch kept", sprint)
+        let offLong = reopen(worked: 10, closed: 90) { $0.startWork(desk); $0.setOffComputer(true) }
+        check(offLong.isPaused && offLong.isOffComputer && near(offLong.elapsedSeconds, 600), "off-computer work, closed 90 min: paused", offLong)
+        let over = reopen(worked: 24, closed: 3) { $0.start(minutes: 25, picked: [desk.id]) }
+        check(over.running, "a 25 min sprint whose time ran out while closed", over)
+        let quick = reopen(worked: 10, closed: 20) { $0.startQuick(.paper, title: "Essay", minutes: nil) }
+        check(quick.isQuick && quick.quickTitle == "Essay" && quick.medium == .paper && quick.noLimit && !quick.isPaused && near(quick.elapsedSeconds, 1800), "quick focus on paper, closed 20 min: ran on", quick)
+        let before = st.focusSessions.count
+        let deleted = reopen(worked: 40, closed: 20, meanwhile: { st.delete(taskID: gone.task.id) }) { $0.startWork(gone) }
+        check(!deleted.running && deleted.result?.actualMinutes == 40 && st.focusSessions.count == before + 1 && onDisk() == nil, "its task was deleted meanwhile: 40 min logged, nothing running")
+
+        // Every field comes back.
+        let full = FocusRun(savedAt: Date(), sessionID: UUID(), mode: "work", startedAt: Date() - 3000.25, endsAt: Date() + 9000.5, minutes: 480, picked: [desk.id], finished: [two.id],
+                            workID: desk.id, medium: "paper", quickTitle: "q", noLimit: true, offComputer: false, awaySeconds: 11, distractingSeconds: 22, bonusTicks: [bonus.task.id],
+                            bonusCredited: ["b|1"], units: ["u|1#2"], unitMark: 33, pausedAt: Date() - 100.125, pausedSeconds: 44, pauses: [FocusPause(start: Date() - 2000, end: Date() - 1956, reason: "away")],
+                            pauseReason: "sleep", autoResume: true, goal: "goal", challenge: "estimate", guess: 55, hardTask: true)
+        try? JSONEncoder().encode(full).write(to: FocusEngine.runFile)
+        let all = FocusEngine(model: model); all.restore(); all.save()
+        check(onDisk().map(text) == text(full), "every field is the same after a round trip")
+        all.end(quiet: true)
+        try? Data("not json".utf8).write(to: FocusEngine.runFile)
+        let bad = FocusEngine(model: model); bad.restore()
+        check(!bad.running && !FileManager.default.fileExists(atPath: FocusEngine.runFile.path), "an unreadable file is ignored and removed")
+
+        at(3) {
+            check(twenty.isPaused, "nobody at the Mac yet: the 20 min one still waits", twenty)
+            check(!over.running && over.result?.actualMinutes == 25, "the sprint ended at its 25 min")
+            idle = 0
+        }
+        at(6) {
+            check(!twenty.isPaused && near(twenty.totalPausedSeconds, 1203) && twenty.focusPercent == 80, "back at the Mac: running again, 40 min worked and 20 closed = 80%", twenty)
+            check(hours.isPaused && mine.isPaused && offLong.isPaused, "the 3 h one, your own pause and the 90 min one wait for you", hours)
+            hours.resume()
+            check(!hours.isPaused && near(hours.elapsedSeconds, 2400), "and resume when you say so", hours)
+            check(short.isWorking && !short.isPaused, "the short one is still running", short)
+            print(fails == 0 ? "ALL PASS" : "\(fails) FAILED"); fflush(stdout)
+            exit(0)
+        }
+    }
+
     static func prepare(_ model: AppModel) {
         if LaunchOptions.has("-demo") && model.store.tasks.isEmpty {
             seed(model.store)
@@ -300,6 +406,11 @@ enum DebugDriver {
         }
         // -offTest (with -silent -awayAfter 3): the Off-computer work switch, and pauses in the focus score.
         if LaunchOptions.has("-offTest") { offTest(model); return }
+        // -keepTest (with -silent): a running session after Ostinary was closed for a while, each case on its own engine.
+        if LaunchOptions.has("-keepTest") { keepTest(model); return }
+        // -keepLaunch quit|start|check (with -dataDir): starts a session and quits after 6 s (or waits to be killed), and
+        // on the next launch prints what is running.
+        if let step = LaunchOptions.value("-keepLaunch") { keepLaunch(model, step); return }
         // -workDemo: logs a few work/focus/study sessions today (for the calendar strip), then starts work mode
         // on the first open item.
         if LaunchOptions.has("-workDemo") {

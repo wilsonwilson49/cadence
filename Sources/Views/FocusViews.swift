@@ -105,7 +105,7 @@ struct FocusView: View {
                     Text(focus.clock).font(.system(size: 44, weight: .bold).monospacedDigit())
                         .foregroundStyle(focus.isPaused ? Color.secondary : final ? Color.orange : .primary)
                     if focus.isPaused {
-                        Label("\(focus.isAutoPaused ? "Away" : "Paused") \(focus.pauseClock)", systemImage: "pause.fill").font(.app(.caption).weight(.semibold)).foregroundStyle(.orange)
+                        Label("\(focus.isAutoPaused && focus.pauseReason != "closed" ? "Away" : "Paused") \(focus.pauseClock)", systemImage: "pause.fill").font(.app(.caption).weight(.semibold)).foregroundStyle(.orange)
                     }
                     Text("\(focus.doneIDs.count) of \(occs.count) done").font(.app(.caption)).foregroundStyle(.secondary)
                     let extra = focus.bonusTicks.count + focus.bonusCredited.count
@@ -165,7 +165,9 @@ struct FocusView: View {
     }
 
     private var pausedNote: String {
-        focus.isAutoPaused
+        focus.pauseReason == "closed"
+            ? "The session paused because Ostinary was closed. The clock stopped when it closed. When you resume, the pause lowers your focus score, half as much as distracted time."
+            : focus.isAutoPaused
             ? "The session paused because you were away\(focus.pauseReason == "sleep" ? " and the Mac slept" : ""). The clock stopped at your last input. When you resume, the pause lowers your focus score, half as much as distracted time."
             : "The session is paused. The clock is stopped and blocking is lifted. When you resume, the pause lowers your focus score, half as much as distracted time."
     }
@@ -308,7 +310,7 @@ struct FocusView: View {
                         Text(focus.clock).font(.system(size: 54, weight: .bold).monospacedDigit())
                             .foregroundStyle(focus.isPaused ? Color.secondary : .primary)
                         if focus.isPaused {
-                            Label(focus.isAutoPaused ? "Paused · away for \(focus.pauseClock)" : "Paused · on a break for \(focus.pauseClock)", systemImage: "pause.fill")
+                            Label("Paused · \(focus.pauseReason == "closed" ? "since Ostinary closed," : focus.isAutoPaused ? "away for" : "on a break for") \(focus.pauseClock)", systemImage: "pause.fill")
                                 .font(.app(.callout).weight(.semibold)).foregroundStyle(.orange)
                         } else {
                             Text("\(focus.focusPercent)% focused" + (focus.distractingSeconds + focus.awaySeconds > 0

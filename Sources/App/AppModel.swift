@@ -142,6 +142,8 @@ final class AppModel: ObservableObject {
         nag.start()
         guardian.start()
         _ = study   // resumes a study session that was running when Cadence quit
+        focus.restore()   // and a focus session
+        if focus.running { screen = .focus }
         LoginItem.applyDefault()
         sync.start()
         calendly.restore()

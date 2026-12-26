@@ -254,7 +254,8 @@ struct FocusSession: Codable, Identifiable, Hashable {
 struct FocusPause: Codable, Hashable {
     var start: Date
     var end: Date
-    /// Why it paused: nil = you paused it; "away" (5 minutes with no input) or "sleep" (the computer slept).
+    /// Why it paused: nil = you paused it; "away" (5 minutes with no input), "sleep" (the computer slept) or "closed"
+    /// (the Mac app wasn't open).
     var reason: String?
 
     /// `from`–`to` with the pauses cut out.

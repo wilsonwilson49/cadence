@@ -78,6 +78,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         AppModel.shared.screenTime.flush()
+        AppModel.shared.focus.save()
         AppModel.shared.store.saveNow()
     }
 }
